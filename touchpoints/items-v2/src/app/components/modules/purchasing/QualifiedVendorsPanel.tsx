@@ -43,6 +43,7 @@ import { ColumnSelector, ColumnSelectorTrigger } from "../../items-v3/ColumnSele
 import { usePurchasing } from "../../../context/PurchasingContext";
 import type { QualifiedVendor } from "../../../context/purchasing/types";
 import { priceInBase, qvRate } from "../../../currency/vendorFx";
+import { vendorPriceRows, vendorUnitPrices } from "../../../currency/vendorPrices";
 import { RowViewTable } from "../../currency/RowCurrencyView";
 
 export interface QualifiedVendorsPanelProps {
@@ -84,7 +85,8 @@ function sortValue(v: QualifiedVendor, key: string): number | string {
     case "country": return (v.country ?? "").toLowerCase();
     // Vendors quote in different currencies: money sorts on its base value.
     case "creditLimit": return v.creditLimit != null ? priceInBase(v.creditLimit, qvRate(v).rate) : -1;
-    case "pricePerUnit": return priceInBase(v.pricePerUnit, qvRate(v).rate);
+    // The base price as entered on the vendor's Defined prices, where it has one.
+    case "pricePerUnit": return (v.config && vendorUnitPrices(vendorPriceRows(v.config, v.currency), v.currency)[0]?.base) ?? priceInBase(v.pricePerUnit, qvRate(v).rate);
     case "lastPoPricePerUnit": return priceInBase(v.lastPOPricePerUnit, qvRate(v).rate);
     case "lastPoTotalAmount": return priceInBase(v.lastPOTotalAmount, qvRate(v).rate);
     case "minOrderQty": return v.minOrderQty ?? -1;

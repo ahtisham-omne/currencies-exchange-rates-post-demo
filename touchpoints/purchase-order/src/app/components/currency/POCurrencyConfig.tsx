@@ -16,18 +16,18 @@ import {
   type CompanyAccount,
 } from "@/app/currency/companyAccounts";
 import { formatMoney, formatRate, formatRateDate, rateSentence } from "@/app/currency/money";
-import { localTodayIso, payFromCross, poFx, vendorCurrency, type PayFromCross, type PoFx } from "@/app/currency/poFx";
+import { PAY_FROM_ESTIMATE_NOTE, localTodayIso, payFromCross, poFx, vendorCurrency, type PayFromCross, type PoFx } from "@/app/currency/poFx";
 import { RATES_READ_ON, RATE_PROVIDER, RATE_TYPE_LABEL, rateOn, toBase, type RateType } from "@/app/currency/rates";
 import { CurrencyPill } from "./CurrencyChip";
 import { CurrencyBlock, LockChip, RateTypeChip, blockRateText, withCode, type CurrencyBlockRow } from "./CurrencyBlock";
-import { RateTypeInfo } from "./RateTypeInfo";
+import { CompareRatesLink } from "./CompareRates";
 import { linkProvider } from "./ProviderLink";
 import { CurrencyPicker, POCurrencyConfirmDialog, RateTypeToggle, type POCurrencyChange } from "./POCurrencyFields";
 
 export { RateTypeChip } from "./CurrencyBlock";
 
-/** Under an amount paid from an account in a third currency (Mahreen's copy, 25 Nov 2026). */
-export const PAY_FROM_ESTIMATE_NOTE = "Estimate at today's rate. Your bank uses its own rate when you pay.";
+/** Under an amount paid from an account in a third currency (now kept in poFx). */
+export { PAY_FROM_ESTIMATE_NOTE };
 
 /* ── The PO's currency: Order Summary block and Currency Configuration ──
  * Ported from the earlier Purchase Orders touchpoint (POSummaryRateBadge,
@@ -518,6 +518,12 @@ export function POCurrencyConfigDialog({
                   {formatMoney(baseTotal, BASE_CURRENCY)} {BASE_CURRENCY}
                 </span>
               </div>
+              {/* Why the base figure is an estimate (PO review, 30 Nov 2026). */}
+              {foreign && (
+                <p className="mt-1 text-[10.5px] text-slate-400 leading-snug">
+                  Nothing posts from a PO. The receipt, bill, and payment each use the rate on their own date.
+                </p>
+              )}
             </Section>
 
             {foreign && (
@@ -536,7 +542,8 @@ export function POCurrencyConfigDialog({
                       corporateAvailable={corpQuote.rate != null}
                     />
                   )}
-                  <RateTypeInfo currency={currency} date={fx.rateDate} />
+                  {/* Compare rates beside the choice (PO review, 30 Nov 2026), in place of the rate hover. */}
+                  <CompareRatesLink currency={currency} selected={type} />
                 </div>
                 {type === "corporate" && !readOnly ? (
                   <div className="h-10 w-full rounded-lg px-3 flex items-center gap-1.5 text-[13px] bg-white border border-border focus-within:border-primary focus-within:ring-1 focus-within:ring-primary/20">

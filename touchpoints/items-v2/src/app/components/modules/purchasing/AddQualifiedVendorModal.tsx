@@ -107,8 +107,9 @@ import { VendorPriorityList, computeRoster, type RosterCard, type RosterInputVen
 import { MAX_PRIORITY } from "../../../context/PurchasingContext";
 import { vendorCurrencyFor, vendorRate } from "../../../currency/vendorFx";
 import { formatMoney } from "../../../currency/money";
-import { DEFAULT_RATE_TYPE } from "../../../currency/rates";
-import { VendorCurrencyChip, VendorPriceFields, VendorRateCard, VendorUnitRateNote } from "../../currency/VendorPriceFields";
+import { VendorCurrencyChip, VendorDefinedPrices, VendorOrderLimits } from "../../currency/VendorPriceFields";
+import { BASE_CURRENCY } from "../../../currency/currencies";
+import { limitsFor, vendorPriceRows, vendorPriceUnits, vendorUnitLimits, withVendorPrices } from "../../../currency/vendorPrices";
 import { CurrencyCodeCell } from "../../currency/CurrencyCodeCell";
 
 /* ──────────────────────────────────────────────────────────────
@@ -553,6 +554,16 @@ function makeDefaultConfig(): QualifiedVendorConfig {
    standard fields from the row's numeric columns. Priority/default always
    reflect the row's current values — the roster owns those. */
 function configFromQv(qv: QualifiedVendor): QualifiedVendorConfig {
+  return withPriceList(configFromQvFields(qv), qv.currency);
+}
+/* The vendor's prices as the form edits them (30 Nov 2026): Defined prices and
+   order limits per unit, made from a pre-30 Nov vendor's selling units. */
+const withPriceList = (cfg: QualifiedVendorConfig, currency: string): QualifiedVendorConfig => ({
+  ...cfg,
+  prices: vendorPriceRows(cfg, currency),
+  unitLimits: vendorUnitLimits(cfg),
+});
+function configFromQvFields(qv: QualifiedVendor): QualifiedVendorConfig {
   if (qv.config) {
     return { ...qv.config, priority: String(qv.priority), isDefault: !!qv.isPrimary };
   }
@@ -956,7 +967,7 @@ export function AddQualifiedVendorModal({
   // config, then commits via onAdd (or onEditSave in edit mode).
   function handleSaveConfigured() {
     if (editMode && editVendor) {
-      const editCfg = { ...(configById[editVendor.id] || makeDefaultConfig()), locationIds: vendorLocationsById[editVendor.id] || [] };
+      const editCfg = withVendorPrices({ ...(configById[editVendor.id] || makeDefaultConfig()), locationIds: vendorLocationsById[editVendor.id] || [] }, editVendor.currency);
       onEditSave?.(editVendor.id, editCfg);
       onOpenChange(false);
       toast.success("Configuration updated");
@@ -967,12 +978,12 @@ export function AddQualifiedVendorModal({
       vendor: v,
       // Fold the chosen location scope + the roster-resolved priority/default
       // into the committed config (empty locations = all of the vendor's sites).
-      config: {
+      config: withVendorPrices({
         ...(configById[v.id] || makeDefaultConfig()),
         locationIds: vendorLocationsById[v.id] || [],
         priority: String(roster.tierByKey[v.id] ?? MAX_PRIORITY),
         isDefault: roster.defaultKey === v.id,
-      },
+      }, v.currency ?? vendorCurrencyFor(v.country ?? v.location)),
     }));
     // Re-ranked priority/default for the item's existing qualified vendors,
     // plus their full config when it was edited inline this session.
@@ -985,7 +996,7 @@ export function AddQualifiedVendorModal({
         priority,
         isDefault,
         ...(edited
-          ? { config: { ...edited, locationIds: vendorLocationsById[q.id] ?? edited.locationIds ?? [], priority: String(priority), isDefault } }
+          ? { config: withVendorPrices({ ...edited, locationIds: vendorLocationsById[q.id] ?? edited.locationIds ?? [], priority: String(priority), isDefault }, q.currency) }
           : {}),
       };
     });
@@ -1019,8 +1030,9 @@ export function AddQualifiedVendorModal({
      computeRoster densifies them into tie-allowing, gap-free tiers and picks the
      single default. Shared by the list render and the Save commit. */
   const rosterInput = useMemo<RosterInputVendor[]>(() => {
-    // Each vendor's price in its own currency (spec 4.1).
+    // Each vendor's base price, the first of its Defined prices (30 Nov 2026).
     const fmtPrice = (n: number, code: string) => (n > 0 ? formatMoney(n, code) : "Not set");
+    const basePriceOf = (cfg: QualifiedVendorConfig, currency: string) => vendorPriceRows(cfg, currency)[0];
     const fmtLead = (d: number) => (d > 0 ? (d < 7 ? `${d}d` : `${Math.round((d / 7) * 10) / 10}wk`) : "Not set");
     const existing: RosterInputVendor[] = existingVendors.map((q) => {
       const o = existingPriorityById[q.id];
@@ -1031,10 +1043,10 @@ export function AddQualifiedVendorModal({
         isNew: false,
         priority: o ? o.priority : q.priority,
         isDefault: o ? o.isDefault : !!q.isPrimary,
-        priceLabel: fmtPrice(q.pricePerUnit, q.currency),
-        uomLabel: q.vendorUOM || "Each",
+        priceLabel: fmtPrice(Number(basePriceOf(configById[q.id] ?? configFromQv(q), q.currency)?.price), BASE_CURRENCY),
+        uomLabel: basePriceOf(configById[q.id] ?? configFromQv(q), q.currency)?.uom || q.vendorUOM || "Each",
         leadLabel: fmtLead(q.lastPOLeadTime),
-        priced: q.pricePerUnit > 0,
+        priced: Number(basePriceOf(configById[q.id] ?? configFromQv(q), q.currency)?.price) > 0,
       };
     });
     // Each newly-picked vendor seeds into its OWN priority lane (one per tier),
@@ -1053,10 +1065,10 @@ export function AddQualifiedVendorModal({
             isNew: true,
             priority: Number.isFinite(parsed) ? parsed : maxExistingRaw + 1 + i,
             isDefault: !!cfg.isDefault,
-            priceLabel: cfg.pricePerUnit.trim() ? fmtPrice(Number(cfg.pricePerUnit), v.currency ?? vendorCurrencyFor(v.country)) : "Not set",
-            uomLabel: cfg.uom || "Each",
+            priceLabel: fmtPrice(Number(basePriceOf(cfg, v.currency ?? vendorCurrencyFor(v.country))?.price), BASE_CURRENCY),
+            uomLabel: basePriceOf(cfg, v.currency ?? vendorCurrencyFor(v.country))?.uom || "Each",
             leadLabel: cfg.leadTimeDays ? fmtLead(Number(cfg.leadTimeDays)) : "Not set",
-            priced: !!cfg.pricePerUnit.trim(),
+            priced: Number(basePriceOf(cfg, v.currency ?? vendorCurrencyFor(v.country))?.price) > 0,
           };
         });
     const all = [...existing, ...newOnes];
@@ -1076,8 +1088,10 @@ export function AddQualifiedVendorModal({
      Tracks pricing, priority, default, locations, carriers, and pricing rules.
      Only already-qualified vendors have a baseline; new ones are "New" here. */
   const VENDOR_CONFIG_DIFF_KEYS = [
-    "pricePerUnit", "uom", "minOrderQty", "maxOrderQty", "multiples",
-    "acceptedDeviationPct", "leadTimeDays", "additionalPrices", "rateType", "exchangeRate",
+    // Defined prices and Order limits (30 Nov 2026); pricePerUnit, uom, the
+    // first unit's limits and additionalPrices follow them on save.
+    "prices", "unitLimits",
+    "acceptedDeviationPct", "leadTimeDays",
     "shippingMethodIds", "defaultShippingMethodId", "appliedPricingRuleIds",
   ] as const;
   const sameVendorVal = (a: unknown, b: unknown) => {
@@ -1095,10 +1109,7 @@ export function AddQualifiedVendorModal({
       const cur = configById[id] as Record<string, unknown> | undefined;
       if (cur) {
         for (const k of VENDOR_CONFIG_DIFF_KEYS) {
-          // A vendor with no rate type saved is on the default (the daily market rate).
-          if (k === "rateType") {
-            if ((cur[k] ?? DEFAULT_RATE_TYPE) !== (base[k] ?? DEFAULT_RATE_TYPE)) keys.add(k);
-          } else if (!sameVendorVal(cur[k], base[k])) keys.add(k);
+          if (!sameVendorVal(cur[k], base[k])) keys.add(k);
         }
       }
       const o = existingPriorityById[id];
@@ -1125,10 +1136,7 @@ export function AddQualifiedVendorModal({
       const qv = existingVendors.find((q) => q.id === id);
       if (!qv) return;
       const base = configFromQv(qv) as Record<string, unknown>;
-      // The typed rate belongs to the rate type: reverting the type restores both.
-      updateVendorConfig(id, (key === "rateType"
-        ? { rateType: base.rateType, exchangeRate: base.exchangeRate }
-        : { [key]: base[key] }) as Partial<QualifiedVendorConfig>);
+      updateVendorConfig(id, { [key]: base[key] } as Partial<QualifiedVendorConfig>);
     },
     [existingVendors], // eslint-disable-line react-hooks/exhaustive-deps
   );
@@ -2027,11 +2035,9 @@ export function AddQualifiedVendorModal({
                             (focusedQv ? configFromQv(focusedQv) : makeDefaultConfig());
                           const shippingMethodIds = cfg.shippingMethodIds || [];
                           const appliedRuleIds = cfg.appliedPricingRuleIds || [];
-                          /* The vendor quotes in its partner's currency; its rate to base
-                             (the daily market rate, or the corporate rate) is shared by every selling unit. */
-                          const vfx = vendorRate(v.currency ?? vendorCurrencyFor(v.country ?? v.location), { rateType: cfg.rateType, exchangeRate: cfg.exchangeRate });
-                          const setVendorRateType = (t: "mid" | "corporate") => updateVendorConfig(v.id, { rateType: t, exchangeRate: undefined });
-                          const setVendorRate = (r: string | null) => updateVendorConfig(v.id, { exchangeRate: r ?? undefined });
+                          /* The vendor's currency, from the partner, for the header's tag. A
+                             vendor has no rate of its own (30 Nov 2026): the PO sets the rate. */
+                          const vfx = vendorRate(v.currency ?? vendorCurrencyFor(v.country ?? v.location));
                           // Priority for the header pill: densified display tier of the
                           // focused card + how many tiers exist (mirrors the left rail).
                           const focusedCard = roster.cards.find((c) => c.key === focusedKey);
@@ -2220,7 +2226,11 @@ export function AddQualifiedVendorModal({
                                 {/* Section: Pricing & Ordering */}
                                 {(() => {
                                   const isOpen = openSections.has("config");
-                                  const additionalPrices = cfg.additionalPrices || [];
+                                  const vendorCur = v.currency ?? vendorCurrencyFor(v.country ?? v.location);
+                                  const priceRows = vendorPriceRows(cfg, vendorCur);
+                                  const priceUnits = vendorPriceUnits(priceRows);
+                                  const unitLimits = vendorUnitLimits(cfg);
+                                  const unitLabel = (u: string) => lookupUom(u || "Each").label;
                                   return (
                                     <div className="rounded-2xl border border-[#E8ECF1] bg-white overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
                                       <button type="button" onClick={() => toggleSection("config")} className="w-full flex items-center justify-between gap-3 px-4 py-3 hover:bg-[#FAFBFC] transition-colors cursor-pointer text-left">
@@ -2230,7 +2240,7 @@ export function AddQualifiedVendorModal({
                                           </span>
                                           <div>
                                             <p className="text-[13px] text-foreground" style={{ fontWeight: 600 }}>Pricing &amp; Ordering</p>
-                                            <p className="text-[11px] text-slate-500 mt-px">{additionalPrices.length + 1} selling {additionalPrices.length === 0 ? "unit" : "units"} · price, order limits, and lead time.</p>
+                                            <p className="text-[11px] text-slate-500 mt-px">{priceUnits.length} selling {priceUnits.length === 1 ? "unit" : "units"} · prices, order limits, and lead time.</p>
                                           </div>
                                         </div>
                                         <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`} />
@@ -2238,285 +2248,36 @@ export function AddQualifiedVendorModal({
                                       <div aria-hidden={!isOpen} className={`grid transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${isOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}>
                                         <div className="overflow-hidden">
                                           <div className="border-t border-[#EEF2F6] p-3 sm:p-4 space-y-2.5 bg-white">
-                                                      {/* Primary card */}
-                                                      {(() => {
-                                                        // Base card is primary unless the draft pointer names one of the tier cards.
-                                                        const pti = cfg.primaryTierIndex;
-                                                        const basePrimary = pti == null || pti < 0 || pti >= additionalPrices.length;
-                                                        return (
-                                                          <div className="rounded-lg border border-[#E8ECF1] bg-white overflow-hidden">
-                                                            <div className="px-3 py-2 border-b border-[#F1F5F9] bg-[#FAFBFC] flex items-center justify-between gap-2">
-                                                              <div className="flex items-center gap-1.5 min-w-0">
-                                                                <p className="text-[11.5px] text-slate-500" style={{ fontWeight: 500 }}>Vendor sells as</p>
-                                                                {basePrimary ? (
-                                                                  <PrimaryPill className="shrink-0" />
-                                                                ) : (
-                                                                  <button
-                                                                    type="button"
-                                                                    onClick={() => {
-                                                                      updateVendorConfig(v.id, { primaryTierIndex: -1 });
-                                                                      toast.success(`${lookupUom(cfg.uom || "Each").label} is now the primary selling unit.`);
-                                                                    }}
-                                                                    className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-border bg-white text-[11px] text-slate-600 hover:text-slate-800 hover:border-slate-300 hover:bg-slate-50 transition-colors cursor-pointer shrink-0"
-                                                                    style={{ fontWeight: 500 }}
-                                                                    aria-label="Set as primary selling unit"
-                                                                    title="Set as primary selling unit"
-                                                                  >
-                                                                    <Star className="w-3 h-3" />
-                                                                    Set as Primary
-                                                                  </button>
-                                                                )}
-                                                              </div>
-                                                              <div className="flex items-center gap-1.5 shrink-0">
-                                                                {(() => {
-                                                                  const u = lookupUom(cfg.uom || "Each");
-                                                                  return (
-                                                                    <span className="inline-flex items-center gap-1 h-5 px-2 rounded-md bg-[#EFF6FF] border border-blue-200 text-[11px] text-primary" style={{ fontWeight: 600 }}>
-                                                                      {u.label}
-                                                                      <span className="text-primary/55 text-[10px]" style={{ fontWeight: 500 }}>{u.symbol}</span>
-                                                                    </span>
-                                                                  );
-                                                                })()}
-                                                                {additionalPrices.length > 0 && (
-                                                                  <button
-                                                                    type="button"
-                                                                    onClick={() => {
-                                                                      const [promoted, ...rest] = additionalPrices;
-                                                                      // First tier slides into the base slot, so a pointer at
-                                                                      // tier 0 (or at the deleted base) resolves to the base
-                                                                      // card; later tiers shift down one.
-                                                                      const ptiPrev = cfg.primaryTierIndex;
-                                                                      updateVendorConfig(v.id, {
-                                                                        pricePerUnit: promoted.price,
-                                                                        uom: promoted.uom,
-                                                                        additionalPrices: rest,
-                                                                        minOrderQty: promoted.minOrderQty ?? "",
-                                                                        maxOrderQty: promoted.maxOrderQty ?? "",
-                                                                        multiples: promoted.multiples ?? "",
-                                                                        acceptedDeviationPct: promoted.acceptedDeviationPct ?? "",
-                                                                        leadTimeDays: promoted.leadTimeDays ?? "",
-                                                                        primaryTierIndex: ptiPrev != null && ptiPrev > 0 ? ptiPrev - 1 : undefined,
-                                                                      });
-                                                                    }}
-                                                                    className="w-6 h-6 rounded-md text-slate-400 hover:text-destructive hover:bg-red-50 transition-colors cursor-pointer flex items-center justify-center"
-                                                                    title="Remove this selling unit"
-                                                                    aria-label="Remove this selling unit"
-                                                                  >
-                                                                    <Trash2 className="w-3.5 h-3.5" />
-                                                                  </button>
-                                                                )}
-                                                              </div>
-                                                            </div>
-                                                            <div className="p-3 space-y-3">
-                                                              <div>
-                                                                <label className="flex items-center gap-1 text-[10.5px] text-slate-500 mb-0.5" style={{ fontWeight: 500 }}>
-                                                                  Price per unit
-                                                                  <FieldInfo content="The unit price this vendor charges for this item, expressed in the chosen unit of measure. The price does NOT convert between pack sizes — each pack carries its own rate. Quantities still convert at PO time." />
-                                                                  {renderFieldTag("pricePerUnit")}
-                                                                </label>
-                                                                {/* Base currency ⇄ Vendor currency (Currency Touchpoints Map, Items 1). */}
-                                                                <VendorPriceFields
-                                                                  key={`${v.id}:p`}
-                                                                  price={cfg.pricePerUnit}
-                                                                  onPriceChange={(p) => updateVendorConfig(v.id, { pricePerUnit: numericInput(p, { decimal: true }) })}
-                                                                  fx={vfx}
-                                                                  unit={lookupUom(cfg.uom || "Each").label}
-                                                                  uomPicker={
-                                                                    <UomPicker
-                                                                      variant="embedded"
-                                                                      value={cfg.uom}
-                                                                      onChange={(val) => updateVendorConfig(v.id, { uom: val })}
-                                                                      disabledIds={new Set(additionalPrices.map((t) => t.uom))}
-                                                                    />
-                                                                  }
-                                                                />
-                                                                {/* The vendor's rate, once, under the price: the Daily market rate |
-                                                                    Corporate rate switch and the rate. Every selling unit converts at it. */}
-                                                                <VendorRateCard
-                                                                  key={`${v.id}:rate`}
-                                                                  fx={vfx}
-                                                                  onRateTypeChange={setVendorRateType}
-                                                                  onRateChange={setVendorRate}
-                                                                  // One tag for the rate: reverting the type restores a typed rate too.
-                                                                  tag={renderFieldTag("rateType") ?? renderFieldTag("exchangeRate")}
-                                                                  unitCount={additionalPrices.length + 1}
-                                                                />
-                                                              </div>
-                                                              <div className="border-t border-dashed border-[#E2E8F0]" />
-                                                              <div className="grid grid-cols-3 gap-2">
-                                                                <label className="block">
-                                                                  <span className="flex items-center gap-1 text-[10.5px] text-slate-500 mb-0.5" style={{ fontWeight: 500 }}>
-                                                                    Min Order
-                                                                    <FieldInfo content="Smallest quantity that can be ordered in a single PO line for this pack size. Orders below this are rejected at submit." />
-                                                                    {renderFieldTag("minOrderQty")}
-                                                                  </span>
-                                                                  <Input inputMode="numeric" value={cfg.minOrderQty} onChange={(e) => updateVendorConfig(v.id, { minOrderQty: numericInput(e.target.value) })} placeholder="0" className="h-9 text-[13px]" />
-                                                                </label>
-                                                                <label className="block">
-                                                                  <span className="flex items-center gap-1 text-[10.5px] text-slate-500 mb-0.5" style={{ fontWeight: 500 }}>
-                                                                    Max Order
-                                                                    <FieldInfo content="Largest quantity that can be ordered in a single PO line. Leave blank for no cap. Useful when the vendor can't fulfil oversized requests in one go." />
-                                                                    {renderFieldTag("maxOrderQty")}
-                                                                  </span>
-                                                                  <Input inputMode="numeric" value={cfg.maxOrderQty} onChange={(e) => updateVendorConfig(v.id, { maxOrderQty: numericInput(e.target.value) })} placeholder="0" className="h-9 text-[13px]" />
-                                                                </label>
-                                                                <label className="block">
-                                                                  <span className="flex items-center gap-1 text-[10.5px] text-slate-500 mb-0.5" style={{ fontWeight: 500 }}>
-                                                                    Multiples
-                                                                    <FieldInfo content="Quantities must be a multiple of this number (e.g. 12 = case packs of 12). Set to 1 for any-quantity orders." />
-                                                                    {renderFieldTag("multiples")}
-                                                                  </span>
-                                                                  <Input inputMode="numeric" value={cfg.multiples} onChange={(e) => updateVendorConfig(v.id, { multiples: numericInput(e.target.value) })} placeholder="1" className="h-9 text-[13px]" />
-                                                                </label>
-                                                              </div>
-                                                            </div>
-                                                          </div>
-                                                        );
-                                                      })()}
-                                                      {/* Additional UoM-priced tiers */}
-                                                      {additionalPrices.map((tier, ti) => {
-                                                        const patchTier = (patch: Partial<AdditionalPriceTier>) => {
-                                                          const next = additionalPrices.slice();
-                                                          next[ti] = { ...next[ti], ...patch };
-                                                          updateVendorConfig(v.id, { additionalPrices: next });
-                                                        };
-                                                        return (
-                                                          <div key={ti} className="rounded-lg border border-[#E8ECF1] bg-white overflow-hidden">
-                                                            <div className="px-3 py-2 border-b border-[#F1F5F9] bg-[#FAFBFC] flex items-center justify-between gap-2">
-                                                              <div className="flex items-center gap-1.5 min-w-0">
-                                                                <p className="text-[11.5px] text-slate-500" style={{ fontWeight: 500 }}>Vendor sells as</p>
-                                                                {cfg.primaryTierIndex === ti ? (
-                                                                  <PrimaryPill className="shrink-0" />
-                                                                ) : (
-                                                                  <button
-                                                                    type="button"
-                                                                    onClick={() => {
-                                                                      updateVendorConfig(v.id, { primaryTierIndex: ti });
-                                                                      toast.success(`${lookupUom(tier.uom || "Each").label} is now the primary selling unit.`);
-                                                                    }}
-                                                                    className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-border bg-white text-[11px] text-slate-600 hover:text-slate-800 hover:border-slate-300 hover:bg-slate-50 transition-colors cursor-pointer shrink-0"
-                                                                    style={{ fontWeight: 500 }}
-                                                                    aria-label="Set as primary selling unit"
-                                                                    title="Set as primary selling unit"
-                                                                  >
-                                                                    <Star className="w-3 h-3" />
-                                                                    Set as Primary
-                                                                  </button>
-                                                                )}
-                                                              </div>
-                                                              <div className="flex items-center gap-1.5 shrink-0">
-                                                                {(() => {
-                                                                  const u = lookupUom(tier.uom || "Each");
-                                                                  return (
-                                                                    <span className="inline-flex items-center gap-1 h-5 px-2 rounded-md bg-[#EFF6FF] border border-blue-200 text-[11px] text-primary" style={{ fontWeight: 600 }}>
-                                                                      {u.label}
-                                                                      <span className="text-primary/55 text-[10px]" style={{ fontWeight: 500 }}>{u.symbol}</span>
-                                                                    </span>
-                                                                  );
-                                                                })()}
-                                                                <button
-                                                                  type="button"
-                                                                  onClick={() => {
-                                                                    const next = additionalPrices.filter((_, j) => j !== ti);
-                                                                    // If the removed tier was primary → reset to base.
-                                                                    // If a later tier was primary → shift the pointer down by one.
-                                                                    const ptiPrev = cfg.primaryTierIndex;
-                                                                    const ptiNext =
-                                                                      ptiPrev == null
-                                                                        ? undefined
-                                                                        : ptiPrev === ti
-                                                                        ? undefined
-                                                                        : ptiPrev > ti
-                                                                        ? ptiPrev - 1
-                                                                        : ptiPrev;
-                                                                    updateVendorConfig(v.id, {
-                                                                      additionalPrices: next,
-                                                                      primaryTierIndex: ptiNext,
-                                                                    });
-                                                                  }}
-                                                                  className="w-6 h-6 rounded-md text-slate-400 hover:text-destructive hover:bg-red-50 transition-colors cursor-pointer flex items-center justify-center"
-                                                                  title="Remove this selling unit"
-                                                                  aria-label="Remove this selling unit"
-                                                                >
-                                                                  <Trash2 className="w-3.5 h-3.5" />
-                                                                </button>
-                                                              </div>
-                                                            </div>
-                                                            <div className="p-3 space-y-3">
-                                                              <div>
-                                                                <label className="flex items-center gap-1 text-[10.5px] text-slate-500 mb-0.5" style={{ fontWeight: 500 }}>
-                                                                  Price per unit
-                                                                  <FieldInfo content="The unit price this vendor charges for this item, expressed in the chosen unit of measure. The price does NOT convert between pack sizes — each pack carries its own rate. Quantities still convert at PO time." />
-                                                                </label>
-                                                                <VendorPriceFields
-                                                                  key={`${v.id}:${ti}`}
-                                                                  price={tier.price}
-                                                                  onPriceChange={(p) => patchTier({ price: numericInput(p, { decimal: true }) })}
-                                                                  fx={vfx}
-                                                                  unit={lookupUom(tier.uom || "Each").label}
-                                                                  uomPicker={
-                                                                    <UomPicker
-                                                                      variant="embedded"
-                                                                      value={tier.uom}
-                                                                      onChange={(val) => patchTier({ uom: val })}
-                                                                      disabledIds={new Set([cfg.uom, ...additionalPrices.filter((_, j) => j !== ti).map((t) => t.uom)])}
-                                                                    />
-                                                                  }
-                                                                />
-                                                                <VendorUnitRateNote fx={vfx} />
-                                                              </div>
-                                                              <div className="border-t border-dashed border-[#E2E8F0]" />
-                                                              <div className="grid grid-cols-3 gap-2">
-                                                                <label className="block">
-                                                                  <span className="flex items-center gap-1 text-[10.5px] text-slate-500 mb-0.5" style={{ fontWeight: 500 }}>
-                                                                    Min Order
-                                                                    <FieldInfo content="Smallest quantity that can be ordered in a single PO line for this pack size. Orders below this are rejected at submit." />
-                                                                  </span>
-                                                                  <Input inputMode="numeric" value={tier.minOrderQty ?? ""} onChange={(e) => patchTier({ minOrderQty: numericInput(e.target.value) })} placeholder="0" className="h-9 text-[13px]" />
-                                                                </label>
-                                                                <label className="block">
-                                                                  <span className="flex items-center gap-1 text-[10.5px] text-slate-500 mb-0.5" style={{ fontWeight: 500 }}>
-                                                                    Max Order
-                                                                    <FieldInfo content="Largest quantity that can be ordered in a single PO line. Leave blank for no cap. Useful when the vendor can't fulfil oversized requests in one go." />
-                                                                  </span>
-                                                                  <Input inputMode="numeric" value={tier.maxOrderQty ?? ""} onChange={(e) => patchTier({ maxOrderQty: numericInput(e.target.value) })} placeholder="0" className="h-9 text-[13px]" />
-                                                                </label>
-                                                                <label className="block">
-                                                                  <span className="flex items-center gap-1 text-[10.5px] text-slate-500 mb-0.5" style={{ fontWeight: 500 }}>
-                                                                    Multiples
-                                                                    <FieldInfo content="Quantities must be a multiple of this number (e.g. 12 = case packs of 12). Set to 1 for any-quantity orders." />
-                                                                  </span>
-                                                                  <Input inputMode="numeric" value={tier.multiples ?? ""} onChange={(e) => patchTier({ multiples: numericInput(e.target.value) })} placeholder="1" className="h-9 text-[13px]" />
-                                                                </label>
-                                                              </div>
-                                                            </div>
-                                                          </div>
-                                                        );
-                                                      })}
-                                                      {/* Add another row — next free UoM */}
-                                                      {(() => {
-                                                        const usedUoms = new Set([cfg.uom, ...additionalPrices.map((t) => t.uom)]);
-                                                        const nextUom =
-                                                          QV_UOM_OPTIONS.find((u) => !usedUoms.has(u.id)) ||
-                                                          QV_UOM_ALL_INDEXABLE.find((u) => !usedUoms.has(u.id));
-                                                        const exhausted = !nextUom;
-                                                        return (
-                                                          <button
-                                                            type="button"
-                                                            disabled={exhausted}
-                                                            onClick={() => {
-                                                              if (!nextUom) return;
-                                                              updateVendorConfig(v.id, { additionalPrices: [...additionalPrices, { price: "", uom: nextUom.id }] });
-                                                            }}
-                                                            className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border text-[12px] transition-colors ${exhausted ? "border-[#E8ECF1] text-slate-300 cursor-not-allowed" : "border-[#BFDBFE] bg-[#EFF6FF] text-primary hover:bg-[#DBEAFE] cursor-pointer"}`}
-                                                            style={{ fontWeight: 600 }}
-                                                            title={exhausted ? "All units of measure have been priced" : "Add pricing for another unit of measure."}
-                                                          >
-                                                            <Plus className="w-3.5 h-3.5" />
-                                                            Add pricing for alternate units
-                                                          </button>
-                                                        );
-                                                      })()}
+                                                      {/* Defined prices, exactly as the item's selling price works (Mahad,
+                                                          30 Nov 2026): the base price first, then prices in any currency and
+                                                          unit. Order limits per unit under it. */}
+                                                      <VendorDefinedPrices
+                                                        key={`${v.id}:prices`}
+                                                        rows={priceRows}
+                                                        vendorCurrency={vendorCur}
+                                                        onChange={(next) => updateVendorConfig(v.id, { prices: next })}
+                                                        unitLabel={unitLabel}
+                                                        renderUom={(value, onChange, disabled) => (
+                                                          <UomPicker value={value} onChange={onChange} disabledIds={disabled} triggerClassName="h-9 rounded-lg" />
+                                                        )}
+                                                        label={<>
+                                                          Defined prices
+                                                          <FieldInfo content={`The price for one unit of this item from this vendor. The first price is your base price in ${BASE_CURRENCY} and is always there. Add prices in other currencies to set them yourself; any currency without its own price converts from ${BASE_CURRENCY} at the PO's exchange rate and shows as an estimate.`} />
+                                                          {renderFieldTag("prices")}
+                                                        </>}
+                                                      />
+                                                      <VendorOrderLimits
+                                                        units={priceUnits}
+                                                        limits={unitLimits}
+                                                        onChange={(uom, patch) => updateVendorConfig(v.id, { unitLimits: { ...unitLimits, [uom]: { ...limitsFor(unitLimits, uom), ...patch } } })}
+                                                        unitLabel={unitLabel}
+                                                        label={<>Order limits{renderFieldTag("unitLimits")}</>}
+                                                        heads={[
+                                                          <>Min Order<FieldInfo content="Smallest quantity that can be ordered in a single PO line for this pack size. Orders below this are rejected at submit." /></>,
+                                                          <>Max Order<FieldInfo content="Largest quantity that can be ordered in a single PO line. Leave blank for no cap. Useful when the vendor can't fulfil oversized requests in one go." /></>,
+                                                          <>Multiples<FieldInfo content="Quantities must be a multiple of this number (e.g. 12 = case packs of 12). Set to 1 for any-quantity orders." /></>,
+                                                        ]}
+                                                      />
                                                       {/* Vendor-level — captured ONCE for the vendor, not per selling unit. */}
                                                       <div className="rounded-lg border border-[#E8ECF1] bg-white overflow-hidden">
                                                         <div className="px-3 py-2 border-b border-[#F1F5F9] bg-[#FAFBFC]">

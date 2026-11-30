@@ -17,7 +17,8 @@ import { useDocCurrency } from './docCurrencyContext';
  *    The brand-tint chip Purchase Orders uses (VendorCurrencyTag, variant 1).
  *  - "Exchange rate: daily market rate · 1 USD = ₨278.5200" on the right of
  *    the card's header: the rate type once for the quote, not on each line.
- *  - The convert icon next to the line items' Total, whose hover gives the
+ *  - The convert icon next to the line items' Total, on the brand tint so
+ *    it shows on its own (review of 1 Dec 2026, point 5), whose hover gives the
  *    total in base at the quote's rate, the rate type, rate and rate date,
  *    and that it is an estimate: nothing posts from a quote.
  * The Sales Orders app has the same look. */
@@ -86,9 +87,9 @@ export function TotalConvertHover({
           aria-label={`Total in ${BASE_CURRENCY}`}
           onClick={stop}
           onPointerDown={stop}
-          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-slate-400 hover:text-primary focus-visible:text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/30 cursor-pointer transition-colors"
+          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-[#0A77FF]/20 bg-[#EDF4FF] text-[#0A77FF] hover:bg-[#DCEBFF] hover:border-[#0A77FF]/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 cursor-pointer transition-colors"
         >
-          <ArrowLeftRight className="h-3.5 w-3.5" />
+          <ArrowLeftRight className="h-3 w-3" strokeWidth={2.25} />
         </button>
       </HoverCardTrigger>
       <HoverCardContent

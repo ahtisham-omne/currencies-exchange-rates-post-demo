@@ -7,6 +7,8 @@ import { EditQuote } from './pages/EditQuote';
 import { PartnersShellPage } from './pages/PartnersShellPage';
 import { PersonAvatarLightboxProvider } from './components/shared/PersonAvatarLightbox';
 import { EmbeddingBridge } from '@/EmbeddingBridge';
+// Seeded quotes start at the value their page shows (1 Dec 2026, point 9).
+import './data/seededQuoteTotals';
 
 function QuoteDetailsWrapper() {
   const { quoteId } = useParams<{ quoteId: string }>();

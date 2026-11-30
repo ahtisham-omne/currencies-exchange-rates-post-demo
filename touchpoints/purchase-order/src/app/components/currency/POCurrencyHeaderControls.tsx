@@ -7,8 +7,8 @@ import type { DocView } from "./docCurrencyContext";
 
 /* ── The PO header's currency controls ─────────────────────────────────
  * Currency Touchpoints Map, Purchase Orders 4: "PO-000002 · Toyota Technical
- * Center [USD]". The vendor's name and the PO's currency tag (only on a PO in
- * a foreign currency; a PKR PO gets none). The configuration opens from the
+ * Center [USD]". The vendor's name and the PO's currency tag, on every PO (a
+ * PKR one too: PO review, 30 Nov 2026). The configuration opens from the
  * Order Summary's currency card.
  *
  * POCurrencyViewSwitch (25 Nov 2026, detail-page currency switch): the
@@ -48,7 +48,7 @@ export function POCurrencyHeaderControls({
       >
         {vendorName}
       </span>
-      {foreign && <CurrencyPill code={currency} note={note} />}
+      <CurrencyPill code={currency} note={foreign ? note : "This PO's currency, your base currency."} />
     </div>
   );
 }
@@ -107,6 +107,55 @@ export function POCurrencyViewSwitch({
         onClick={() => onViewChange("document")}
         label="Vendor Currency"
         tip="Show amounts in the currency set for this purchase order."
+      />
+    </div>
+  );
+}
+
+/** What the Order Summary shows its amounts in: the page's currency, or the
+ *  currency the PO is paid in. */
+export type SummaryShow = "page" | "pay";
+
+/** The Order Summary's USD | CAD switch (PO review, 30 Nov 2026, point 6):
+ *  the summary in the currency the page shows (the vendor's, or base with the
+ *  Line Items switch) or in the currency of the account the PO is paid from.
+ *  Nothing when the two are the same. A view, never an edit. */
+export function POSummaryCurrencySwitch({
+  shown,
+  pay,
+  payEstimate,
+  value,
+  onChange,
+}: {
+  /** The currency the page shows amounts in. */
+  shown: string;
+  /** The pay-from account's currency. */
+  pay: string;
+  /** The pay-in amounts are estimates at today's rate (a third currency). */
+  payEstimate: boolean;
+  value: SummaryShow;
+  onChange: (value: SummaryShow) => void;
+}) {
+  const a = shown.toUpperCase();
+  const b = pay.toUpperCase();
+  if (a === b) return null;
+  return (
+    <div
+      className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-white p-0.5 shrink-0"
+      role="radiogroup"
+      aria-label="Show the summary in"
+    >
+      <Segment
+        active={value === "page"}
+        onClick={() => onChange("page")}
+        label={a}
+        tip={isBaseCurrency(a) ? `Show the summary in ${a}, your base currency.` : `Show the summary in ${a}, the vendor's currency.`}
+      />
+      <Segment
+        active={value === "pay"}
+        onClick={() => onChange("pay")}
+        label={b}
+        tip={`Show the summary in ${b}, the currency you pay in.${payEstimate ? " Estimates at today's rate." : ""}`}
       />
     </div>
   );

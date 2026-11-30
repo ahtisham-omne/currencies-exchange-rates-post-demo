@@ -491,14 +491,31 @@ const RAW_BASE_LINE_ITEMS: LineItem[] = [
    EA/Box/Carton/Pallet), and a `defaultUom` pointing at the set's
    primary so dropdowns can render the "Primary" pill. The seed
    itself is left verbatim so the price/quantity/adjustments tests
-   keep working. */
+   keep working.
+
+   Each line is priced for its own unit (review of 1 Dec 2026, point 9;
+   Sales Orders' seededUnit, 27 Nov 2026): the seed's price is per base
+   unit, so a line moved onto a Box of 12 read "3 Box × $3,250", 36 light
+   bars for the price of 3, and "$94,200 / Box (12 units)" beside
+   "$94,200 / Each" for the same module. A unit whose price would pass
+   $5,000 steps down to the largest unit in the item's set that stays
+   under, else the base unit, so qty × price stays plausible. Subtotal
+   and total follow. */
+const SEEDED_UNIT_PRICE_LIMIT = 5_000;
 const BASE_LINE_ITEMS_WITH_UOM: LineItem[] = RAW_BASE_LINE_ITEMS.map((item) => {
   const product = PRODUCTS.find((p) => p.id === item.productId);
   if (!product) return item;
   const setId = getUomSetIdForProduct(product);
   const primaryName = findUomById(getPrimaryUomForProduct(product))?.name || 'EA';
-  const seededUom = pickSeededUomForLine(item.id, setId).name;
-  return { ...item, uom: seededUom, defaultUom: primaryName };
+  const set = UOM_SETS[setId];
+  const pick = pickSeededUomForLine(item.id, setId);
+  const priceFor = (multiplier: number) => Math.round(item.unitPrice * multiplier * 100) / 100;
+  const fits = set.filter((u) => u.multiplier <= pick.multiplier && priceFor(u.multiplier) <= SEEDED_UNIT_PRICE_LIMIT);
+  const unit = fits[fits.length - 1] ?? set[0];
+  const unitPrice = priceFor(unit.multiplier);
+  const subtotal = item.quantity * unitPrice;
+  const total = Math.round(subtotal * (item.total / Math.max(item.subtotal, 1)) * 100) / 100;
+  return { ...item, uom: unit.name, defaultUom: primaryName, unitPrice, subtotal, total };
 });
 
 /* Stamp the per-product pickup selection onto every base line. Lines

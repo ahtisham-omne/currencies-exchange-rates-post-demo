@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { ArrowLeftRight } from 'lucide-react';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/app/components/ui/hover-card';
 import { BASE_CURRENCY, getCurrency, isBaseCurrency } from '@/app/currency/currencies';
 import { formatMoney, formatRateDate, rateSentence } from '@/app/currency/money';
@@ -8,11 +9,32 @@ import { CurrencyFlag } from './CurrencyChip';
 import { FX_ARROW_PADDING, FX_CARD_CLASS, FX_FLAG_PX, FxArrow, FxHead, FxInset, FxLine, FxLines, FxNote, FxRateType, withCode } from './FxCard';
 
 /* ── Money with its rate ──────────────────────────────────────────────
- * An amount in a foreign currency wears a dotted underline, and hovering it
+ * An amount in a foreign currency has a currency exchange icon after it
+ * (review of 1 Dec 2026, points 4 and 5: Nophil asked how a user would know
+ * the hover is there, so the icon shows on its own; it replaced a dotted
+ * underline, as on POs), and hovering it
  * shows what it is in the base currency, at which rate, of which type, and for
  * which day. Base-currency amounts are plain text. The card is the shared
  * currency card (FxCard), so it reads the same as the Partners and Chart of
  * Accounts cards. */
+
+/** The hover's trigger: the amount, then the exchange icon. */
+const MoneyTrigger = React.forwardRef<HTMLSpanElement, { className: string; style?: React.CSSProperties; children: React.ReactNode } & React.HTMLAttributes<HTMLSpanElement>>(
+  function MoneyTrigger({ className, style, children, ...rest }, ref) {
+    return (
+      <span
+        ref={ref}
+        tabIndex={0}
+        style={style}
+        {...rest}
+        className={`group/fx inline-flex items-center gap-1 tabular-nums cursor-help rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/30 ${className}`}
+      >
+        <span>{children}</span>
+        <ArrowLeftRight className="w-3 h-3 shrink-0 text-slate-400 transition-colors group-hover/fx:text-primary group-focus-visible/fx:text-primary" aria-label="Converted amount on hover" />
+      </span>
+    );
+  },
+);
 
 export type MoneyFx = Pick<QuoteFx, 'rate' | 'rateType' | 'rateDate' | 'source'> & {
   /** Not on a quote yet (creating one): today's rate stands in. */
@@ -121,13 +143,9 @@ export function BaseMoney({
   return (
     <HoverCard openDelay={200} closeDelay={80}>
       <HoverCardTrigger asChild>
-        <span
-          tabIndex={0}
-          style={style}
-          className={`tabular-nums cursor-help underline decoration-dotted decoration-slate-300 underline-offset-[3px] hover:decoration-slate-500 focus-visible:outline-none focus-visible:decoration-primary ${className}`}
-        >
+        <MoneyTrigger style={style} className={className}>
           {text}
-        </span>
+        </MoneyTrigger>
       </HoverCardTrigger>
       <HoverCardContent
         side="top"
@@ -145,7 +163,7 @@ export function BaseMoney({
 
 /**
  * An amount in its currency. With `fx` and a foreign currency, it gets the
- * dotted underline and the rate hover. `children` replaces the rendered text
+ * exchange icon and the rate hover. `children` replaces the rendered text
  * (e.g. a search-highlighted copy of it); the hover stays the same.
  */
 export function Money({
@@ -175,13 +193,9 @@ export function Money({
   return (
     <HoverCard openDelay={200} closeDelay={80}>
       <HoverCardTrigger asChild>
-        <span
-          tabIndex={0}
-          style={style}
-          className={`tabular-nums cursor-help underline decoration-dotted decoration-slate-300 underline-offset-[3px] hover:decoration-slate-500 focus-visible:outline-none focus-visible:decoration-primary ${className}`}
-        >
+        <MoneyTrigger style={style} className={className}>
           {text}
-        </span>
+        </MoneyTrigger>
       </HoverCardTrigger>
       <HoverCardContent
         side="top"

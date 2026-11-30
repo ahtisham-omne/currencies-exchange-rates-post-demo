@@ -44,7 +44,11 @@ document's amounts are in the document's currency; a record's (a partner's
 credit limit, an item's vendor price) in its own. The base figure is worked
 out at the record's own rate, never at today's rate unless the record has no
 rate yet. Money is always written with its currency's symbol and decimals
-(¥ has none, KWD has three), through the kit.
+(¥ has none, KWD has three), through the kit. An amount whose hover shows it
+converted has a currency exchange icon after it; the info icon is only for
+tooltips that explain (PO review, 30 Nov 2026; quotes and sales orders,
+1 Dec 2026, where it replaced a dotted underline: Nophil asked how a user
+would know the hover is there, so the icon shows on its own).
 
 ## 2. Where each amount is shown
 
@@ -66,8 +70,10 @@ column.**
 - Every listing has a Currency column with the Currency Library's pill (ISO
   code and name) (25 Nov 2026).
 - A foreign partner or document carries its currency tag (flag and code)
-  after its name. A base one gets none. The tag's hover reads "Vendor's
-  currency: US Dollar (USD)".
+  after its name. A base one gets none, except on purchase orders, quotes
+  and sales orders, where every vendor and customer has one and a base one's
+  is plain grey (PO review, 30 Nov 2026; quotes and sales orders, 1 Dec
+  2026). The tag's hover reads "Vendor's currency: US Dollar (USD)".
 - Each money column's header menu has "Show values as: Base currency |
   <Party> currency", between Sort and Hide, as the Partners listing has it.
   Default base, per column, kept for the session. Party is Partner, Vendor,
@@ -115,9 +121,14 @@ header.**
   the price and total headers, "Price Per Unit (EUR)", "Total (EUR)". A sales
   order or quote also states its rate once, at the top right of the line
   items: "Exchange rate: daily market rate · 1 USD = ₨278.5200" (Mahreen,
-  27 Nov 2026). A base-currency document gets neither.
+  27 Nov 2026). A base-currency document gets neither, except that a
+  purchase order's headers always name the currency, "(PKR)" too. On a
+  purchase order the line's price field holding a foreign price takes the
+  chip's tint (light-blue fill, blue currency sign); plain in base, including
+  a foreign PO switched to show base (PO review, 30 Nov 2026).
 - An order's line items end with a Total row; next to it a small convert
-  icon's hover gives the base estimate: "$1,860.00 ≈ ₨518,047.20", Rate type,
+  icon, on the brand tint so it shows on its own (1 Dec 2026), whose hover
+  gives the base estimate: "$1,860.00 ≈ ₨518,047.20", Rate type,
   Rate, Rate date, and "Estimate. Nothing posts from a sales order."
   Each line total is quantity × price; pricing rules and one-time adjustments
   apply in the summary (Mahreen, 27 Nov 2026).
@@ -156,6 +167,9 @@ locks what the vendor billed: "Vendor invoiced AED 43,400.00" with a lock
 icon and "From the vendor's invoice GF-7781" under it; the rate says
 "Posting date Nov 25, 2026" and the base equivalent "Follows the posting
 date's rate" (Mahreen, 27 Nov 2026).
+In a purchase order's Currency configuration, under Base equivalent: "Nothing
+posts from a PO. The receipt, bill, and payment each use the rate on their
+own date." (PO review, 30 Nov 2026).
 A base-currency document shows one line instead: "PKR is the base currency,
 so there's no conversion." No Currency button in the page header (25 Nov
 2026).
@@ -248,6 +262,26 @@ base on the record's rate day (Mahreen, 27 Nov 2026, replacing the 25 Nov
 No corporate rate: "Not set", no Gap, and "No corporate rate is set for
 MXN." Nothing for the base currency. The kit's `RateTypeInfo`.
 
+On a partner's and a partner group's Currency card (30 Nov 2026), the
+Daily market rate | Corporate rate switch also has a "Compare rates" link next
+to it. It opens a modal with both of today's rates side by side for the
+currency against the base: each card says what its rate is ("Read once a
+day from Open Exchange Rates and fixed for that day." and "A rate set by
+your company.", the switch's own tooltips too), then the rate, "Last
+updated", and "Set by Ahtisham Ahmad · May 01, 2026" (corporate) or "Open
+Exchange Rates · read on Nov 30, 2026" (daily market, linked); the switch's
+choice is tagged Default. Under them, "Difference: ₨2.98 per USD (1.07%)",
+higher or lower, with a tooltip: "How far the corporate rate is from
+today's daily market rate, for 1 USD." (copy of 30 Nov 2026). No corporate
+rate: "Not set" and where finance sets one, no Difference. No link for the
+base currency. Partners' `CompareRates.tsx`. A purchase order's Currency
+configuration has the same link in place of the info icon, after its rate
+type switch, and the modal tags the PO's rate type "In use" (PO review,
+30 Nov 2026); Purchase Orders' `currency/CompareRates.tsx`. A quote's and
+a sales order's Currency configuration have it too (1 Dec 2026), the rate
+type in use tagged the same way; the create screens keep the rate hover, as
+a PO's does.
+
 ## 5. Paying and receiving
 
 **R18. "You pay" and "You receive" are accounts, in any currency.** A
@@ -273,6 +307,16 @@ the document's currency nothing converts; from a base account the document's
 own rate applies. Recording such a payment shows only "1 USD = 1.3935 CAD ·
 Daily market rate · Dec 05, 2026" and the bank's rate in CAD (Mahreen,
 27 Nov 2026).
+
+A purchase order's Order Summary has a switch at its top, on the Total
+Amount row: the currency the page shows | the pay-from account's, "USD | CAD"
+(PO review, 30 Nov 2026). In the account's currency the total, subtotal,
+pricing rules and one-time adjustments read "≈ C$8,684.44" at today's direct
+rate, the rate "You pay" uses, each with the exchange icon and, on hover, the
+PO's amount, the rate and the estimate note; from a base account, at the PO's
+rate, as the Base Currency view shows it. Hidden when the two are the same;
+back to the page's currency when the page's view changes. Currency
+information keeps each amount in its own currency.
 
 **R20. Recording a foreign payment asks for the bank's rate.** Nophil,
 25 Nov 2026; Mahreen's design, 27 Nov 2026; Eli, 26 Nov 2026: the bank's own
@@ -363,18 +407,24 @@ under Open questions; the designer builds nothing for them.
 
 **P1. Item prices per currency (waiting on Eli, for the 30 Nov review).**
 Agreed already (Nophil, 25 Nov 2026, to confirm in writing): an item and an
-item category carry no exchange rate setting; the Selling tab says "The
-exchange rate comes from the customer and the order, not the item."
+item category carry no exchange rate setting. The Selling tab said so
+under the prices ("The exchange rate comes from the customer and the order,
+not the item.") until 30 Nov 2026; now the Custom price per unit tooltip
+says a currency without its own price converts at the order's exchange
+rate.
 Waiting: Nophil wants an item to carry its own price in any currency. The
 prototype (Mahad, 30 Nov 2026, simplifying Mahreen's 27 Nov "Other
-currencies"): Items › Selling › Custom Price Per Unit › Defined Prices is one
-list. The first row is the base price, in the base currency, and can't be
-removed; "Add a price" adds a row with its own currency (picked inside the
-price field), unit of measure and "≈ ₨3,342 today". No convert-or-set
+currencies"): Items › Selling › Custom price per unit › Defined prices is one
+list. The first row is the base price, in the base currency, with a Base
+tag, and can't be removed; "Add price" adds a row with its own currency
+(picked inside the price field), unit of measure and a bin ("Remove
+price"). No figure in base beside a price ("≈ ₨3,342 today" was removed on
+30 Nov 2026) and no lines under the list; the heading's tooltip explains it. No convert-or-set
 choice and no partner groups: a currency without a price converts from the
 base price. A sales order line takes the item's price for the order's
 currency, with "Item's USD price" under it; without one, an "Est." chip, the
-converted price and an info icon: "This item has no USD price. Converted
+converted price and the currency exchange icon (1 Dec 2026; it was an info
+icon): "This item has no USD price. Converted
 from the base price ₨100.00 at today's daily market rate (1 USD =
 ₨278.5200)." The rep can still change it. This clashes with Nophil's 23 Nov
 ruling for phase one, Eli's 6 Oct backlog ruling (Level 6) and spec Part 4.1
@@ -383,6 +433,25 @@ ruling for phase one, Eli's 6 Oct backlog ruling (Level 6) and spec Part 4.1
 currency and unit, never the base currency. Until Eli rules, build it only
 where the module's BA document asks for it, and copy the prototype rather
 than designing it again.
+
+A qualified vendor's prices work exactly like the item's selling price
+(Mahad, 30 Nov 2026): Items › Purchasing › Edit Vendors › Pricing &
+Ordering has one Defined prices list per vendor. The first row is the base
+price, in the base currency, with the Base tag, and is always there; "Add
+price" adds a row with its own currency (the vendor's own offered first) and
+unit, and a bin ("Remove price"). No figure in base beside a price, as
+in Selling. One price per currency per unit. Min Order, Max Order and Multiples are per unit, in an Order limits
+table under the list. A vendor has no rate setting (the Daily market rate |
+Corporate rate switch is gone): a currency without its own price converts
+from the base price at the PO's exchange rate. The item's vendor list shows
+each unit's base price as entered. Data shape: `prices?: { id, currency,
+price, uom }[]` (the first is the base price) and `unitLimits?` per unit
+on the vendor's config; `pricePerUnit`, `uom`, the order limits and
+`additionalPrices` are kept in step on save (the first unit's price in the
+vendor's currency, or its base price at today's rate). A vendor saved before
+opens with its base price worked out from its own price at today's daily
+market rate. It replaces Items 1's per-unit cards with a base-currency box
+linked to the vendor-currency box.
 
 **P2. The pay-from account's book balance on a PO (waiting on Nophil).**
 Nophil: a buyer needs it to choose, behind a "View bank balances"
@@ -405,4 +474,9 @@ P6 (making the order's currency stand out) closed with Mahreen's design of
 
 **P7. Sample data that agrees.** Every module's totals, summary and currency
 must agree with its lines before a review (Nophil, 25 Nov 2026, on sales
-orders). Not a design question, but check it.
+orders). Not a design question, but check it. Agreed again on 1 Dec 2026: each
+line total is quantity × price and a document is in one currency. A seeded
+line is priced for its own unit (a Box of 12 is 12 units' price), stepping
+down to a smaller unit when that passes $5,000, on sales orders (27 Nov) and
+quotes (1 Dec). A quote's list value is its page's Grand Total from the start
+(1 Dec: it changed the first time the quote was opened).

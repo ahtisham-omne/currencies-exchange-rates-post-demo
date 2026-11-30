@@ -83,6 +83,26 @@ export interface QualifiedVendor {
    per-vendor qualification contract for THIS item.
    ================================================================ */
 
+/** One of a vendor's Defined prices (Mahad, 30 Nov 2026: purchasing works
+ *  exactly like the item's selling price). The first is the base price, in
+ *  the base currency, and is always there; the others are prices in any
+ *  currency, each for a unit of measure. One per currency per unit. */
+export interface VendorPriceRow {
+  /** The row's identity in the form. */
+  id: string;
+  currency: string;
+  /** As typed (a numeric string). */
+  price: string;
+  uom: string;
+}
+
+/** A unit's ordering rules for this vendor. */
+export interface VendorUnitLimits {
+  minOrderQty: string;
+  maxOrderQty: string;
+  multiples: string;
+}
+
 /** A single UoM-priced tier on a qualified-vendor row. The same vendor can
  *  sell the same item in different units at independent prices — the price
  *  does NOT convert, the quantity does. */
@@ -106,6 +126,13 @@ export interface QualifiedVendorConfig {
   isDefault?: boolean;
   pricePerUnit: string;
   uom: string;
+  /** The vendor's Defined prices (30 Nov 2026), the first being the base
+   *  price. When set they are what the form edits; `pricePerUnit`, `uom`,
+   *  the order limits and `additionalPrices` are kept in step on save, as
+   *  the vendor list, cards and POs read them (vendorPrices.ts). */
+  prices?: VendorPriceRow[];
+  /** Min Order, Max Order and Multiples per unit, by unit id. */
+  unitLimits?: Record<string, VendorUnitLimits>;
   /** Extra (price, UoM) pairs for the same vendor + same item. */
   additionalPrices?: AdditionalPriceTier[];
   /** Which selling unit is the primary one for this vendor. `undefined` or

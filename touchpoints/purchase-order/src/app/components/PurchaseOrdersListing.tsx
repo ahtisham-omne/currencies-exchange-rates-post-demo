@@ -55,6 +55,7 @@ import { formatMoney } from "@/app/currency/money";
 import { BASE_CURRENCY, isBaseCurrency } from "@/app/currency/currencies";
 import { poFx, toPOBase, type PoFxFields } from "@/app/currency/poFx";
 import { Money } from "./currency/Money";
+import { VendorCurrencyTag } from "./currency/VendorCurrencyTag";
 import PODemands from "./PODemands";
 import { FlaskConical } from "lucide-react";
 import { useOpenPlannerItems, useLastActiveItem } from "./plannerSession";
@@ -1290,12 +1291,16 @@ export default function PurchaseOrdersListing({ initialTopTab }: PurchaseOrdersL
           <div className="flex items-center gap-2.5 min-w-0">
             <LetterAvatar letter={item.partnerAbbr} name={item.partnerLocation} shape="lg" />
             <div className="min-w-0 flex-1">
-              <span
-                className="text-sm block truncate"
-                style={{ fontWeight: 500, color: "rgb(30, 41, 59)", fontFamily: FONT }}
-              >
-                {highlightText(item.partnerLocation, searchTerm)}
-              </span>
+              {/* The vendor's currency tag after its name, for every vendor (PO review, 30 Nov 2026). */}
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span
+                  className="text-sm block truncate"
+                  style={{ fontWeight: 500, color: "rgb(30, 41, 59)", fontFamily: FONT }}
+                >
+                  {highlightText(item.partnerLocation, searchTerm)}
+                </span>
+                <VendorCurrencyTag code={item.currency ?? BASE_CURRENCY} />
+              </div>
             </div>
           </div>
         );

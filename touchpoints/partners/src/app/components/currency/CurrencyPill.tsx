@@ -38,9 +38,10 @@ export function CurrencyPill({ code, note: _note, party, className = "" }: { cod
 
 /** What each rate type means, on hover of its option. */
 const RATE_TYPE_TIP: Record<RateType, string> = {
-  // The daily meaning (Eli's ruling, 26 Nov 2026).
-  mid: `Read once a day from ${RATE_PROVIDER}, and fixed for that date.`,
-  corporate: "Fixed rate set by your company. Applies until a new rate takes effect.",
+  // The daily meaning (Eli's ruling, 26 Nov 2026), in the copy of 30 Nov 2026,
+  // as the Compare rates modal beside this switch says it.
+  mid: `Read once a day from ${RATE_PROVIDER} and fixed for that day.`,
+  corporate: "A rate set by your company.",
 };
 
 /**

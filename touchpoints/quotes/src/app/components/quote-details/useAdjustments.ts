@@ -78,7 +78,7 @@ export interface AdjustmentsAPI {
    percentage keeps every quote's adjustments in proportion and in its own
    currency. `restate` is kept for callers; percentages need no
    conversion. */
-function seedInitial(lines: QuoteLineRef[], _restate: (usd: number) => number = (n) => n): Adjustment[] {
+export function seedInitial(lines: QuoteLineRef[], _restate: (usd: number) => number = (n) => n): Adjustment[] {
   const first = lines[0]?.id;
   const third = lines[2]?.id;
   const seed: Adjustment[] = [

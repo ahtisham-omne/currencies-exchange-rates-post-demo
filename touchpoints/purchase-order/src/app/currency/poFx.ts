@@ -129,6 +129,9 @@ export function fromPOCurrency(amount: number, to: string, po: PoFxFields): numb
   return roundTo(to, amount * crossRate(fx.rate, toRate));
 }
 
+/** Under an amount paid from an account in a third currency (Mahreen's copy, 25 Nov 2026). */
+export const PAY_FROM_ESTIMATE_NOTE = "Estimate at today's rate. Your bank uses its own rate when you pay.";
+
 /** Round to a currency's minor units (¥ has none, KWD has three). */
 export function roundTo(code: string, value: number): number {
   const f = 10 ** currencyDecimals(code);

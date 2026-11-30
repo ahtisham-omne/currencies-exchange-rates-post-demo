@@ -19,7 +19,8 @@ import { FX_ARROW_PADDING, FX_CARD_CLASS, FxArrow, FxLine, FxLines } from "./FxC
  *    (VendorCurrencyTag, variant 1).
  *  - "Exchange rate: daily market rate · 1 USD = ₨278.5200", top right
  *    (4c, proposed): the order's rate type and rate.
- *  - The Total's convert icon (4a): hover for the total in base, the rate
+ *  - The Total's convert icon (4a), on the brand tint so it shows on its
+ *    own (review of 1 Dec 2026, point 5): hover for the total in base, the rate
  *    type, the rate, the rate date, and that it is an estimate.
  * Each reads the order's currency and rate from docCurrencyContext. None of
  * them shows on an order in the base currency (no rate there: fx is null). */
@@ -84,9 +85,9 @@ export function TotalFxHover({ total, noun = "a sales order" }: { total: number;
           aria-label={`Total in ${BASE_CURRENCY}`}
           onClick={stop}
           onPointerDown={stop}
-          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-slate-400 hover:text-primary focus-visible:text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/30 cursor-pointer transition-colors"
+          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-[#0A77FF]/20 bg-[#EDF4FF] text-[#0A77FF] hover:bg-[#DCEBFF] hover:border-[#0A77FF]/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 cursor-pointer transition-colors"
         >
-          <ArrowLeftRight className="h-3.5 w-3.5" />
+          <ArrowLeftRight className="h-3 w-3" strokeWidth={2.25} />
         </button>
       </HoverCardTrigger>
       <HoverCardContent

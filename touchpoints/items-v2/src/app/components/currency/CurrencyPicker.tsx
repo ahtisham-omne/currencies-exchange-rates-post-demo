@@ -86,7 +86,7 @@ export function CurrencyPicker({
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search currency, code or country"
+            placeholder="Search currency, code, or country"
             className="w-full h-8 px-2.5 rounded-md border border-border text-[12px] outline-none focus:border-primary focus:ring-1 focus:ring-primary/20"
           />
         </div>

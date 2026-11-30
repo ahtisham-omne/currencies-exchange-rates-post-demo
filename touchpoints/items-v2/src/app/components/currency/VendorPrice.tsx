@@ -1,7 +1,8 @@
 import * as React from 'react';
-import { isBaseCurrency } from '@/app/currency/currencies';
+import { BASE_CURRENCY, isBaseCurrency } from '@/app/currency/currencies';
+import { formatMoney } from '@/app/currency/money';
 import type { VendorRate } from '@/app/currency/vendorFx';
-import { RowMoney } from './RowCurrencyView';
+import { RowMoney, useRowView } from './RowCurrencyView';
 
 /* ── A vendor's price on the item's vendor list ───────────────────────
  * In the base currency, so vendors quoting in different currencies compare
@@ -19,22 +20,40 @@ export const VENDOR_PRICE_NOTE = 'For reference only: the PO sets the rate it us
 
 export function VendorPrice({
   price,
+  basePrice = null,
   fx,
   uom,
   className = '',
 }: {
-  /** In the vendor's currency. */
-  price: number;
+  /** In the vendor's currency; null where the vendor has no price in it. */
+  price: number | null;
+  /** The base price as entered on the vendor's Defined prices (30 Nov 2026). */
+  basePrice?: number | null;
   fx: VendorRate;
   /** "m (Meter)" → "₨142,857.00 / m (Meter)". */
   uom?: string;
   className?: string;
 }) {
   const isBase = isBaseCurrency(fx.currency);
+  const view = useRowView();
+  // An entered base price shows as it is: on the base view, or where the vendor
+  // has no price in its own currency. Otherwise the vendor's price, converted.
+  const showBase = basePrice != null && (view !== 'row' || price == null || isBase);
   return (
     <span className={`inline-flex min-w-0 truncate ${className}`}>
       <span className="truncate">
-        <RowMoney value={price} currency={fx.currency} fx={isBase ? null : fx} className="text-foreground font-medium" note={VENDOR_PRICE_NOTE} />
+        {showBase ? (
+          <span
+            className="text-foreground font-medium tabular-nums"
+            title={price != null && !isBase ? `${formatMoney(price, fx.currency)} in ${fx.currency}, the vendor's own price` : undefined}
+          >
+            {formatMoney(basePrice, BASE_CURRENCY)}
+          </span>
+        ) : price != null ? (
+          <RowMoney value={price} currency={fx.currency} fx={isBase ? null : fx} className="text-foreground font-medium" note={VENDOR_PRICE_NOTE} />
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        )}
         {uom && <span className="text-muted-foreground"> / {uom}</span>}
       </span>
     </span>

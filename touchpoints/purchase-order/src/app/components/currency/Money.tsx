@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { ArrowLeftRight } from 'lucide-react';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/app/components/ui/hover-card';
 import { BASE_CURRENCY, getCurrency, isBaseCurrency } from '@/app/currency/currencies';
 import { formatMoney, formatRateDate, rateSentence } from '@/app/currency/money';
@@ -8,11 +9,48 @@ import { CurrencyFlag } from './CurrencyChip';
 import { FX_ARROW_PADDING, FX_CARD_CLASS, FX_FLAG_PX, FxArrow, FxHead, FxInset, FxLine, FxLines, FxNote, FxRateType, withCode } from './FxCard';
 
 /* ── Money with its rate ──────────────────────────────────────────────
- * An amount in a foreign currency wears a dotted underline, and hovering it
- * shows what it is in the base currency, at which rate, of which type, and for
- * which day. Base-currency amounts are plain text. The card is the shared
- * currency card (FxCard), so it reads the same as the Partners and Chart of
- * Accounts cards. */
+ * An amount in a foreign currency has a currency exchange icon after it
+ * (PO review, 30 Nov 2026: the exchange icon wherever hovering shows a
+ * converted amount; the info icon stays for tooltips that only explain), and
+ * hovering it shows what it is in the base currency, at which rate, of which
+ * type, and for which day. Base-currency amounts are plain text. The card is
+ * the shared currency card (FxCard), so it reads the same as the Partners and
+ * Chart of Accounts cards. Procurement Planning keeps its dotted underline
+ * (`cue="underline"`, PlannerMoney): its screens are out of this scope. */
+
+export type MoneyCue = 'icon' | 'underline';
+
+/** The hover's trigger: the amount, then the exchange icon (or, for the
+ *  planner, the dotted underline it had). */
+export const MoneyTrigger = React.forwardRef<HTMLSpanElement, { cue: MoneyCue; className: string; children: React.ReactNode } & React.HTMLAttributes<HTMLSpanElement>>(
+  function MoneyTrigger({ cue, className, children, ...rest }, ref) {
+    if (cue === 'underline') {
+      return (
+        <span
+          ref={ref}
+          tabIndex={0}
+          {...rest}
+          onClick={(e) => e.stopPropagation()}
+          className={`tabular-nums cursor-help underline decoration-dotted decoration-slate-300 underline-offset-[3px] hover:decoration-slate-500 focus-visible:outline-none focus-visible:decoration-primary ${className}`}
+        >
+          {children}
+        </span>
+      );
+    }
+    return (
+      <span
+        ref={ref}
+        tabIndex={0}
+        {...rest}
+        onClick={(e) => e.stopPropagation()}
+        className={`group/fx inline-flex items-center gap-1 tabular-nums cursor-help rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/30 ${className}`}
+      >
+        <span>{children}</span>
+        <ArrowLeftRight className="w-3 h-3 shrink-0 text-slate-400 transition-colors group-hover/fx:text-primary group-focus-visible/fx:text-primary" aria-label="Converted amount on hover" />
+      </span>
+    );
+  },
+);
 
 export type MoneyFx = Pick<PoFx, 'rate' | 'rateType' | 'rateDate' | 'source'> & {
   /** Not on a PO yet (the cart): today's rate stands in. */
@@ -89,8 +127,8 @@ export function BaseMoneyCard({
 
 /**
  * An amount kept in `currency`, shown in the base currency. A foreign one
- * gets the dotted underline and a hover with the vendor's amount and the
- * rate; a base one is plain text.
+ * gets the exchange icon and a hover with the vendor's amount and the rate;
+ * a base one is plain text.
  */
 export function BaseMoney({
   value,
@@ -100,6 +138,7 @@ export function BaseMoney({
   dateLabel,
   role,
   children,
+  cue = 'icon',
 }: {
   /** The amount in `currency`. */
   value: number;
@@ -109,6 +148,7 @@ export function BaseMoney({
   dateLabel?: string;
   role?: string;
   children?: React.ReactNode;
+  cue?: MoneyCue;
 }) {
   const code = (currency || BASE_CURRENCY).toUpperCase();
   if (!fx || isBaseCurrency(code)) {
@@ -119,13 +159,9 @@ export function BaseMoney({
   return (
     <HoverCard openDelay={200} closeDelay={80}>
       <HoverCardTrigger asChild>
-        <span
-          tabIndex={0}
-          onClick={(e) => e.stopPropagation()}
-          className={`tabular-nums cursor-help underline decoration-dotted decoration-slate-300 underline-offset-[3px] hover:decoration-slate-500 focus-visible:outline-none focus-visible:decoration-primary ${className}`}
-        >
+        <MoneyTrigger cue={cue} className={className}>
           {text}
-        </span>
+        </MoneyTrigger>
       </HoverCardTrigger>
       <HoverCardContent
         side="top"
@@ -143,7 +179,7 @@ export function BaseMoney({
 
 /**
  * An amount in its currency. With `fx` and a foreign currency, it gets the
- * dotted underline and the rate hover. `children` replaces the rendered text
+ * exchange icon and the rate hover. `children` replaces the rendered text
  * (e.g. a search-highlighted copy of it); the hover stays the same.
  */
 export function Money({
@@ -154,6 +190,7 @@ export function Money({
   dateLabel,
   role = 'PO currency',
   children,
+  cue = 'icon',
 }: {
   value: number;
   currency: string | null | undefined;
@@ -162,6 +199,7 @@ export function Money({
   dateLabel?: string;
   role?: string;
   children?: React.ReactNode;
+  cue?: MoneyCue;
 }) {
   const code = (currency || BASE_CURRENCY).toUpperCase();
   const text = children ?? formatMoney(value, code);
@@ -171,13 +209,9 @@ export function Money({
   return (
     <HoverCard openDelay={200} closeDelay={80}>
       <HoverCardTrigger asChild>
-        <span
-          tabIndex={0}
-          onClick={(e) => e.stopPropagation()}
-          className={`tabular-nums cursor-help underline decoration-dotted decoration-slate-300 underline-offset-[3px] hover:decoration-slate-500 focus-visible:outline-none focus-visible:decoration-primary ${className}`}
-        >
+        <MoneyTrigger cue={cue} className={className}>
           {text}
-        </span>
+        </MoneyTrigger>
       </HoverCardTrigger>
       <HoverCardContent
         side="top"

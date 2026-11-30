@@ -40,10 +40,10 @@ export function CurrencyPill({ code, note: _note, party }: { code: string; note?
 }
 
 /** The currency tag after a customer's name or a quote's number (Currency
- *  Touchpoints Map): the pill for a foreign currency, nothing for the base
- *  currency, whose amounts need no tag. */
+ *  Touchpoints Map): the pill on every customer, a base-currency one too
+ *  (review of 1 Dec 2026, point 8: as vendors have it on POs). */
 export function CurrencyTag({ code, note }: { code: string | null | undefined; note?: string }) {
-  if (!code || code.toUpperCase() === BASE_CURRENCY) return null;
+  if (!code) return null;
   return <CurrencyPill code={code.toUpperCase()} note={note} />;
 }
 

@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/app/components/ui/tooltip';
-import { BASE_CURRENCY, getCurrency } from '@/app/currency/currencies';
+import { BASE_CURRENCY, getCurrency, isBaseCurrency } from '@/app/currency/currencies';
 import { FlagImage } from './FlagImage';
 
 /** A currency's flag from the Currency & Exchange Rates module's 4:3 set, `size` px tall:
@@ -15,7 +15,8 @@ export function CurrencyFlag({ code, size = 13, className }: { code: string | nu
 export function currencyChipLabel(code: string, party: string = 'Vendor'): string {
   const upper = code.toUpperCase();
   const name = upper === 'USD' ? 'US Dollar' : getCurrency(upper)?.name ?? upper;
-  return `${party}'s currency: ${name} (${upper})`;
+  // A base-currency vendor's tag says so (PO review, 30 Nov 2026: a flag for every vendor).
+  return `${party}'s currency: ${name} (${upper})${isBaseCurrency(upper) ? ', your base currency' : ''}`;
 }
 
 /** A small rounded pill (flag + code) for a record's currency, e.g. a vendor's

@@ -907,7 +907,7 @@ export function AddLineItemDialog({ soId, onClose }: Props) {
                             </div>
                             <div className="text-right shrink-0">
                               {/* 4d (Mahreen, 27 Nov 2026; waiting on Eli): "Est."
-                                  and an info icon on a converted price, "Item's
+                                  and an exchange icon on a converted price, "Item's
                                   USD price" under the item's own. */}
                               {isEstimate(item.code) && (
                                 <span className="inline-flex align-middle" style={{ marginRight: 4 }}><EstimateChip /></span>

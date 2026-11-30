@@ -1520,8 +1520,9 @@ function QuoteCard({ quote, onQuoteClick, searchTerm, columnStatus, accentColor 
             }}>
               <HighlightText text={quote.customer.name} searchTerm={searchTerm} />
             </div>
-            {/* The quote's currency tag: only on a quote in a foreign currency;
-                its value below is in base, the customer's on hover. */}
+            {/* The quote's currency tag, on every quote (a base-currency
+                one too, 1 Dec 2026); its value below is in base, the
+                customer's on hover. */}
             <span style={{ flexShrink: 0, display: 'inline-flex' }}>
               <CurrencyTag code={quoteFx(quote).currency} note="The quote's currency. Its value is in the base currency; hover it for the customer's amount." />
             </span>

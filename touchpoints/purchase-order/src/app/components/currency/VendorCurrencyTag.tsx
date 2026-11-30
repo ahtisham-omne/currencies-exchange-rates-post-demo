@@ -8,8 +8,9 @@ import { CurrencyFlag, currencyChipLabel } from "./CurrencyChip";
  * Nophil liked the price per unit, the total and the vendor's currency
  * together on Create PO, but the white currency pill read as almost
  * invisible. A foreign-currency vendor's tag now stands out, in one of three
- * treatments from the app's own palette; a base-currency vendor gets no tag,
- * as before. Used for every vendor-currency tag in the catalogue and the cart.
+ * treatments from the app's own palette; a base-currency vendor gets a tag
+ * too, in plain grey (PO review, 30 Nov 2026: a flag for every vendor), so the
+ * foreign ones still stand out. Used for every vendor-currency tag in the catalogue and the cart.
  *  1. Blue chip: flag + code on the primary tint (#EDF4FF / #0A77FF).
  *  2. Amber chip: amber-50 / amber-700 / amber-200, the FX hint colours, so it
  *     also reads as "foreign".
@@ -39,14 +40,18 @@ const ACCENT_CLASS: Record<CcyAccent, string> = {
   3: "inline-flex items-center gap-1 text-[11px] leading-[16px] text-[#0A77FF] shrink-0 cursor-default",
 };
 
-/** The vendor's currency tag: nothing for a base-currency vendor. */
+/** A base-currency vendor's tag: the plain grey pill. */
+const BASE_TAG_CLASS = `${CHIP} bg-white text-slate-600 border-slate-200`;
+
+/** The vendor's currency tag: flag + code for every vendor, the foreign ones in the accent. */
 export function VendorCurrencyTag({ code, party = "Vendor" }: { code: string | null | undefined; party?: string }) {
-  if (!code || isBaseCurrency(code)) return null;
+  if (!code) return null;
   const upper = code.toUpperCase();
+  const base = isBaseCurrency(upper);
   return (
     <Tooltip delayDuration={250}>
       <TooltipTrigger asChild>
-        <span className={ACCENT_CLASS[CCY_ACCENT]} style={{ fontWeight: CCY_ACCENT === 3 ? 600 : 500 }}>
+        <span className={base ? BASE_TAG_CLASS : ACCENT_CLASS[CCY_ACCENT]} style={{ fontWeight: !base && CCY_ACCENT === 3 ? 600 : 500 }}>
           <CurrencyFlag code={upper} size={10} />
           {upper}
         </span>

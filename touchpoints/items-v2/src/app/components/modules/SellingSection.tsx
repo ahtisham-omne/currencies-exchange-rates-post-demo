@@ -10,16 +10,16 @@
  */
 import React, { useMemo, useState } from 'react';
 import {
-  Plus, Trash2, Users, Store, Banknote, Info,
+  Plus, Trash2, Users, Store, Banknote,
   Search, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight,
 } from 'lucide-react';
 import { RadioOption } from './configAtoms';
 import { BASE_CURRENCY, isBaseCurrency } from '@/app/currency/currencies';
 import { basePrefix } from '@/app/currency/itemMoney';
-import { currencyDecimals, formatMoney, formatRateDate, moneyPrefix, rateSentence } from '@/app/currency/money';
+import { currencyDecimals, moneyPrefix } from '@/app/currency/money';
 import {
-  DEFAULT_PRICE_UOM, RATES_READ_ON,
-  isDuplicatePrice, newPriceRowId, nextPriceCurrency, regionalBaseEquivalent, regionalPriceInvalid, regionalRateToday,
+  DEFAULT_PRICE_UOM,
+  isDuplicatePrice, newPriceRowId, nextPriceCurrency, regionalPriceInvalid,
   takenCurrencies,
   type RegionalPriceDraft,
 } from '@/app/currency/regionalPrices';
@@ -145,12 +145,13 @@ export function SellingSection({ config, onConfigChange, togglePartner, updatePa
         </div>
       </ConfigCard>
 
-      {/* Custom Price Per Unit — visible only when selling to all partners */}
+      {/* Custom price per unit — visible only when selling to all partners.
+          Copy of 30 Nov 2026 (Mahad); the base currency is the company's. */}
       {sellingScope === 'all' && (
         <ConfigCard
-          title="Custom Price Per Unit"
+          title="Custom price per unit"
           icon={Banknote}
-          tooltip={`Set this item's selling price per unit. The first price is the base price, in ${BASE_CURRENCY}; you can also give the item its own price in any other currency. Defined prices apply to every partner when selling globally.`}
+          tooltip={`The price for one unit of this item. The first price is your base price in ${BASE_CURRENCY} and is always there. Add prices in other currencies to set them yourself; any currency without its own price converts from ${BASE_CURRENCY} at the order's exchange rate and shows as an estimate.`}
         >
           <DefinedPrices rows={priceRows} onAdd={addPrice} onUpdate={updatePrice} onRemove={removePrice} />
         </ConfigCard>
@@ -169,10 +170,11 @@ export function SellingSection({ config, onConfigChange, togglePartner, updatePa
 
 /* ── DefinedPrices — the item's prices, one row each (Mahad, 30 Nov 2026).
    The first row is the base price, in the base currency: it shows the plain
-   code and can't be removed. "Add a price" adds a row with its own currency
-   (picked inside the price field), unit of measure and a remove button; a
-   row in another currency shows what it is in base today. One price per
-   currency and unit; a price in another currency must be above 0. ── */
+   code and a Base tag, and can't be removed. "Add price" adds a row with its own currency
+   (picked inside the price field), unit of measure and a remove button. No
+   figure in base beside a price (Mahad, 30 Nov 2026: the "≈ ₨… today" is
+   gone). One price per currency and unit; a price in another currency must
+   be above 0. ── */
 type PriceListRow = {
   id: string;
   currency: string;
@@ -198,26 +200,25 @@ function DefinedPrices({
 }) {
   // A blank price shows its error once the field has been left.
   const [touched, setTouched] = useState<Set<string>>(new Set());
-  const hasOtherCurrency = rows.some((r) => !isBaseCurrency(r.currency));
   const touch = (id: string) => setTouched((prev) => new Set(prev).add(id));
 
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between">
-        <span style={SUB_LABEL}>Defined Prices</span>
+        <span style={SUB_LABEL}>Defined prices</span>
         <button
           type="button"
           onClick={onAdd}
           className="inline-flex items-center gap-1.5 hover:underline underline-offset-2"
           style={{ fontSize: 12, fontWeight: 500, fontFamily: FONT, color: '#0A77FF' }}
         >
-          <Plus style={{ width: 13, height: 13 }} /> Add a price
+          <Plus style={{ width: 13, height: 13 }} /> Add price
         </button>
       </div>
 
       {rows.length === 0 ? (
         <div className="flex items-center justify-center py-8" style={{ borderRadius: 10, border: '1.5px dashed var(--border)', backgroundColor: 'rgba(247,247,248,0.3)' }}>
-          <span style={{ fontSize: 12, color: '#71717A', fontFamily: FONT }}>No prices defined. Add a price to set the base price.</span>
+          <span style={{ fontSize: 12, color: '#71717A', fontFamily: FONT }}>No prices yet. Select Add price to set your base price.</span>
         </div>
       ) : (
         <div className="flex flex-col gap-2">
@@ -227,9 +228,6 @@ function DefinedPrices({
             const invalid = !isBase && regionalPriceInvalid({ unitPrice: row.price });
             const duplicate = isDuplicatePrice(rows, row.id);
             const showInvalid = invalid && (row.price !== '' || touched.has(row.id));
-            const amount = Number(row.price);
-            const inBase = !isBase && !invalid ? regionalBaseEquivalent(row.currency, amount) : null;
-            const rate = !isBase ? regionalRateToday(row.currency) : null;
             return (
               <div key={row.id} className="flex flex-col gap-1">
                 <div className="flex items-center gap-2">
@@ -254,7 +252,16 @@ function DefinedPrices({
                       aria-invalid={showInvalid || duplicate}
                     />
                     {row.isBasePrice ? (
-                      <span className="shrink-0" style={{ fontSize: 11, color: '#94A3B8', fontFamily: FONT, marginLeft: 6 }}>{BASE_CURRENCY}</span>
+                      <>
+                        {/* The Base tag, as the Currency Library marks the base currency (30 Nov 2026). */}
+                        <span
+                          className="shrink-0 inline-flex items-center rounded-md border bg-amber-100 text-amber-800 border-amber-200"
+                          style={{ fontSize: 10.5, fontWeight: 600, fontFamily: FONT, padding: '1px 6px', marginLeft: 6 }}
+                        >
+                          Base
+                        </span>
+                        <span className="shrink-0" style={{ fontSize: 11, color: '#94A3B8', fontFamily: FONT, marginLeft: 6 }}>{BASE_CURRENCY}</span>
+                      </>
                     ) : (
                       <CurrencyPicker
                         inline
@@ -277,31 +284,20 @@ function DefinedPrices({
                     // The base price can't be removed: keep the column.
                     <span className="shrink-0" style={{ width: 32 }} aria-hidden />
                   ) : (
-                    <button
-                      type="button"
-                      onClick={() => onRemove(row)}
-                      className="flex items-center justify-center text-slate-400 hover:text-destructive hover:bg-[#FEF2F2] rounded-md transition-colors shrink-0"
-                      style={{ width: 32, height: 40 }}
-                      aria-label={`Remove the ${row.currency} price per ${row.uom}`}
-                    >
-                      <Trash2 style={{ width: 14, height: 14 }} />
-                    </button>
-                  )}
-                  {hasOtherCurrency && (
-                    <div className="shrink-0 text-right" style={{ width: 132 }}>
-                      {inBase != null && rate != null && (
-                        <Tooltip delayDuration={250}>
-                          <TooltipTrigger asChild>
-                            <span className="tabular-nums cursor-default whitespace-nowrap" style={{ fontSize: 12, color: '#64748B', fontFamily: FONT }}>
-                              ≈ {basePrefix()}{Math.round(inBase).toLocaleString('en-US')} today
-                            </span>
-                          </TooltipTrigger>
-                          <TooltipContent side="top">
-                            {formatMoney(inBase, BASE_CURRENCY)} at today's daily market rate, {rateSentence(row.currency, rate)}. Read on {formatRateDate(RATES_READ_ON)}.
-                          </TooltipContent>
-                        </Tooltip>
-                      )}
-                    </div>
+                    <Tooltip delayDuration={250}>
+                      <TooltipTrigger asChild>
+                        <button
+                          type="button"
+                          onClick={() => onRemove(row)}
+                          className="flex items-center justify-center text-slate-400 hover:text-destructive hover:bg-[#FEF2F2] rounded-md transition-colors shrink-0"
+                          style={{ width: 32, height: 40 }}
+                          aria-label={`Remove the ${row.currency} price per ${row.uom}`}
+                        >
+                          <Trash2 style={{ width: 14, height: 14 }} />
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent side="top">Remove price</TooltipContent>
+                    </Tooltip>
                   )}
                 </div>
                 {(showInvalid || duplicate) && (
@@ -315,19 +311,9 @@ function DefinedPrices({
         </div>
       )}
 
-      {/* The base price stays the selling price (Currency Touchpoints Map,
-          Items 4); a currency without its own price converts from it. The
-          item has no rate setting: the customer and the order pick the rate
-          (Mahreen, 27 Nov 2026, agreed in review). */}
-      <div className="flex flex-col gap-1">
-        <p style={{ fontSize: 12, lineHeight: 1.5, color: '#64748B', fontFamily: FONT }}>
-          The first price is the base price, in {BASE_CURRENCY}. A currency without its own price converts from it at that day's rate, and orders mark it as an estimate.
-        </p>
-        <p className="flex items-start gap-1.5" style={{ fontSize: 12, lineHeight: 1.5, color: '#64748B', fontFamily: FONT }}>
-          <Info className="shrink-0" style={{ width: 13, height: 13, color: '#94A3B8', marginTop: 2.5 }} aria-hidden />
-          The exchange rate comes from the customer and the order, not the item.
-        </p>
-      </div>
+      {/* No lines under the prices (copy of 30 Nov 2026): the heading's
+          tooltip says the base price is always there and that a currency
+          without its own price converts at the order's exchange rate. */}
     </div>
   );
 }

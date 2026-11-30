@@ -138,6 +138,9 @@ export function formatWhole(value: number, code: string): string {
 /** The currency's name, for labels: "Euro". */
 export const currencyName = (code: string) => getCurrency(code)?.name ?? code;
 
-/** A qualified vendor's rate, from its row (currency + captured config). */
+/** A qualified vendor's rate for comparing it in base: today's, of the
+ *  company's default type. A vendor has no rate setting of its own since 30 Nov
+ *  2026 (purchasing works as the item's selling price does: the PO sets the
+ *  rate), so a rate type or rate saved on an older vendor is not used. */
 export const qvRate = (qv: { currency: string; config?: { rateType?: RateType; exchangeRate?: string } }) =>
-  vendorRate(qv.currency, { rateType: qv.config?.rateType, exchangeRate: qv.config?.exchangeRate });
+  vendorRate(qv.currency);

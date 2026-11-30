@@ -895,7 +895,7 @@ export function CreateSOStep2({ lineItems, onLineItemsChange, hasCustomer, custo
                         </div>
                         <div className="text-right shrink-0">
                           {/* 4d (Mahreen, 27 Nov 2026; waiting on Eli): "Est."
-                              and an info icon on a converted price, "Item's
+                              and an exchange icon on a converted price, "Item's
                               USD price" under the item's own. */}
                           {priceOf(product).priceSource === 'estimate' && (
                             <span className="inline-flex align-middle" style={{ marginRight: 4 }}><EstimateChip /></span>
@@ -1268,7 +1268,7 @@ export function CreateSOStep2({ lineItems, onLineItemsChange, hasCustomer, custo
                         <label style={{ fontSize: 11, color: 'var(--muted-foreground)', fontWeight: 500 }}>Quantity</label>
                         <label className="inline-flex items-center gap-1" style={{ fontSize: 11, color: 'var(--muted-foreground)', fontWeight: 500 }}>
                           {/* Estimated price (4d, 27 Nov 2026): the item has no price in
-                              the order's currency. "Est." and the info icon beside the
+                              the order's currency. "Est." and the exchange icon beside the
                               label, since the amount fills the narrow card. */}
                           {item.priceSource === 'estimate' && (() => {
                             const product = EXTENDED_CATALOG.find((p) => p.code === item.productId);

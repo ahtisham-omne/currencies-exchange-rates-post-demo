@@ -11,7 +11,7 @@ import { crossRate, customerCurrency, type QuoteFx } from "@/app/currency/qFx";
 import { RATES_READ_ON, RATE_PROVIDER, RATE_TYPE_LABEL, rateOn, toBase, type RateType } from "@/app/currency/rates";
 import { CurrencyFlag } from "./CurrencyChip";
 import { linkProvider } from "./ProviderLink";
-import { RateTypeInfo } from "./RateTypeInfo";
+import { CompareRatesLink } from "./CompareRates";
 import {
   CurrencyPicker,
   QuoteCurrencyConfirmDialog,
@@ -31,9 +31,10 @@ import {
  *    the base currency or the quote's (currency/companyAccounts.ts).
  *  - "Base equivalent": the total in the base currency at the quote's rate.
  *  - "Exchange rate": the quote date's, the daily market rate (read-only)
- *    or corporate (finance's, which can be changed on the quote). An info
- *    icon after the rate type shows both rates and the gap (RateTypeInfo,
- *    Mahreen, 27 Nov 2026).
+ *    or corporate (finance's, which can be changed on the quote). A
+ *    "Compare rates" link after the rate type opens both of today's rates
+ *    side by side and the difference (CompareRates, review of 1 Dec 2026,
+ *    point 7, the same as on POs; it replaced Mahreen's 27 Nov rate hover).
  * Laid out as Purchase Orders has it (POCurrencyConfigDialog, 25 Nov 2026).
  * All of it changes only while the quote is a Draft; once the quote is sent
  * the configuration is read-only. The exchange rate shows no lock of its
@@ -543,8 +544,11 @@ export function QuoteCurrencyConfigDialog({
                       corporateAvailable={corpQuote.rate != null}
                     />
                   )}
-                  {/* Both rates on the quote's rate date, and the gap (Mahreen, 27 Nov 2026). */}
-                  <RateTypeInfo currency={currency} date={fx.rateDate} align="end" className="-ml-1" />
+                  {/* Compare rates beside the choice, the same as on POs
+                      (review of 1 Dec 2026, point 7), in place of the rate
+                      hover: both of today's rates side by side and the
+                      difference. Nothing for the base currency. */}
+                  <CompareRatesLink currency={currency} selected={type} />
                 </div>
                 {type === "corporate" && !readOnly ? (
                   <div className="h-10 w-full rounded-lg px-3 flex items-center gap-1.5 text-[13px] bg-white border border-border focus-within:border-primary focus-within:ring-1 focus-within:ring-primary/20">

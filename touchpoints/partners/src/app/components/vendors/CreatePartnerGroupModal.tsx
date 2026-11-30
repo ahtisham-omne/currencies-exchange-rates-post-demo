@@ -224,6 +224,7 @@ import { CurrencySymbol } from "../currency/CurrencySymbol";
 import { BaseCurrencyPreview } from "../currency/BaseCurrencyPreview";
 import { RateTypeToggle } from "../currency/CurrencyPill";
 import { RateTypeInfo } from "../currency/RateTypeInfo";
+import { CompareRatesLink } from "../currency/CompareRates";
 import { RuleCreateExampleCard, RuleCurrencyField, RuleCurrencyNote } from "../currency/RuleCurrency";
 import { SelectPocDictionaryModal, CreatePocModal } from "./PocModals";
 import { PocPillsRow } from "./PocPillComponents";
@@ -5972,8 +5973,10 @@ export function ConfigPageContent({
                           ? <InfoTooltip>{`The rate new documents with this group's ${configType === "customer" ? "customers" : "vendors"} start from: the daily market rate (read once a day from ${RATE_PROVIDER}, and fixed for that date) or the corporate rate (set by your company). Each partner inherits it and can override it. A document can still switch it.`}</InfoTooltip>
                           : <RateTypeInfo currency={currencyCodeOf(currency)} className="-my-1" />}
                       </div>
-                      <div>
+                      {/* The switch, then Compare rates: both of today's rates side by side (30 Nov 2026). */}
+                      <div className="flex items-center gap-2.5 flex-wrap">
                         <RateTypeToggle value={rateType} onChange={setRateType} />
+                        <CompareRatesLink currency={currencyCodeOf(currency)} selected={rateType} />
                       </div>
                     </div>
                   </div>

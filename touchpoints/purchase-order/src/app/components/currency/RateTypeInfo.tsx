@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Info } from 'lucide-react';
+import { ArrowLeftRight } from 'lucide-react';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '../ui/hover-card';
 import { FX_ARROW_PADDING, FX_CARD_CLASS, FxArrow, FxLine, FxLines } from './FxCard';
 import { BASE_CURRENCY, isBaseCurrency } from '@/app/currency/currencies';
@@ -76,7 +76,8 @@ export function RateTypeInfo({
           onPointerDown={stop}
           className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-slate-400 hover:text-primary focus-visible:text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/30 cursor-pointer transition-colors ${className}`}
         >
-          <Info className="h-3.5 w-3.5" />
+          {/* The exchange icon: this hover shows rates (PO review, 30 Nov 2026). */}
+          <ArrowLeftRight className="h-3.5 w-3.5" />
         </button>
       </HoverCardTrigger>
       <HoverCardContent

@@ -73,6 +73,7 @@ import { formatMoney, rateSentence } from "../../../currency/money";
 import { RATE_TYPE_LABEL } from "../../../currency/rates";
 import { BASE_CURRENCY, isBaseCurrency } from "../../../currency/currencies";
 import { priceInBase, qvRate } from "../../../currency/vendorFx";
+import { limitsFor, vendorPriceRows, vendorUnitLimits, vendorUnitPrices } from "../../../currency/vendorPrices";
 import { OnTimeCell } from "../../items-v3/OnTimeCell";
 import { InitialAvatar } from "../../items-v3/InitialAvatar";
 import {
@@ -199,7 +200,10 @@ const fmtRange = (min?: string | number, max?: string | number) => {
    its own price + ordering rules — this is the "multiple UoM" data. */
 interface UnitTier {
   uom: string;
-  price: number;
+  /** In the vendor's currency; null where the vendor has none for this unit. */
+  price: number | null;
+  /** The base price as entered on the vendor's Defined prices (30 Nov 2026). */
+  basePrice?: number | null;
   min?: string | number;
   max?: string | number;
   mult?: string | number;
@@ -209,24 +213,24 @@ interface UnitTier {
 function getUnitTiers(qv: QualifiedVendor): UnitTier[] {
   const cfg = qv.config;
   if (cfg) {
-    const primary: UnitTier = {
-      uom: cfg.uom || qv.vendorUOM,
-      price: toNum(cfg.pricePerUnit) ?? qv.pricePerUnit,
-      min: cfg.minOrderQty,
-      max: cfg.maxOrderQty,
-      mult: cfg.multiples,
-      lead: cfg.leadTimeDays,
-      isPrimary: true,
-    };
-    const extras: UnitTier[] = (cfg.additionalPrices || []).map((t) => ({
-      uom: t.uom,
-      price: toNum(t.price) ?? 0,
-      min: t.minOrderQty,
-      max: t.maxOrderQty,
-      mult: t.multiples,
-      lead: t.leadTimeDays,
-    }));
-    return [primary, ...extras];
+    // One tier per unit the vendor's Defined prices use (30 Nov 2026), the
+    // base price's unit first: its entered base price, and its price in the
+    // vendor's currency (entered, else the one kept in step on save).
+    const limits = vendorUnitLimits(cfg);
+    return vendorUnitPrices(vendorPriceRows(cfg, qv.currency), qv.currency).map((u, i) => {
+      const tier = cfg.additionalPrices?.find((t) => t.uom === u.uom);
+      const l = limitsFor(limits, u.uom);
+      return {
+        uom: u.uom,
+        price: u.vendor ?? (i === 0 ? toNum(cfg.pricePerUnit) ?? null : toNum(tier?.price) ?? null),
+        basePrice: u.base,
+        min: l.minOrderQty,
+        max: l.maxOrderQty,
+        mult: l.multiples,
+        lead: (i === 0 ? cfg.leadTimeDays : tier?.leadTimeDays) ?? cfg.leadTimeDays,
+        isPrimary: i === 0,
+      };
+    });
   }
   return [
     {
@@ -255,10 +259,13 @@ function UnitsPricingCell({ qv }: { qv: QualifiedVendor }) {
     const text = formatMoney(price, fx.currency);
     return text.includes(fx.currency) ? text : `${text} ${fx.currency}`;
   };
+  // A unit's base figure: as entered, else its vendor price at the rate.
+  const baseOf = (t: UnitTier) => t.basePrice ?? (t.price != null ? (foreign ? priceInBase(t.price, fx.rate) : t.price) : null);
+  const baseText = (t: UnitTier) => { const b = baseOf(t); return b != null ? formatMoney(b, BASE_CURRENCY) : "—"; };
   return (
     <div className="flex items-center gap-2 min-w-0" onClick={(e) => e.stopPropagation()}>
       <span className="min-w-0 truncate text-sm">
-        <VendorPrice price={primary.price} uom={primary.uom} fx={fx} />
+        <VendorPrice price={primary.price} basePrice={primary.basePrice} uom={primary.uom} fx={fx} />
       </span>
       {multi && (
         <HoverCard openDelay={120} closeDelay={100}>
@@ -314,11 +321,11 @@ function UnitsPricingCell({ qv }: { qv: QualifiedVendor }) {
                   {/* The list's view first (base, or the vendor's own price); the other under it. */}
                   <span className="flex flex-col items-end shrink-0 tabular-nums">
                     <span className="text-[12.5px] text-emerald-700" style={{ fontWeight: 600 }}>
-                      {foreign && inVendor ? vendorText(t.price) : formatMoney(foreign ? priceInBase(t.price, fx.rate) : t.price, BASE_CURRENCY)}
+                      {foreign && inVendor && t.price != null ? vendorText(t.price) : baseText(t)}
                     </span>
-                    {foreign && t.price > 0 && (
+                    {foreign && t.price != null && t.price > 0 && (
                       <span className="text-[10.5px] text-slate-500">
-                        {inVendor ? formatMoney(priceInBase(t.price, fx.rate), BASE_CURRENCY) : vendorText(t.price)}
+                        {inVendor ? baseText(t) : vendorText(t.price)}
                       </span>
                     )}
                   </span>

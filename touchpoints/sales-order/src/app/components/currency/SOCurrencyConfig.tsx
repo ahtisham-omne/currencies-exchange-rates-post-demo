@@ -10,7 +10,7 @@ import { crossRate, customerCurrency, roundTo, soFx } from "@/app/currency/soFx"
 import { RATE_PROVIDER, RATE_TYPE_LABEL, rateOn, toBase, type RateType } from "@/app/currency/rates";
 import { DEFAULT_ACCOUNT_ID, getCompanyAccount, isEligibleAccount } from "@/app/currency/companyAccounts";
 import { CurrencyFlag } from "./CurrencyChip";
-import { RateTypeInfo } from "./RateTypeInfo";
+import { CompareRatesLink } from "./CompareRates";
 import { linkProvider } from "./ProviderLink";
 import {
   AccountPicker,
@@ -434,11 +434,11 @@ export function SOCurrencyConfigDialog({
                       corporateAvailable={corpQuote.rate != null}
                     />
                   )}
-                  {/* The rate info hover (Mahreen, 27 Nov 2026, PA-1): both
-                      rates for the pair on the order's rate date and the gap.
-                      Read-only. It replaces the 25 Nov "Compare rates"
-                      hover. Nothing for the base currency. */}
-                  <RateTypeInfo currency={currency} date={fx.rateDate} align="end" className="-ml-1" />
+                  {/* Compare rates beside the choice, the same as on POs
+                      (review of 1 Dec 2026, point 7), in place of the rate
+                      hover: both of today's rates side by side and the
+                      difference. Nothing for the base currency. */}
+                  <CompareRatesLink currency={currency} selected={type} />
                 </div>
                 {type === "corporate" && !readOnly ? (
                   <div className="h-10 w-full rounded-lg px-3 flex items-center gap-1.5 text-[13px] bg-white border border-border focus-within:border-primary focus-within:ring-1 focus-within:ring-primary/20">

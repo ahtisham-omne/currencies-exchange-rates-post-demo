@@ -44,7 +44,9 @@ export function SOHeaderCustomer({
     view === "document"
       ? `Amounts show in ${code}; hover one for ${BASE_CURRENCY}.`
       : `Amounts show in ${BASE_CURRENCY}; hover one for ${code}.`;
-  const note = sourceQuoteRef
+  const note = !foreign
+    ? "The order's currency, your base currency."
+    : sourceQuoteRef
     ? `The order's currency, from quote ${sourceQuoteRef}. ${shown}`
     : `The order's currency${customerCurrency(customer) === code ? `, ${customer || "the customer"}'s default` : ""}. ${shown}`;
   return (
@@ -59,11 +61,11 @@ export function SOHeaderCustomer({
           {customer}
         </span>
       )}
-      {foreign && (
-        <span className="shrink-0 inline-flex" aria-label={`Order currency: ${name} (${code})`}>
-          <CurrencyPill code={code} note={note} />
-        </span>
-      )}
+      {/* On every order, a base-currency one too (review of 1 Dec 2026,
+          point 8: as vendors have it on POs). */}
+      <span className="shrink-0 inline-flex" aria-label={`Order currency: ${name} (${code})`}>
+        <CurrencyPill code={code} note={note} />
+      </span>
     </span>
   );
 }

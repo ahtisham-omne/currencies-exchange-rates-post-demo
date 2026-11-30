@@ -1,7 +1,7 @@
 import * as React from "react";
 import { BASE_CURRENCY, isBaseCurrency } from "@/app/currency/currencies";
 import { currencyDecimals, formatMoney } from "@/app/currency/money";
-import { toBase } from "@/app/currency/rates";
+import { toBase, type RateType } from "@/app/currency/rates";
 import type { MoneyFx } from "./Money";
 
 /* ── The document's currency, and which one the page shows ────────────
@@ -16,6 +16,14 @@ import type { MoneyFx } from "./Money";
 
 export type DocView = "base" | "document";
 
+/** The currency the PO is paid in, when it is neither the PO's nor the base:
+ *  one unit of the PO's currency in it at today's direct rate (payFromCross). */
+export interface DocPayIn {
+  currency: string;
+  rate: number;
+  rateType: RateType;
+}
+
 export interface DocCurrency {
   currency: string;
   /** The rate to base; null where there is none. */
@@ -26,6 +34,9 @@ export interface DocCurrency {
   role?: string;
   /** Which currency amounts are shown in. The document's unless the page says otherwise (D1, 27 Nov 2026). */
   view?: DocView;
+  /** Shows amounts as estimates in the currency you pay in (the Order
+   *  Summary's switch, PO review, 30 Nov 2026). Overrides `view`. */
+  payIn?: DocPayIn | null;
 }
 
 export const DocCurrencyContext = React.createContext<DocCurrency>({ currency: BASE_CURRENCY, fx: null });

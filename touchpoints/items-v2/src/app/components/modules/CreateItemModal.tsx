@@ -2949,7 +2949,7 @@ export function CreateItemModal({ open, onOpenChange, onSuccess, editItem }: Cre
                onClick={handleSaveConfig}
                className="gap-1.5 rounded-lg text-xs sm:text-[13px] px-3 sm:px-4 h-8 sm:h-9 shadow-sm"
              >
-               Save Configuration
+               Save configuration
              </Button>
            </div>
          )}

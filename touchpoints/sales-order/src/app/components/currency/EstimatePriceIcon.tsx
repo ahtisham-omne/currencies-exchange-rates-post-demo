@@ -1,4 +1,4 @@
-import { Info } from "lucide-react";
+import { ArrowLeftRight } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/app/components/ui/tooltip";
 import { estimateNote } from "@/app/currency/itemPrices";
 import type { RateType } from "@/app/currency/rates";
@@ -7,7 +7,8 @@ import type { RateType } from "@/app/currency/rates";
  * Waiting on Eli; built as the proposal for Monday. A line takes the item's
  * price in the order's currency ("Item's USD price" under it), or, when the
  * item has none, its base price converted at the order's rate: an "Est."
- * chip before the price and an info icon after it, whose hover says what
+ * chip before the price and the currency exchange icon after it (1 Dec 2026;
+ * it was an info icon), whose hover says what
  * it was converted from and at which rate. It replaces the 25 Nov amber
  * coin. A price typed by hand shows neither. */
 
@@ -30,7 +31,9 @@ export function itemPriceCaption(currency: string): string {
   return `Item's ${currency.toUpperCase()} price`;
 }
 
-/** The info icon after an estimated price. Hover: "This item has no USD
+/** The currency exchange icon after an estimated price (review of 1 Dec
+ *  2026, point 2: the hover shows a conversion, so the exchange icon, as
+ *  on POs; the info icon is only for tooltips that explain). Hover: "This item has no USD
  *  price. Converted from the base price ₨100.00 at today's daily market
  *  rate (1 USD = ₨278.5200)." */
 export function EstimatePriceIcon({
@@ -61,7 +64,7 @@ export function EstimatePriceIcon({
           className="inline-flex items-center justify-center shrink-0 cursor-help text-slate-400 hover:text-primary focus-visible:text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/30 rounded-sm transition-colors"
           onClick={(e) => e.stopPropagation()}
         >
-          <Info style={{ width: 12, height: 12 }} strokeWidth={2} />
+          <ArrowLeftRight style={{ width: 12, height: 12 }} strokeWidth={2} />
         </span>
       </TooltipTrigger>
       <TooltipContent side="top" className="max-w-[260px] text-[11px]">
