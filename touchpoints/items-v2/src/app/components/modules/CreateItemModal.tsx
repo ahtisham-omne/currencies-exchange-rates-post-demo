@@ -133,8 +133,8 @@ import { ConfigEditContext } from './configAtoms';
 import { getItemFieldLocks } from './itemFieldLocks';
 import { toast } from 'sonner';
 import {
-  blockingRegionalPrices, fromRegionalDrafts, otherCurrencyPricingOf, toRegionalDrafts,
-  type OtherCurrencyPricing, type RegionalPriceDraft,
+  blockingRegionalPrices, fromRegionalDrafts, toRegionalDrafts,
+  type RegionalPriceDraft,
 } from '@/app/currency/regionalPrices';
 import {
   computeCategoryConfigRows,
@@ -174,8 +174,9 @@ export const CONFIG_TRACKED_FIELDS: { key: string; label: string; section: strin
   // Selling
   { key: 'sellingScope', label: 'Selling Scope', section: 'fulfillment' },
   { key: 'specificPartners', label: 'Specific Partners', section: 'fulfillment', conditional: (c) => c.sellingScope === 'specific' },
-  { key: 'otherCurrencyPricing', label: 'Other Currencies', section: 'fulfillment', conditional: (c) => c.sellingScope === 'all' },
-  { key: 'regionalPrices', label: 'Prices per Currency', section: 'fulfillment', conditional: (c) => c.sellingScope === 'all' },
+  // Defined Prices (30 Nov 2026): the base-currency rows and the other currencies, one list.
+  { key: 'pricing', label: 'Defined Prices', section: 'fulfillment', conditional: (c) => c.sellingScope === 'all' },
+  { key: 'regionalPrices', label: 'Prices in Other Currencies', section: 'fulfillment', conditional: (c) => c.sellingScope === 'all' },
   // Governance
   { key: 'valuationMethod', label: 'Inventory Valuation', section: 'governance' },
   { key: 'owners', label: 'Ownership', section: 'governance' },
@@ -501,10 +502,8 @@ interface AdvancedConfig {
   specificPartners: string[]; // New
   partnerRules: Record<string, string[]>; // New
   pricing: { price: string; uom: string; id: string }[]; // New
-  /** Other currencies (Spec D, 27 Nov 2026): convert the base price, or a
-   *  price per currency + partner group. */
-  otherCurrencyPricing: OtherCurrencyPricing;
-  /** Optional unit price per currency + partner group (25 and 27 Nov 2026). */
+  /** The item's own prices in other currencies, listed with `pricing` in
+   *  Defined Prices (25 and 30 Nov 2026). */
   regionalPrices: RegionalPriceDraft[];
 
   vendorScope?: 'all' | 'specific';
@@ -599,7 +598,6 @@ const DEFAULT_CONFIG: AdvancedConfig = {
   specificPartners: [],
   partnerRules: {},
   pricing: [{ price: '0.00', uom: 'Each', id: '1' }],
-  otherCurrencyPricing: 'convert',
   regionalPrices: [],
 
   vendorScope: 'all',
@@ -1664,7 +1662,6 @@ export function CreateItemModal({ open, onOpenChange, onSuccess, editItem }: Cre
           outboundLocation: editItem.outboundLocations || [],
           // 25 Nov 2026: the item's own prices, so regional prices sit by its base price.
           pricing: editItem.pricing?.length ? editItem.pricing.map((p: any) => ({ ...p })) : DEFAULT_CONFIG.pricing,
-          otherCurrencyPricing: otherCurrencyPricingOf(editItem),
           regionalPrices: toRegionalDrafts(editItem.regionalPrices),
         } as AdvancedConfig;
         setFormData({
@@ -1806,8 +1803,7 @@ export function CreateItemModal({ open, onOpenChange, onSuccess, editItem }: Cre
                   return isEditMode && editItem.images ? editItem.images : ['https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?auto=format&fit=crop&q=80&w=1000'];
               })(),
               thumbnailId: null,
-              // Other currencies: the mode and the prices per currency (25 and 27 Nov 2026).
-              otherCurrencyPricing: formData.config.otherCurrencyPricing,
+              // The item's own prices in other currencies (25 and 30 Nov 2026).
               regionalPrices: fromRegionalDrafts(formData.config.regionalPrices),
               isEdit: isEditMode,
           };
@@ -1939,7 +1935,7 @@ export function CreateItemModal({ open, onOpenChange, onSuccess, editItem }: Cre
     if (blockingRegionalPrices(formData.config).length === 0) return false;
     setActiveSectionId('fulfillment');
     setShowConfig(true);
-    toast.error('Enter a price above 0, or remove the row.');
+    toast.error('Fix the prices marked in red, or remove those rows.');
     return true;
   };
 

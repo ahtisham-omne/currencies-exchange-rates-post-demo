@@ -19,12 +19,16 @@ export function CurrencyPicker({
   exclude = [],
   ariaLabel = 'Currency',
   invalid = false,
+  inline = false,
 }: {
   value: string;
   onPick: (code: string) => void;
   exclude?: string[];
   ariaLabel?: string;
   invalid?: boolean;
+  /** Inside a price field, where the base row shows its plain code: just
+   *  "USD ▾", no border or flag (Defined Prices, 30 Nov 2026). */
+  inline?: boolean;
 }) {
   const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState('');
@@ -41,6 +45,18 @@ export function CurrencyPicker({
     // modal: inside the Create Item dialog the list must take the wheel.
     <Popover modal open={open} onOpenChange={(o) => { setOpen(o); if (!o) setQuery(''); }}>
       <PopoverTrigger asChild>
+        {inline ? (
+          <button
+            type="button"
+            aria-label={ariaLabel}
+            title={cur?.name}
+            className="flex items-center gap-1 shrink-0 rounded px-1 -mr-1 cursor-pointer transition-colors outline-none hover:bg-slate-100 focus-visible:ring-1 focus-visible:ring-primary/30"
+            style={{ height: 24, fontFamily: FONT }}
+          >
+            <span style={{ fontSize: 11, fontWeight: 500, color: '#64748B' }}>{value}</span>
+            <ChevronDown style={{ width: 12, height: 12, color: '#94A3B8' }} className="shrink-0" />
+          </button>
+        ) : (
         <button
           type="button"
           aria-label={ariaLabel}
@@ -56,9 +72,10 @@ export function CurrencyPicker({
           </span>
           <ChevronDown style={{ width: 12, height: 12, color: '#94A3B8' }} className="shrink-0" />
         </button>
+        )}
       </PopoverTrigger>
       <PopoverContent
-        align="start"
+        align={inline ? 'end' : 'start'}
         sideOffset={4}
         collisionPadding={8}
         className="p-0 w-[280px] z-[200] bg-card"

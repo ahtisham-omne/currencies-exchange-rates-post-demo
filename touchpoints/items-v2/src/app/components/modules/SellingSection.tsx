@@ -14,14 +14,14 @@ import {
   Search, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight,
 } from 'lucide-react';
 import { RadioOption } from './configAtoms';
-import { BASE_CURRENCY } from '@/app/currency/currencies';
+import { BASE_CURRENCY, isBaseCurrency } from '@/app/currency/currencies';
 import { basePrefix } from '@/app/currency/itemMoney';
 import { currencyDecimals, formatMoney, formatRateDate, moneyPrefix, rateSentence } from '@/app/currency/money';
 import {
-  ALL_GROUPS_LABEL, CUSTOMER_PARTNER_GROUPS, RATES_READ_ON,
-  nextRegionalCurrency, regionalBaseEquivalent, regionalPriceInvalid, regionalPriceKey, regionalRateToday,
-  takenCurrencies, takenGroups,
-  type OtherCurrencyPricing, type RegionalPriceDraft,
+  DEFAULT_PRICE_UOM, RATES_READ_ON,
+  isDuplicatePrice, newPriceRowId, nextPriceCurrency, regionalBaseEquivalent, regionalPriceInvalid, regionalRateToday,
+  takenCurrencies,
+  type RegionalPriceDraft,
 } from '@/app/currency/regionalPrices';
 import { CurrencyPicker } from '../currency/CurrencyPicker';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -52,22 +52,53 @@ export function SellingSection({ config, onConfigChange, togglePartner, updatePa
   const sellingScope = config.sellingScope;
   const specificPartners = config.specificPartners || [];
 
-  /* ── Custom Price Per Unit handlers (visible only when sellingScope === 'all') ── */
+  /* ── Defined prices (visible only when sellingScope === 'all') ──
+     One list (Mahad, 30 Nov 2026): an item can have its own price in any
+     currency. The base-currency rows are the item's `pricing`, the first one
+     being the base price, which can't be removed; rows in another currency
+     are its `regionalPrices`. A row that switches to or from the base
+     currency moves between the two. */
   const pricing = config.pricing || [];
-  const addPriceTier = () => {
-    onConfigChange('pricing', [
-      ...pricing,
-      { id: `pt-${Date.now()}`, price: '0.00', uom: 'Each' },
-    ] as any);
+  const regional: RegionalPriceDraft[] = config.regionalPrices || [];
+  const priceRows: PriceListRow[] = [
+    ...pricing.map((p: any, i: number) => ({ id: p.id, currency: BASE_CURRENCY, price: p.price, uom: p.uom || DEFAULT_PRICE_UOM, isBasePrice: i === 0, list: 'pricing' as const })),
+    ...regional.map((r) => ({ id: r.id, currency: r.currency, price: r.unitPrice, uom: r.uom || DEFAULT_PRICE_UOM, isBasePrice: false, list: 'regional' as const })),
+  ];
+  const addPrice = () => {
+    // No base price yet: that comes first.
+    if (pricing.length === 0) {
+      onConfigChange('pricing', [{ id: `pt-${Date.now()}`, price: '0.00', uom: DEFAULT_PRICE_UOM }] as any);
+      return;
+    }
+    const uom = pricing[0]?.uom || DEFAULT_PRICE_UOM;
+    const currency = nextPriceCurrency(priceRows, uom);
+    if (!currency) return;
+    onConfigChange('regionalPrices', [...regional, { id: newPriceRowId(), currency, unitPrice: '', uom }] as any);
   };
-  const updatePriceTier = (id: string, field: 'price' | 'uom', val: string) => {
-    onConfigChange(
-      'pricing',
-      pricing.map((p: any) => (p.id === id ? { ...p, [field]: val } : p)) as any,
-    );
+  const updatePrice = (row: PriceListRow, patch: { currency?: string; price?: string; uom?: string }) => {
+    const currency = patch.currency ?? row.currency;
+    const price = patch.price ?? row.price;
+    const uom = patch.uom ?? row.uom;
+    if (row.list === 'pricing' && !isBaseCurrency(currency)) {
+      onConfigChange('pricing', pricing.filter((p: any) => p.id !== row.id) as any);
+      onConfigChange('regionalPrices', [...regional, { id: row.id, currency, unitPrice: price, uom }] as any);
+      return;
+    }
+    if (row.list === 'regional' && isBaseCurrency(currency)) {
+      onConfigChange('regionalPrices', regional.filter((r) => r.id !== row.id) as any);
+      onConfigChange('pricing', [...pricing, { id: row.id, price, uom }] as any);
+      return;
+    }
+    if (row.list === 'pricing') {
+      onConfigChange('pricing', pricing.map((p: any) => (p.id === row.id ? { ...p, price, uom } : p)) as any);
+    } else {
+      onConfigChange('regionalPrices', regional.map((r) => (r.id === row.id ? { ...r, currency, unitPrice: price, uom } : r)) as any);
+    }
   };
-  const removePriceTier = (id: string) => {
-    onConfigChange('pricing', pricing.filter((p: any) => p.id !== id) as any);
+  const removePrice = (row: PriceListRow) => {
+    if (row.isBasePrice) return;
+    if (row.list === 'pricing') onConfigChange('pricing', pricing.filter((p: any) => p.id !== row.id) as any);
+    else onConfigChange('regionalPrices', regional.filter((r) => r.id !== row.id) as any);
   };
 
   /* ── Bulk add from SelectCustomersModal ── */
@@ -119,89 +150,9 @@ export function SellingSection({ config, onConfigChange, togglePartner, updatePa
         <ConfigCard
           title="Custom Price Per Unit"
           icon={Banknote}
-          tooltip={`Set a default selling price per unit for this item, in ${BASE_CURRENCY}, the base currency. Defined prices apply to every partner when selling globally.`}
+          tooltip={`Set this item's selling price per unit. The first price is the base price, in ${BASE_CURRENCY}; you can also give the item its own price in any other currency. Defined prices apply to every partner when selling globally.`}
         >
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <span style={{ fontSize: 11, fontWeight: 600, letterSpacing: '0.8px', textTransform: 'uppercase', color: '#9CA3AF', fontFamily: FONT }}>Defined Prices</span>
-              <button
-                onClick={addPriceTier}
-                className="flex items-center justify-center hover:bg-secondary transition-colors"
-                style={{ width: 28, height: 28, borderRadius: 6, color: 'var(--foreground)' }}
-                aria-label="Add price"
-              >
-                <Plus style={{ width: 14, height: 14 }} />
-              </button>
-            </div>
-
-            {pricing.length === 0 ? (
-              <div className="flex items-center justify-center py-8" style={{ borderRadius: 10, border: '1.5px dashed var(--border)', backgroundColor: 'rgba(247,247,248,0.3)' }}>
-                <span style={{ fontSize: 12, color: '#71717A', fontFamily: FONT }}>No prices defined. Click + to add a price tier.</span>
-              </div>
-            ) : (
-              <div className="flex flex-col gap-2">
-                {pricing.map((row: any) => (
-                  <div key={row.id} className="flex items-center gap-2">
-                    <div className="flex items-center flex-1 min-w-0 bg-white border border-border rounded-lg px-3" style={{ height: 40 }}>
-                      <span style={{ fontSize: 13, color: '#94A3B8', fontFamily: FONT, marginRight: 6 }}>{basePrefix()}</span>
-                      <input
-                        type="number"
-                        step="0.01"
-                        value={row.price}
-                        onChange={(e) => updatePriceTier(row.id, 'price', e.target.value)}
-                        className="flex-1 bg-transparent outline-none"
-                        style={{ fontSize: 13, fontFamily: "'JetBrains Mono', monospace", color: '#0F172A' }}
-                        placeholder="0.00"
-                        aria-label={`Price in ${BASE_CURRENCY}`}
-                      />
-                      {/* Item prices stay in the base currency (spec 4.1). */}
-                      <span style={{ fontSize: 11, color: '#94A3B8', fontFamily: FONT, marginLeft: 6 }}>{BASE_CURRENCY}</span>
-                    </div>
-                    <div style={{ width: 140 }}>
-                      <ConfigSelect
-                        value={row.uom}
-                        onValueChange={(v: string) => updatePriceTier(row.id, 'uom', v)}
-                        options={UOMS}
-                        placeholder="Unit"
-                      />
-                    </div>
-                    <button
-                      onClick={() => removePriceTier(row.id)}
-                      className="flex items-center justify-center text-slate-400 hover:text-destructive hover:bg-[#FEF2F2] rounded-md transition-colors shrink-0"
-                      style={{ width: 32, height: 40 }}
-                      aria-label="Remove price"
-                    >
-                      <Trash2 style={{ width: 14, height: 14 }} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-            {/* The selling price is the base price (Currency Touchpoints Map,
-                Items 4). */}
-            <div className="flex flex-col gap-1">
-              <p style={{ fontSize: 12, lineHeight: 1.5, color: '#64748B', fontFamily: FONT }}>
-                Base price, in {BASE_CURRENCY}.
-              </p>
-              {/* The item has no rate setting: the customer and the order pick
-                  the rate (Mahreen, 27 Nov 2026, agreed in review). */}
-              <p className="flex items-start gap-1.5" style={{ fontSize: 12, lineHeight: 1.5, color: '#64748B', fontFamily: FONT }}>
-                <Info className="shrink-0" style={{ width: 13, height: 13, color: '#94A3B8', marginTop: 2.5 }} aria-hidden />
-                The exchange rate comes from the customer and the order, not the item.
-              </p>
-            </div>
-
-            {/* Other currencies (Mahreen, 27 Nov 2026; waiting on Eli, built as
-                the proposal for Monday): convert the base price, or set a
-                price per currency and partner group. Replaces last round's
-                Regional prices. */}
-            <OtherCurrencies
-              mode={config.otherCurrencyPricing ?? 'convert'}
-              onModeChange={(next) => onConfigChange('otherCurrencyPricing', next as any)}
-              rows={config.regionalPrices || []}
-              onRowsChange={(next) => onConfigChange('regionalPrices', next as any)}
-            />
-          </div>
+          <DefinedPrices rows={priceRows} onAdd={addPrice} onUpdate={updatePrice} onRemove={removePrice} />
         </ConfigCard>
       )}
 
@@ -216,207 +167,167 @@ export function SellingSection({ config, onConfigChange, togglePartner, updatePa
   );
 }
 
-/* ── OtherCurrencies — how the item sells in currencies other than the base
-   (Mahreen, 27 Nov 2026; Spec D). Two RadioOptions, as Selling Scope uses:
-   convert the base price at that day's rate, or set a price for each
-   currency. The second shows a table: Currency | Partner group | Price per
-   unit | In base today, one row per currency + group (never the base
-   currency), then "Add a price". Switching back to Convert keeps the rows
-   but hides them, so switching again restores them; orders ignore them while
-   the item converts. A price must be above 0. ── */
-const PRICE_GRID = 'grid grid-cols-[112px_minmax(0,1fr)_minmax(0,1fr)_120px_32px] gap-2 items-center';
-const HEAD_CELL = 'text-[10px] text-slate-400 uppercase tracking-wider';
-const ALL_GROUPS = '__all';
+/* ── DefinedPrices — the item's prices, one row each (Mahad, 30 Nov 2026).
+   The first row is the base price, in the base currency: it shows the plain
+   code and can't be removed. "Add a price" adds a row with its own currency
+   (picked inside the price field), unit of measure and a remove button; a
+   row in another currency shows what it is in base today. One price per
+   currency and unit; a price in another currency must be above 0. ── */
+type PriceListRow = {
+  id: string;
+  currency: string;
+  price: string;
+  uom: string;
+  /** The first base-currency row: the item's base price. */
+  isBasePrice: boolean;
+  list: 'pricing' | 'regional';
+};
 
-function OtherCurrencies({
-  mode,
-  onModeChange,
+const SUB_LABEL = { fontSize: 11, fontWeight: 600, letterSpacing: '0.8px', textTransform: 'uppercase', color: '#9CA3AF', fontFamily: FONT } as const;
+
+function DefinedPrices({
   rows,
-  onRowsChange,
+  onAdd,
+  onUpdate,
+  onRemove,
 }: {
-  mode: OtherCurrencyPricing;
-  onModeChange: (next: OtherCurrencyPricing) => void;
-  rows: RegionalPriceDraft[];
-  onRowsChange: (next: RegionalPriceDraft[]) => void;
+  rows: PriceListRow[];
+  onAdd: () => void;
+  onUpdate: (row: PriceListRow, patch: { currency?: string; price?: string; uom?: string }) => void;
+  onRemove: (row: PriceListRow) => void;
 }) {
-  // A row left blank shows its error once the field has been left; keyed by
-  // currency + group, as the rows are.
+  // A blank price shows its error once the field has been left.
   const [touched, setTouched] = useState<Set<string>>(new Set());
-  const nextCurrency = nextRegionalCurrency(rows);
-
-  const add = () => {
-    if (nextCurrency) onRowsChange([...rows, { currency: nextCurrency, unitPrice: '', partnerGroup: null }]);
-  };
-  const update = (idx: number, patch: Partial<RegionalPriceDraft>) => {
-    const row = { ...rows[idx], ...patch };
-    const before = regionalPriceKey(rows[idx]);
-    const after = regionalPriceKey(row);
-    if (before !== after && touched.has(before)) {
-      setTouched((prev) => {
-        const next = new Set(prev);
-        next.delete(before);
-        next.add(after);
-        return next;
-      });
-    }
-    onRowsChange(rows.map((r, i) => (i === idx ? row : r)));
-  };
-  const remove = (idx: number) => {
-    const key = regionalPriceKey(rows[idx]);
-    setTouched((prev) => {
-      const next = new Set(prev);
-      next.delete(key);
-      return next;
-    });
-    onRowsChange(rows.filter((_, i) => i !== idx));
-  };
+  const hasOtherCurrency = rows.some((r) => !isBaseCurrency(r.currency));
+  const touch = (id: string) => setTouched((prev) => new Set(prev).add(id));
 
   return (
-    <div className="flex flex-col gap-3" style={{ borderTop: '1px solid #EEF2F6', paddingTop: 14, marginTop: 2 }}>
-      <span style={{ fontSize: 11, fontWeight: 600, letterSpacing: '0.8px', textTransform: 'uppercase', color: '#9CA3AF', fontFamily: FONT }}>Other currencies</span>
-
-      <div className="flex flex-col gap-3">
-        <RadioOption
-          selected={mode === 'convert'}
-          onSelect={() => onModeChange('convert')}
-          label="Convert from the base price"
-          desc="Uses that day's rate. Orders mark it as an estimate."
-        />
-        <RadioOption
-          selected={mode === 'perCurrency'}
-          onSelect={() => onModeChange('perCurrency')}
-          label="Set a price for each currency"
-          desc="Currencies without a price still convert."
-        />
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center justify-between">
+        <span style={SUB_LABEL}>Defined Prices</span>
+        <button
+          type="button"
+          onClick={onAdd}
+          className="inline-flex items-center gap-1.5 hover:underline underline-offset-2"
+          style={{ fontSize: 12, fontWeight: 500, fontFamily: FONT, color: '#0A77FF' }}
+        >
+          <Plus style={{ width: 13, height: 13 }} /> Add a price
+        </button>
       </div>
 
-      {mode === 'perCurrency' && (
+      {rows.length === 0 ? (
+        <div className="flex items-center justify-center py-8" style={{ borderRadius: 10, border: '1.5px dashed var(--border)', backgroundColor: 'rgba(247,247,248,0.3)' }}>
+          <span style={{ fontSize: 12, color: '#71717A', fontFamily: FONT }}>No prices defined. Add a price to set the base price.</span>
+        </div>
+      ) : (
         <div className="flex flex-col gap-2">
-          <div className="rounded-lg overflow-hidden" style={{ border: '1px solid #EEF2F6' }}>
-            <div className={`${PRICE_GRID} px-3 h-8`} style={{ backgroundColor: '#FAFBFC', borderBottom: '1px solid #EEF2F6' }}>
-              <span className={HEAD_CELL} style={{ fontWeight: 600 }}>Currency</span>
-              <span className={HEAD_CELL} style={{ fontWeight: 600 }}>Partner group</span>
-              <span className={HEAD_CELL} style={{ fontWeight: 600 }}>Price per unit</span>
-              <span className={`${HEAD_CELL} text-right`} style={{ fontWeight: 600 }}>In base today</span>
-              <span aria-hidden />
-            </div>
-
-            {rows.length === 0 ? (
-              <p className="px-3 py-3" style={{ fontSize: 12, color: '#94A3B8', fontFamily: FONT }}>
-                No prices yet. Every currency converts from the base price.
-              </p>
-            ) : (
-              rows.map((row, idx) => {
-                const key = regionalPriceKey(row);
-                const amount = Number(row.unitPrice);
-                const invalid = regionalPriceInvalid(row);
-                const showError = invalid && (row.unitPrice !== '' || touched.has(key));
-                const base = !invalid ? regionalBaseEquivalent(row.currency, amount) : null;
-                const rate = regionalRateToday(row.currency);
-                const decimals = currencyDecimals(row.currency);
-                const groupsTaken = takenGroups(rows, idx);
-                const groupLabel = row.partnerGroup ?? ALL_GROUPS_LABEL;
-                return (
-                  <div key={key} className="px-3 py-2 flex flex-col gap-1" style={{ borderTop: idx === 0 ? undefined : '1px solid #F1F5F9' }}>
-                    <div className={PRICE_GRID}>
+          {rows.map((row) => {
+            const isBase = isBaseCurrency(row.currency);
+            const decimals = currencyDecimals(row.currency);
+            const invalid = !isBase && regionalPriceInvalid({ unitPrice: row.price });
+            const duplicate = isDuplicatePrice(rows, row.id);
+            const showInvalid = invalid && (row.price !== '' || touched.has(row.id));
+            const amount = Number(row.price);
+            const inBase = !isBase && !invalid ? regionalBaseEquivalent(row.currency, amount) : null;
+            const rate = !isBase ? regionalRateToday(row.currency) : null;
+            return (
+              <div key={row.id} className="flex flex-col gap-1">
+                <div className="flex items-center gap-2">
+                  <div
+                    className={`flex items-center flex-1 min-w-0 bg-white border rounded-lg px-3 ${showInvalid || duplicate ? 'border-[#FCA5A5]' : 'border-border'}`}
+                    style={{ height: 40 }}
+                  >
+                    <span className="shrink-0" style={{ fontSize: 13, color: '#94A3B8', fontFamily: FONT, marginRight: 6 }}>
+                      {isBase ? basePrefix() : moneyPrefix(row.currency).trim()}
+                    </span>
+                    <input
+                      type="number"
+                      min="0"
+                      step={decimals ? (1 / 10 ** decimals).toString() : '1'}
+                      value={row.price}
+                      onChange={(e) => onUpdate(row, { price: e.target.value })}
+                      onBlur={() => touch(row.id)}
+                      className="flex-1 min-w-0 bg-transparent outline-none"
+                      style={{ fontSize: 13, fontFamily: "'JetBrains Mono', monospace", color: '#0F172A' }}
+                      placeholder={decimals ? (0).toFixed(decimals) : '0'}
+                      aria-label={row.isBasePrice ? `Base price in ${BASE_CURRENCY}` : `Price in ${row.currency}`}
+                      aria-invalid={showInvalid || duplicate}
+                    />
+                    {row.isBasePrice ? (
+                      <span className="shrink-0" style={{ fontSize: 11, color: '#94A3B8', fontFamily: FONT, marginLeft: 6 }}>{BASE_CURRENCY}</span>
+                    ) : (
                       <CurrencyPicker
+                        inline
                         value={row.currency}
-                        onPick={(code) => update(idx, { currency: code })}
-                        exclude={takenCurrencies(rows, idx)}
-                        ariaLabel={`Currency, ${groupLabel}`}
+                        onPick={(code) => onUpdate(row, { currency: code })}
+                        exclude={takenCurrencies(rows, row.id)}
+                        ariaLabel={`Currency of this price, ${row.currency}`}
                       />
-                      <Select
-                        value={row.partnerGroup ?? ALL_GROUPS}
-                        onValueChange={(v) => update(idx, { partnerGroup: v === ALL_GROUPS ? null : v })}
-                      >
-                        <SelectTrigger
-                          aria-label={`Partner group for the ${row.currency} price`}
-                          className="!h-10 rounded-lg text-[13px] bg-white border-border hover:border-slate-300 transition-colors focus:border-primary focus:ring-1 focus:ring-primary/20 [&>svg]:text-slate-400"
-                          style={{ fontFamily: FONT, color: '#0F172A' }}
-                        >
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent className="z-[250] rounded-lg">
-                          <SelectItem value={ALL_GROUPS} disabled={groupsTaken.includes(null)}>{ALL_GROUPS_LABEL}</SelectItem>
-                          {CUSTOMER_PARTNER_GROUPS.map((g) => (
-                            <SelectItem key={g.name} value={g.name} disabled={groupsTaken.includes(g.name)}>
-                              {g.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <div
-                        className={`flex items-center min-w-0 bg-white border rounded-lg px-3 ${showError ? 'border-[#FCA5A5]' : 'border-border'}`}
-                        style={{ height: 40 }}
-                      >
-                        <span className="shrink-0" style={{ fontSize: 13, color: '#94A3B8', fontFamily: FONT, marginRight: 6 }}>{moneyPrefix(row.currency).trim()}</span>
-                        <input
-                          type="number"
-                          min="0"
-                          step={decimals ? (1 / 10 ** decimals).toString() : '1'}
-                          value={row.unitPrice}
-                          onChange={(e) => update(idx, { unitPrice: e.target.value })}
-                          onBlur={() => setTouched((prev) => new Set(prev).add(key))}
-                          className="flex-1 min-w-0 bg-transparent outline-none"
-                          style={{ fontSize: 13, fontFamily: "'JetBrains Mono', monospace", color: '#0F172A' }}
-                          placeholder={decimals ? (0).toFixed(decimals) : '0'}
-                          aria-label={`Price per unit in ${row.currency}, ${groupLabel}`}
-                          aria-invalid={showError}
-                        />
-                      </div>
-                      <div className="text-right min-w-0">
-                        {base != null && rate != null ? (
-                          <Tooltip delayDuration={250}>
-                            <TooltipTrigger asChild>
-                              <span className="tabular-nums cursor-default whitespace-nowrap" style={{ fontSize: 12, color: '#64748B', fontFamily: FONT }}>
-                                ≈ {formatMoney(base, BASE_CURRENCY)}
-                              </span>
-                            </TooltipTrigger>
-                            <TooltipContent side="top">
-                              At today's daily market rate, {rateSentence(row.currency, rate)}. Read on {formatRateDate(RATES_READ_ON)}.
-                            </TooltipContent>
-                          </Tooltip>
-                        ) : (
-                          <span style={{ fontSize: 12, color: '#CBD5E1', fontFamily: FONT }}>—</span>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => remove(idx)}
-                        className="flex items-center justify-center text-slate-400 hover:text-destructive hover:bg-[#FEF2F2] rounded-md transition-colors shrink-0"
-                        style={{ width: 32, height: 40 }}
-                        aria-label={`Remove the ${row.currency} price for ${groupLabel}`}
-                      >
-                        <Trash2 style={{ width: 14, height: 14 }} />
-                      </button>
-                    </div>
-                    {showError && (
-                      <div className={PRICE_GRID}>
-                        <span className="col-start-3 col-span-3" style={{ fontSize: 11, color: '#B91C1C', fontFamily: FONT }}>
-                          Enter a price above 0.
-                        </span>
-                      </div>
                     )}
                   </div>
-                );
-              })
-            )}
-          </div>
-
-          {nextCurrency && (
-            <div>
-              <button
-                type="button"
-                onClick={add}
-                className="inline-flex items-center gap-1.5 hover:underline underline-offset-2"
-                style={{ fontSize: 12, fontWeight: 500, fontFamily: FONT, color: '#0A77FF' }}
-              >
-                <Plus style={{ width: 13, height: 13 }} /> Add a price
-              </button>
-            </div>
-          )}
+                  <div style={{ width: 140 }}>
+                    <ConfigSelect
+                      value={row.uom}
+                      onValueChange={(v: string) => onUpdate(row, { uom: v })}
+                      options={UOMS}
+                      placeholder="Unit"
+                    />
+                  </div>
+                  {row.isBasePrice ? (
+                    // The base price can't be removed: keep the column.
+                    <span className="shrink-0" style={{ width: 32 }} aria-hidden />
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onRemove(row)}
+                      className="flex items-center justify-center text-slate-400 hover:text-destructive hover:bg-[#FEF2F2] rounded-md transition-colors shrink-0"
+                      style={{ width: 32, height: 40 }}
+                      aria-label={`Remove the ${row.currency} price per ${row.uom}`}
+                    >
+                      <Trash2 style={{ width: 14, height: 14 }} />
+                    </button>
+                  )}
+                  {hasOtherCurrency && (
+                    <div className="shrink-0 text-right" style={{ width: 132 }}>
+                      {inBase != null && rate != null && (
+                        <Tooltip delayDuration={250}>
+                          <TooltipTrigger asChild>
+                            <span className="tabular-nums cursor-default whitespace-nowrap" style={{ fontSize: 12, color: '#64748B', fontFamily: FONT }}>
+                              ≈ {basePrefix()}{Math.round(inBase).toLocaleString('en-US')} today
+                            </span>
+                          </TooltipTrigger>
+                          <TooltipContent side="top">
+                            {formatMoney(inBase, BASE_CURRENCY)} at today's daily market rate, {rateSentence(row.currency, rate)}. Read on {formatRateDate(RATES_READ_ON)}.
+                          </TooltipContent>
+                        </Tooltip>
+                      )}
+                    </div>
+                  )}
+                </div>
+                {(showInvalid || duplicate) && (
+                  <p style={{ fontSize: 11, color: '#B91C1C', fontFamily: FONT, paddingLeft: 2 }}>
+                    {duplicate ? `Another price is already set in ${row.currency} per ${row.uom}.` : 'Enter a price above 0.'}
+                  </p>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
+
+      {/* The base price stays the selling price (Currency Touchpoints Map,
+          Items 4); a currency without its own price converts from it. The
+          item has no rate setting: the customer and the order pick the rate
+          (Mahreen, 27 Nov 2026, agreed in review). */}
+      <div className="flex flex-col gap-1">
+        <p style={{ fontSize: 12, lineHeight: 1.5, color: '#64748B', fontFamily: FONT }}>
+          The first price is the base price, in {BASE_CURRENCY}. A currency without its own price converts from it at that day's rate, and orders mark it as an estimate.
+        </p>
+        <p className="flex items-start gap-1.5" style={{ fontSize: 12, lineHeight: 1.5, color: '#64748B', fontFamily: FONT }}>
+          <Info className="shrink-0" style={{ width: 13, height: 13, color: '#94A3B8', marginTop: 2.5 }} aria-hidden />
+          The exchange rate comes from the customer and the order, not the item.
+        </p>
+      </div>
     </div>
   );
 }

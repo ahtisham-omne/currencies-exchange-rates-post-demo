@@ -365,23 +365,24 @@ under Open questions; the designer builds nothing for them.
 Agreed already (Nophil, 25 Nov 2026, to confirm in writing): an item and an
 item category carry no exchange rate setting; the Selling tab says "The
 exchange rate comes from the customer and the order, not the item."
-Waiting: Nophil wants an item to carry a price per currency, tied to a
-customer partner group. Mahreen's design (27 Nov 2026), in the prototype:
-Items › Selling › "Other currencies", with "Convert from the base price"
-("Uses that day's rate. Orders mark it as an estimate.") or "Set a price for
-each currency" ("Currencies without a price still convert."), then a table
-of Currency, Partner group, Price per unit and In base today. A sales order
-line takes the item's price for the order's currency and the customer's
-group, with "Item's USD price" under it; without one, an "Est." chip, the
+Waiting: Nophil wants an item to carry its own price in any currency. The
+prototype (Mahad, 30 Nov 2026, simplifying Mahreen's 27 Nov "Other
+currencies"): Items › Selling › Custom Price Per Unit › Defined Prices is one
+list. The first row is the base price, in the base currency, and can't be
+removed; "Add a price" adds a row with its own currency (picked inside the
+price field), unit of measure and "≈ ₨3,342 today". No convert-or-set
+choice and no partner groups: a currency without a price converts from the
+base price. A sales order line takes the item's price for the order's
+currency, with "Item's USD price" under it; without one, an "Est." chip, the
 converted price and an info icon: "This item has no USD price. Converted
 from the base price ₨100.00 at today's daily market rate (1 USD =
 ₨278.5200)." The rep can still change it. This clashes with Nophil's 23 Nov
 ruling for phase one, Eli's 6 Oct backlog ruling (Level 6) and spec Part 4.1
-(item prices are always in base). Data shape:
-`otherCurrencyPricing?: 'convert' | 'perCurrency'` and
-`regionalPrices?: { currency, unitPrice, partnerGroup? }[]`, never the base
-currency. Until Eli rules, build it only where the module's BA document asks
-for it, and copy the prototype rather than designing it again.
+(item prices are always in base). Data shape: the base-currency rows stay
+`pricing`; `regionalPrices?: { currency, unitPrice, uom? }[]`, one per
+currency and unit, never the base currency. Until Eli rules, build it only
+where the module's BA document asks for it, and copy the prototype rather
+than designing it again.
 
 **P2. The pay-from account's book balance on a PO (waiting on Nophil).**
 Nophil: a buyer needs it to choose, behind a "View bank balances"

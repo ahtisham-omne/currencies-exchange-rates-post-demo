@@ -3,7 +3,7 @@
 // quick-filter pills / bulk bar, header menus, docked Columns panel, density.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ChevronDown, CircleCheck, CircleSlash, Download, Eye, FileSpreadsheet, FileText, Hash, Info, Power } from 'lucide-react'
+import { ChevronDown, CircleCheck, CircleSlash, Download, Eye, Hash, Info, Power } from 'lucide-react'
 import { Badge, Button, Marked, Menu, MenuItem, Tooltip, useResponsiveIconSize } from '../coa/components/ui'
 import { TableToolbar } from '../coa/components/TableToolbar'
 import { CoaTableCard, PillRow, TableEmptyState } from '../coa/components/TableCard'
@@ -25,8 +25,8 @@ import { useCurrencyLifecycle } from './currency/useCurrencyLifecycle'
 import { RegionPill } from './currency/RegionPill'
 import { CURRENCY_TOOLTIPS } from '../utils/rateCopy'
 import { auditColumns } from './auditColumns'
-import { exportCurrencies, type ExportFormat } from './currency/exportCurrencies'
-import { ExportSelectedModal } from './currency/ExportSelectedModal'
+import { useListingExport } from '../import-export/useListingExport'
+import { CURRENCIES_EXPORT_SPEC } from '../import-export/specs'
 import { CurrencyExchangeHeader } from './CurrencyExchangeHeader'
 
 
@@ -57,7 +57,6 @@ export function CurrencyLibraryPanel({ swapIn }: { swapIn?: string } = {}) {
   // Region and Decimal Places dropdowns, then the status pills.
   const [regions, setRegions] = useRememberedState<string[]>('currencies:regions', [])
   const [decimals, setDecimals] = useRememberedState<string[]>('currencies:decimals', [])
-  const [exportOpen, setExportOpen] = useState(false)
 
   const inPlaces = (c: Currency) => !regions.length || regions.includes(regionOf(c) ?? '')
   const inDecimals = (c: Currency) => !decimals.length || decimals.includes(String(c.decimalPlaces))
@@ -172,7 +171,19 @@ export function CurrencyLibraryPanel({ swapIn }: { swapIn?: string } = {}) {
   const deactivateCount = deactivatable || (toDeactivate.length ? undefined : 0)
   const otherNarrowing = pill !== 'all' || regions.length > 0 || decimals.length > 0 || Object.keys(table.colFilters).length > 0
   const clearNarrowing = () => { setPill('all'); setRegions([]); setDecimals([]); table.setColFilters({}) }
-  const exportFiltered = (fmt: ExportFormat) => exportCurrencies(table.rows, fmt, 'filtered')
+
+  /* Export: the Import Export plugin's Export modal (omne-import-export), opened
+     from Actions (the list as it is filtered) and from the bulk bar (the
+     selection). The listing's column choices pre-tick its columns. */
+  const exporter = useListingExport<Currency>({
+    spec: CURRENCIES_EXPORT_SPEC,
+    allRows: currencies,
+    filteredRows: table.rows,
+    isFiltered: () => !!debouncedQ.trim() || otherNarrowing,
+    columnVisibility: Object.fromEntries(columns.map(c => [c.key, table.isShown(c.key)])),
+    clearFilters: () => { setQuery(''); clearNarrowing() },
+    selectAll: () => table.setSelected(new Set(table.rows.map(c => c.code))),
+  })
 
   return (
     <>
@@ -183,9 +194,7 @@ export function CurrencyLibraryPanel({ swapIn }: { swapIn?: string } = {}) {
             <Menu trigger={<Button variant="secondary" iconRight={<ChevronDown size={ic14} className="text-fg-subtle/60" />}>Actions</Button>}>
               {close => (
                 <>
-                  <MenuItem icon={<FileText size={ic14} />} onClick={() => { close(); exportFiltered('csv') }}>Export CSV</MenuItem>
-                  <MenuItem icon={<FileSpreadsheet size={ic14} />} onClick={() => { close(); exportFiltered('xlsx') }}>Export Excel</MenuItem>
-                  <MenuItem icon={<Download size={ic14} />} onClick={() => { close(); exportFiltered('pdf') }}>Export PDF</MenuItem>
+                  <MenuItem icon={<Download size={ic14} />} onClick={() => { close(); exporter.openHeaderExport() }}>Export</MenuItem>
                 </>
               )}
             </Menu>
@@ -221,7 +230,7 @@ export function CurrencyLibraryPanel({ swapIn }: { swapIn?: string } = {}) {
                   actions={[
                     { key: 'activate', label: 'Activate', icon: CircleCheck, tone: 'success', count: toActivate.length, onClick: () => lifecycle.requestBulk('Active', selectedRows, table.clearSelection) },
                     { key: 'deactivate', label: 'Deactivate', icon: CircleSlash, tone: 'warning', count: deactivateCount, onClick: () => lifecycle.requestBulk('Inactive', selectedRows, table.clearSelection) },
-                    { key: 'export', label: 'Export Selected', icon: Download, tone: 'neutral', onClick: () => setExportOpen(true) },
+                    { key: 'export', label: 'Export Selected', icon: Download, tone: 'neutral', onClick: () => exporter.openSelectedExport(selectedRows) },
                   ]}
                 />
               ) : null}
@@ -256,7 +265,7 @@ export function CurrencyLibraryPanel({ swapIn }: { swapIn?: string } = {}) {
         </div>
       </div>
 
-      <ExportSelectedModal open={exportOpen} onClose={() => setExportOpen(false)} rows={selectedRows} />
+      {exporter.modal}
       {lifecycle.modal}
     </>
   )

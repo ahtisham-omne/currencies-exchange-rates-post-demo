@@ -372,7 +372,7 @@ Everything above is built, on the decisions as recommended. 5e (balances on a PO
 | 1a, 1b, 1d | Accounting › Currency & Exchange Rates › Exchange Rates: "Daily Market Rates" tab, the read-once-a-day banner, and the columns "1 Unit in PKR" and "1 PKR in That Currency" |
 | 1e | `/accounting/exchange-rates/USD?type=mid` › Rate Information: "1 USD = ₨278.5200 · 1 PKR = $0.003590" |
 | 1c | Company Setup › General Settings › Global Preferences: "Default Exchange Rate" (shown only; modules keep their own default) |
-| 2a, 2c | Items › MOTOR-AC-5HP (#13) › Configurations › Selling: the info line under the base price, then "Other currencies" |
+| 2a, 2c | Items › MOTOR-AC-5HP (#13) › Configurations › Selling › Custom Price Per Unit: the info line, and Defined Prices with the base price first and the item's own prices in other currencies ("Add a price"; 30 Nov 2026, replacing the "Other currencies" choice and partner groups) |
 | 2b | #13 › Purchasing › Qualified Vendors: hover a foreign price; it ends with "For reference only: the PO sets the rate it uses." |
 | 3a | `/vendors/v-003` › Financial Summary; Edit Partner › Billing & Shipping › Currency; a partner group's Currency. Also the Currency configuration of sales orders, quotes, POs and vendor invoices |
 | 3b, 3c | `/vendors/v-003` (now "General Motors de México", Mexican address): the KPI strip |
@@ -417,4 +417,4 @@ Everything above is built, on the decisions as recommended. 5e (balances on a PO
 3. **2b.** Each qualified vendor still has its own Daily market rate | Corporate rate toggle on the item. Should it go, given "the PO sets the rate"?
 4. **6a footer.** Should AED read "AED 43,400.00" (code) rather than the app's "د.إ" symbol?
 5. **Quotes.** Every seeded quote shows the same 50 design lines, so a quote's listing value matches its detail page only after it is opened. Make every listing value the lines' total, or leave it?
-6. **2c.** "Other currencies" shows only for items sold to all partners, because items sold to specific partners have no base price card. Is that right?
+6. **2c.** Prices in other currencies show only for items sold to all partners, because items sold to specific partners have no price card. Is that right?

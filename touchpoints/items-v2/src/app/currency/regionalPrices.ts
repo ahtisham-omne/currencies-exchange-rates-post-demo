@@ -4,127 +4,110 @@ import { RATES_READ_ON, rateOn, toBase } from './rates';
 import { roundTo } from './vendorFx';
 
 /* ── Item prices in other currencies ──────────────────────────────────
- * Nophil's review (25 Nov 2026) and Mahreen's "Other currencies" (27 Nov
- * 2026), still waiting on Eli, so built as the proposal for Monday. Under its
- * base price an item either converts the base price at the order's rate
- * ("convert", orders mark it as an estimate) or sets its own price per
- * currency, optionally for one customer partner group ("perCurrency";
- * currencies without a price still convert). A company prices the same item
- * differently per market (duties, VAT, import fees).
+ * An item can have its own price in any currency, next to its base price
+ * (Mahad, 30 Nov 2026, after Nophil's review of 25 Nov; still waiting on
+ * Eli). They sit in one Defined Prices list: the first row is the base price,
+ * in the base currency, and can't be removed; "Add a price" adds a row with
+ * its own currency, unit of measure and "≈ ₨… today". A currency without a
+ * price converts from the base price at the order's rate, and orders mark it
+ * as an estimate. A company prices the same item differently per market
+ * (duties, VAT, import fees).
  *
- * The shape is shared with Sales Orders (Spec D): one price per currency +
- * group, never the base currency; `partnerGroup` is a customer partner
- * group's name, null or missing for any group. In "convert" mode orders
- * ignore the prices; they stay on the item, so switching back restores them. */
+ * Base-currency rows stay the item's `pricing`; rows in another currency are
+ * its `regionalPrices`, one per currency and unit, never the base currency.
+ * (This replaces the 27 Nov "Other currencies" proposal: its "Convert from
+ * the base price" | "Set a price for each currency" choice and its partner
+ * groups are gone.) */
 
-export type OtherCurrencyPricing = 'convert' | 'perCurrency';
-
-/** As the item stores it: the unit price in that currency. */
+/** As the item stores it: the unit price in that currency, per unit of measure. */
 export interface RegionalPrice {
   currency: string;
   unitPrice: number;
-  /** A customer partner group's name; null or missing = any group. */
-  partnerGroup?: string | null;
+  /** The unit of measure the price is for; "Each" when missing. */
+  uom?: string;
 }
 
 /** As the form edits it: the price as typed. */
 export interface RegionalPriceDraft {
+  /** The row's identity in the form (not stored). */
+  id: string;
   currency: string;
   unitPrice: string;
-  partnerGroup: string | null;
+  uom: string;
 }
 
-/* Customer partner groups, as Partners seeds them (Spec D). Items has no
- * partner groups of its own, so this small list mirrors theirs; Sales Orders
- * seeds the same one. */
-export interface CustomerPartnerGroup {
-  name: string;
-  /** The group's currency, for reference. */
-  currency: string;
-}
+export const DEFAULT_PRICE_UOM = 'Each';
 
-export const CUSTOMER_PARTNER_GROUPS: CustomerPartnerGroup[] = [
-  { name: 'North America', currency: 'USD' },
-  { name: 'Europe', currency: 'EUR' },
-  { name: 'GCC States', currency: 'AED' },
-];
+type PriceRow = { currency: string; uom?: string };
 
-/** What a price with no partner group reads as. */
-export const ALL_GROUPS_LABEL = 'All groups';
-
-/** The item's mode: its own, else "perCurrency" when it has prices (Spec D). */
-export function otherCurrencyPricingOf(
-  item: { otherCurrencyPricing?: OtherCurrencyPricing; regionalPrices?: RegionalPrice[] } | null | undefined,
-): OtherCurrencyPricing {
-  return item?.otherCurrencyPricing ?? ((item?.regionalPrices?.length ?? 0) > 0 ? 'perCurrency' : 'convert');
-}
-
-type PriceRow = { currency: string; partnerGroup?: string | null };
-
-const sameGroup = (a: PriceRow, b: PriceRow) => (a.partnerGroup ?? null) === (b.partnerGroup ?? null);
-
-/** A row's identity: its currency + group (one price each). */
-export const regionalPriceKey = (row: PriceRow) => `${row.currency.toUpperCase()}|${row.partnerGroup ?? ''}`;
+/** A row's identity: its currency + unit of measure (one price each). */
+export const priceKey = (row: PriceRow) => `${row.currency.toUpperCase()}|${row.uom ?? DEFAULT_PRICE_UOM}`;
 
 /* The currencies a new row offers first, USD leading; then the library's order. */
 const SUGGESTED = ['USD', 'EUR', 'GBP', 'AED', 'SAR', 'CNY'];
 const PICK_ORDER = [...new Set([...SUGGESTED, ...CURRENCIES.map((c) => c.code)])].filter((code) => !isBaseCurrency(code));
 
-/** The currency a new row (for all groups) starts on: the first suggested
- *  one no row uses, else the first without an all-groups price. */
-export function nextRegionalCurrency(rows: PriceRow[]): string | null {
-  const used = new Set(rows.map((r) => r.currency.toUpperCase()));
-  const usedForAll = new Set(rows.filter((r) => !r.partnerGroup).map((r) => r.currency.toUpperCase()));
-  return PICK_ORDER.find((code) => !used.has(code)) ?? PICK_ORDER.find((code) => !usedForAll.has(code)) ?? null;
+/** The currency a new row starts on: the first suggested one with no price
+ *  for that unit yet. */
+export function nextPriceCurrency(rows: PriceRow[], uom: string = DEFAULT_PRICE_UOM): string | null {
+  const used = new Set(rows.filter((r) => (r.uom ?? DEFAULT_PRICE_UOM) === uom).map((r) => r.currency.toUpperCase()));
+  return PICK_ORDER.find((code) => !used.has(code)) ?? null;
 }
 
-/** Currencies row `idx` can't switch to: the base currency, and those another
- *  row already prices for the same group. */
-export const takenCurrencies = (rows: PriceRow[], idx: number) => [
-  BASE_CURRENCY,
-  ...rows.filter((r, i) => i !== idx && sameGroup(r, rows[idx])).map((r) => r.currency.toUpperCase()),
-];
+/** Currencies a row can't switch to: those another row already prices for
+ *  the same unit. */
+export const takenCurrencies = (rows: (PriceRow & { id: string })[], id: string) => {
+  const self = rows.find((r) => r.id === id);
+  const uom = self?.uom ?? DEFAULT_PRICE_UOM;
+  return rows.filter((r) => r.id !== id && (r.uom ?? DEFAULT_PRICE_UOM) === uom).map((r) => r.currency.toUpperCase());
+};
 
-/** Groups row `idx` can't switch to: those another row already prices in the
- *  same currency (null = all groups). */
-export const takenGroups = (rows: PriceRow[], idx: number): (string | null)[] =>
-  rows
-    .filter((r, i) => i !== idx && r.currency.toUpperCase() === rows[idx].currency.toUpperCase())
-    .map((r) => r.partnerGroup ?? null);
+/** A row another row already prices in the same currency and unit. */
+export const isDuplicatePrice = (rows: (PriceRow & { id: string })[], id: string) => {
+  const idx = rows.findIndex((r) => r.id === id);
+  return idx > 0 && rows.slice(0, idx).some((r) => priceKey(r) === priceKey(rows[idx]));
+};
 
-/** A row's price is valid when it is a number above 0. */
-export const regionalPriceInvalid = (row: RegionalPriceDraft) => !(Number(row.unitPrice) > 0);
+/** A price in another currency is valid when it is a number above 0. */
+export const regionalPriceInvalid = (row: { unitPrice: string }) => !(Number(row.unitPrice) > 0);
 
-/** The rows still to fix before saving (only rows the form shows). */
-export const invalidRegionalPrices = (rows: RegionalPriceDraft[] | undefined) =>
-  (rows ?? []).filter(regionalPriceInvalid);
-
-/** The rows that block saving: only while the form shows them, i.e. selling
- *  to all partners and setting a price for each currency. */
-export const blockingRegionalPrices = (config: {
+/** The rows that block saving: only while the price card shows them (selling
+ *  to all partners), a price not above 0 or a second price for the same
+ *  currency and unit. */
+export function blockingRegionalPrices(config: {
   sellingScope?: string;
-  otherCurrencyPricing?: OtherCurrencyPricing;
+  pricing?: { id: string; uom: string }[];
   regionalPrices?: RegionalPriceDraft[];
-}) =>
-  config.sellingScope === 'all' && config.otherCurrencyPricing === 'perCurrency'
-    ? invalidRegionalPrices(config.regionalPrices)
-    : [];
+}): RegionalPriceDraft[] {
+  if (config.sellingScope !== 'all') return [];
+  const rows = config.regionalPrices ?? [];
+  const all = [
+    ...(config.pricing ?? []).map((p) => ({ id: p.id, currency: BASE_CURRENCY, uom: p.uom })),
+    ...rows,
+  ];
+  return rows.filter((r) => regionalPriceInvalid(r) || isDuplicatePrice(all, r.id));
+}
+
+let draftSeq = 0;
+/** A form id for a new price row. */
+export const newPriceRowId = () => `rp-${Date.now().toString(36)}-${(draftSeq++).toString(36)}`;
 
 export function toRegionalDrafts(prices: RegionalPrice[] | undefined): RegionalPriceDraft[] {
-  return (prices ?? []).map((p) => ({
+  return (prices ?? []).map((p, i) => ({
+    id: `rp-${p.currency}-${p.uom ?? DEFAULT_PRICE_UOM}-${i}`,
     currency: p.currency,
     unitPrice: p.unitPrice.toFixed(currencyDecimals(p.currency)),
-    partnerGroup: p.partnerGroup ?? null,
+    uom: p.uom ?? DEFAULT_PRICE_UOM,
   }));
 }
 
-/** The valid rows, rounded to each currency's minor units, one per currency + group. */
+/** The valid rows, rounded to each currency's minor units, one per currency + unit. */
 export function fromRegionalDrafts(rows: RegionalPriceDraft[] | undefined): RegionalPrice[] {
   const seen = new Set<string>();
   return (rows ?? [])
     .filter((r) => !regionalPriceInvalid(r) && !isBaseCurrency(r.currency))
     .filter((r) => {
-      const key = regionalPriceKey(r);
+      const key = priceKey(r);
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
@@ -132,7 +115,7 @@ export function fromRegionalDrafts(rows: RegionalPriceDraft[] | undefined): Regi
     .map((r) => ({
       currency: r.currency,
       unitPrice: roundTo(r.currency, Number(r.unitPrice)),
-      partnerGroup: r.partnerGroup ?? null,
+      uom: r.uom || DEFAULT_PRICE_UOM,
     }));
 }
 

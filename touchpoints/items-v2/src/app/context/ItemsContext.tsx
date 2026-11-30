@@ -5,7 +5,7 @@ import {
   type ItemReviewRow,
   type MapperLookups,
 } from "@/app/import-export/mappers";
-import type { OtherCurrencyPricing, RegionalPrice } from "@/app/currency/regionalPrices";
+import type { RegionalPrice } from "@/app/currency/regionalPrices";
 
 /* ─── Item type (matches INITIAL_ITEMS shape from legacy App.tsx) ─── */
 export interface Item {
@@ -76,13 +76,10 @@ export interface Item {
   sellingScope?: "all" | "specific";
   specificPartners?: string[];
   pricing?: { id: string; price: string; uom: string }[];
-  /** How other currencies are priced (Spec D, 27 Nov 2026): convert the base
-   *  price at the order's rate, or a price per currency (+ partner group).
-   *  Missing: "perCurrency" when the item has prices, else "convert". */
-  otherCurrencyPricing?: OtherCurrencyPricing;
-  /** Optional unit (selling) price per currency, next to the base price; one
-   *  per currency + customer partner group, never the base currency. Orders
-   *  ignore them in "convert" mode (25 and 27 Nov 2026). */
+  /** The item's own selling price in other currencies, next to its base
+   *  price (`pricing`), in one Defined Prices list: one per currency and unit,
+   *  never the base currency. A currency without one converts from the base
+   *  price (25 and 30 Nov 2026). */
   regionalPrices?: RegionalPrice[];
   owners?: { materialHandling: string[]; purchasing: string | null; finance: string | null };
   cycleTolerance?: number;
@@ -164,8 +161,7 @@ export const INITIAL_ITEMS: Item[] = [
     tags: ["Stainless", "Industrial Grade", "ISO Certified", "Special Order", "Heavy Use"],
     // Prices in other currencies (Spec D, 27 Nov 2026).
     pricing: [{ id: "1", price: "23500.00", uom: "Each" }],
-    otherCurrencyPricing: "perCurrency",
-    regionalPrices: [{ currency: "USD", unitPrice: 84.5, partnerGroup: "North America" }],
+    regionalPrices: [{ currency: "USD", unitPrice: 84.5, uom: "Each" }],
   },
   {
     id: "3",
@@ -371,8 +367,7 @@ export const INITIAL_ITEMS: Item[] = [
     createdAt: "2024-10-07T10:02:00.000Z",
     // Prices in other currencies (Spec D, 27 Nov 2026): USD for any group.
     pricing: [{ id: "1", price: "175000.00", uom: "Each" }],
-    otherCurrencyPricing: "perCurrency",
-    regionalPrices: [{ currency: "USD", unitPrice: 629, partnerGroup: null }],
+    regionalPrices: [{ currency: "USD", unitPrice: 629, uom: "Each" }],
   },
   {
     id: "10",
@@ -487,10 +482,9 @@ export const INITIAL_ITEMS: Item[] = [
     // Prices in other currencies (Spec D, 27 Nov 2026): priced per market
     // (duties, VAT, import fees).
     pricing: [{ id: "1", price: "335000.00", uom: "Each" }],
-    otherCurrencyPricing: "perCurrency",
     regionalPrices: [
-      { currency: "USD", unitPrice: 1199, partnerGroup: "North America" },
-      { currency: "EUR", unitPrice: 1509, partnerGroup: "Europe" },
+      { currency: "USD", unitPrice: 1199, uom: "Each" },
+      { currency: "EUR", unitPrice: 1509, uom: "Each" },
     ],
   },
   {
@@ -604,10 +598,9 @@ export const INITIAL_ITEMS: Item[] = [
     createdAt: "2025-02-03T09:15:00.000Z",
     // Prices in other currencies (Spec D, 27 Nov 2026).
     pricing: [{ id: "1", price: "136500.00", uom: "Each" }],
-    otherCurrencyPricing: "perCurrency",
     regionalPrices: [
-      { currency: "USD", unitPrice: 489, partnerGroup: "North America" },
-      { currency: "AED", unitPrice: 1950, partnerGroup: "GCC States" },
+      { currency: "USD", unitPrice: 489, uom: "Each" },
+      { currency: "AED", unitPrice: 1950, uom: "Each" },
     ],
   },
   {

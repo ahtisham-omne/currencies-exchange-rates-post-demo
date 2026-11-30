@@ -1,5 +1,5 @@
 // @ts-nocheck
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Plus, ChevronDown, Trash2, Truck, Factory, Box, ArrowRight, ShoppingCart, Wrench, Barcode, Layers, Check, Info, ShieldCheck, Tags, Star, Pencil, AlertTriangle,
@@ -24,7 +24,7 @@ import { StockLogisticsSection } from './StockLogisticsSection';
 import { ProcurementSection } from './ProcurementSection';
 import { SellingSection } from './SellingSection';
 import { toast } from 'sonner';
-import { blockingRegionalPrices, type OtherCurrencyPricing, type RegionalPriceDraft } from '@/app/currency/regionalPrices';
+import { blockingRegionalPrices, type RegionalPriceDraft } from '@/app/currency/regionalPrices';
 
 // Re-export types
 export interface AdvancedConfig {
@@ -83,10 +83,8 @@ export interface AdvancedConfig {
   specificPartners: string[];
   partnerRules?: Record<string, string[]>;
   pricing: Array<{ id: string; price: string; uom: string }>;
-  /** Other currencies (Spec D, 27 Nov 2026): convert the base price, or a
-   *  price per currency + partner group. */
-  otherCurrencyPricing?: OtherCurrencyPricing;
-  /** Optional unit price per currency + partner group (25 and 27 Nov 2026). */
+  /** The item's own prices in other currencies, listed with `pricing` in
+   *  Defined Prices (25 and 30 Nov 2026). */
   regionalPrices?: RegionalPriceDraft[];
 
   vendorScope?: 'all' | 'specific';
@@ -161,7 +159,7 @@ export default function ItemConfigurationMaster({
     // the table shows (selling to all partners, a price for each currency).
     if (blockingRegionalPrices(draft).length > 0) {
       setActiveSectionId('fulfillment');
-      toast.error('Enter a price above 0, or remove the row.');
+      toast.error('Fix the prices marked in red, or remove those rows.');
       return;
     }
     onConfigChange(draft); setBaseline(draft); setEditMode(false);
@@ -173,8 +171,13 @@ export default function ItemConfigurationMaster({
   // first such write arms an edit session (snapshotting the baseline) AND applies
   // the change in one touch; guard on !editMode so later writes don't wipe the
   // diff. Lifecycle-locked controls block their own writes, so they never arm.
+  // Armed once per session: a control that writes two fields in one click (a
+  // price row moving between the base and other-currency lists, 30 Nov 2026)
+  // must not re-arm and reset the draft between them.
+  const armedRef = useRef(false);
+  useEffect(() => { if (!editMode) armedRef.current = false; }, [editMode]);
   const writeDraft = (updater: any) => {
-    if (!editMode) enterEdit();
+    if (!editMode && !armedRef.current) { armedRef.current = true; enterEdit(); }
     setDraft(updater);
   };
   const handleConfigChange = (key: keyof AdvancedConfig, value: any) => {

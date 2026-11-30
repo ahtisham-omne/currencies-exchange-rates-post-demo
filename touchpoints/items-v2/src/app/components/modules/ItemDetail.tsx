@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { ItemOverviewTab } from './itemDetail/ItemOverviewTab';
 import { baseCompact, baseMoney } from '@/app/currency/itemMoney';
 import { BASE_CURRENCY } from '@/app/currency/currencies';
-import { fromRegionalDrafts, otherCurrencyPricingOf, toRegionalDrafts } from '@/app/currency/regionalPrices';
+import { fromRegionalDrafts, toRegionalDrafts } from '@/app/currency/regionalPrices';
 import {
   ArrowLeft, 
   ArrowRight,
@@ -1997,8 +1997,6 @@ export function ItemDetail({ item: initialItem, onBack, onEdit, scrollContainerR
       pricing: initialItem?.pricing?.length
           ? initialItem.pricing.map((p) => ({ ...p }))
           : [{ price: initialItem?.price?.toFixed(2) || '0.00', uom: initialItem?.unit || 'Each', id: '1' }],
-      // 27 Nov 2026: how other currencies are priced (Spec D).
-      otherCurrencyPricing: otherCurrencyPricingOf(initialItem),
       regionalPrices: toRegionalDrafts(initialItem?.regionalPrices),
   }));
 
@@ -2006,10 +2004,9 @@ export function ItemDetail({ item: initialItem, onBack, onEdit, scrollContainerR
   useEffect(() => {
       setConfig(prev => ({
           ...prev,
-          otherCurrencyPricing: otherCurrencyPricingOf(initialItem),
           regionalPrices: toRegionalDrafts(initialItem?.regionalPrices),
       }));
-  }, [initialItem?.regionalPrices, initialItem?.otherCurrencyPricing]);
+  }, [initialItem?.regionalPrices]);
 
   
   const getFileIcon = (type: string) => {
@@ -2530,11 +2527,13 @@ export function ItemDetail({ item: initialItem, onBack, onEdit, scrollContainerR
                    config={config}
                    onConfigChange={(updates) => {
                        setConfig({ ...config, ...updates });
-                       // Other-currency prices and their mode are saved to the item (25 and 27 Nov 2026).
-                       if (('regionalPrices' in updates || 'otherCurrencyPricing' in updates) && item && updateItem) {
+                       // Defined Prices are saved to the item together, base and
+                       // other currencies (25 and 30 Nov 2026): a row that changes
+                       // currency moves from one list to the other.
+                       if (('regionalPrices' in updates || 'pricing' in updates) && item && updateItem) {
                            const next = { ...config, ...updates };
                            updateItem(item.id, {
-                               otherCurrencyPricing: next.otherCurrencyPricing,
+                               pricing: next.pricing.map((p) => ({ ...p })),
                                regionalPrices: fromRegionalDrafts(next.regionalPrices),
                            });
                        }

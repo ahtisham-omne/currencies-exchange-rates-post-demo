@@ -18,7 +18,7 @@ import { BASE, decimalsOf, fmtPairRate, symbolOf } from '../exchange/rateModel'
 import { docStatusTone, docTypeMeta, money, type LinkedDoc } from './model'
 
 /** The one real invoice every transaction opens to, in the Vendor Invoicing module. */
-const FULL_TRANSACTION_URL = '/accounting/vendor-invoicing/invoices/INV-000001'
+export const FULL_TRANSACTION_URL = '/accounting/vendor-invoicing/invoices/INV-000001'
 
 export function TransactionQuickView({ doc, currency: c, onClose }: {
   doc: LinkedDoc

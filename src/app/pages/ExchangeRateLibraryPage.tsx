@@ -4,7 +4,7 @@
 // Corporate Rates).
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Archive, ArchiveRestore, ChevronDown, Download, Eye, FileSpreadsheet, FileText, Pencil, Plus } from 'lucide-react'
+import { Archive, ArchiveRestore, ChevronDown, Download, Eye, Pencil, Plus } from 'lucide-react'
 import { useExchangeRates } from '../context/ExchangeRateContext'
 import { EXPLANATORY_BLOCKS } from '../utils/rateCopy'
 import { SegmentedTabs } from '../coa/components/SegmentedTabs'
@@ -19,7 +19,7 @@ import { setStoredValue, useRememberedState, useStoredState } from '../coa/lib/r
 import { pushToast } from '../coa/lib/toast'
 import { cn, fmtDate } from '../coa/lib/utils'
 import {
-  BASE, LAST_SYNC_DATE, flagOf, fmtInverse, fmtRate, fmtSignedPct, pairPath,
+  BASE, LAST_SYNC_DATE, flagOf, fmtRate, pairPath,
   toCorpRows, toMidRows, type CorpRow, type MidRow,
 } from './exchange/rateModel'
 import { corpColumns, midColumns } from './exchange/libraryConfig'
@@ -28,7 +28,8 @@ import { useCorporateRateLifecycle } from './exchange/rateLifecycle'
 import { useCorporateRateForm } from './exchange/CorporateRateForm'
 import { PairInverter } from './exchange/PairInverter'
 import { SourceLink } from './exchange/SourceLink'
-import { exportRows, type ExportFormat } from './exchange/rateExport'
+import { useListingExport } from '../import-export/useListingExport'
+import { CORPORATE_RATES_EXPORT_SPEC, DAILY_MARKET_RATES_EXPORT_SPEC } from '../import-export/specs'
 import { CurrencyExchangeHeader } from './CurrencyExchangeHeader'
 
 type Tab = 'mid' | 'corp'
@@ -172,29 +173,6 @@ export function ExchangeRatesPanel({ swapIn }: { swapIn?: string } = {}) {
   )
   const corpShown = corpTable.rows
 
-  /* ── Export: the open tab, as filtered, archived rows left out ── */
-  const exportCurrent = (fmt: ExportFormat, only?: CorpRow[]) => {
-    if (isMid && !only) {
-      const rows = midTable.rows
-      void exportRows({
-        // The list's columns, named by what they show (Mahreen's 1d, 27 Nov 2026).
-        // The figures stay bare numbers, so a spreadsheet can work with them.
-        fileBase: 'daily_market_rates', sheetName: 'Daily Market Rates', title: 'Daily Market Exchange Rates', noun: 'rates', one: 'rate',
-        headers: ['Base Currency', 'Source Currency', 'Currency Name', `1 Unit in ${BASE}`, `1 ${BASE} in That Currency`, 'Change', 'Rate Date'],
-        rows: rows.map(r => [BASE, r.code, r.name, fmtRate(r.rate), fmtInverse(r.rate), fmtSignedPct(r.change24h), r.effectiveDate]),
-        widths: [14, 16, 28, 16, 24, 12, 14],
-      }, fmt)
-      return
-    }
-    const rows = (only ?? corpShown).filter(r => r.status === 'Active')
-    void exportRows({
-      fileBase: 'corporate_rates', sheetName: 'Corporate Rates', title: 'Corporate Exchange Rates', noun: 'rates', one: 'rate',
-      headers: ['Base Currency', 'Source Currency', 'Corporate Exchange Rate', 'Daily Market Rate', 'Variance', 'Effective Date', 'Upcoming Rate', 'Upcoming From', 'Created By'],
-      rows: rows.map(r => [BASE, r.code, r.rate == null ? '' : fmtRate(r.rate), r.mid == null ? '' : fmtRate(r.mid), r.variance == null ? '' : `${r.variance}%`, r.effectiveDate, r.upcoming ? fmtRate(r.upcoming.rate) : '', r.upcoming?.effectiveDate ?? '', r.createdBy]),
-      widths: [14, 16, 22, 24, 10, 14, 14, 14, 18],
-    }, fmt)
-  }
-
   /* ── Selection (Corporate) ── */
   const selectedRecords = corpAll.filter(r => corpTable.selected.has(r.id) && r.record).map(r => r.record!)
   // What Archive would actually take: active rates no active transaction is priced at.
@@ -202,6 +180,30 @@ export function ExchangeRatesPanel({ swapIn }: { swapIn?: string } = {}) {
 
   const narrowing = regions.length > 0 || Object.keys(isMid ? midTable.colFilters : corpTable.colFilters).length > 0 || (!isMid && pill === 'archived')
   const clearNarrowing = () => { setRegions([]); setPill('all'); (isMid ? midTable : corpTable).setColFilters({}) }
+
+  /* ── Export: the Import Export plugin's Export modal (omne-import-export), one
+     per rate type. Actions › Export takes the open tab as it is filtered; the
+     corporate bulk bar takes the selection. Show All on Corporate Rates lists
+     the rates in force, so "every corporate rate" leaves archived ones out,
+     and the Archived pill is a filter like any other. ── */
+  const searching = () => !!debouncedQ.trim()
+  const midExport = useListingExport<MidRow>({
+    spec: DAILY_MARKET_RATES_EXPORT_SPEC,
+    allRows: midAll,
+    filteredRows: midTable.rows,
+    isFiltered: () => searching() || regions.length > 0 || Object.keys(midTable.colFilters).length > 0,
+    columnVisibility: Object.fromEntries(midCols.map(c => [c.key, midTable.isShown(c.key)])),
+    clearFilters: () => { setQuery(''); setRegions([]); midTable.setColFilters({}) },
+  })
+  const corpExport = useListingExport<CorpRow>({
+    spec: CORPORATE_RATES_EXPORT_SPEC,
+    allRows: corpAll.filter(r => r.status === 'Active'),
+    filteredRows: corpTable.rows,
+    isFiltered: () => searching() || regions.length > 0 || Object.keys(corpTable.colFilters).length > 0 || pill === 'archived',
+    columnVisibility: Object.fromEntries(corpCols.map(c => [c.key, corpTable.isShown(c.key)])),
+    clearFilters: () => { setQuery(''); setRegions([]); setPill('all'); corpTable.setColFilters({}) },
+    selectAll: () => corpTable.setSelected(new Set(corpTable.rows.map(r => r.id))),
+  })
 
   // What ticking a region alone would list on the open tab (the corporate one as its status pill leaves it).
   const regionCount = (region: string) => (isMid
@@ -228,9 +230,7 @@ export function ExchangeRatesPanel({ swapIn }: { swapIn?: string } = {}) {
             <Menu trigger={<Button variant="secondary" iconRight={<ChevronDown size={ic14} className="text-fg-subtle/60" />}>Actions</Button>}>
               {c => (
                 <>
-                  <MenuItem icon={<FileText size={ic14} />} onClick={() => { c(); exportCurrent('csv') }}>Export CSV</MenuItem>
-                  <MenuItem icon={<FileSpreadsheet size={ic14} />} onClick={() => { c(); exportCurrent('xlsx') }}>Export Excel</MenuItem>
-                  <MenuItem icon={<Download size={ic14} />} onClick={() => { c(); exportCurrent('pdf') }}>Export PDF</MenuItem>
+                  <MenuItem icon={<Download size={ic14} />} onClick={() => { c(); (isMid ? midExport : corpExport).openHeaderExport() }}>Export</MenuItem>
                 </>
               )}
             </Menu>
@@ -300,7 +300,7 @@ export function ExchangeRatesPanel({ swapIn }: { swapIn?: string } = {}) {
                     onClear={corpTable.clearSelection}
                     actions={[
                       { key: 'archive', label: 'Archive', icon: Archive, tone: 'destructive', count: selectedArchivable.length, onClick: () => lifecycle.archiveBulk(selectedRecords, corpTable.clearSelection) },
-                      { key: 'export', label: 'Export Selected', icon: Download, tone: 'neutral', onClick: () => exportCurrent('csv', corpAll.filter(r => corpTable.selected.has(r.id))) },
+                      { key: 'export', label: 'Export Selected', icon: Download, tone: 'neutral', onClick: () => corpExport.openSelectedExport(corpAll.filter(r => corpTable.selected.has(r.id))) },
                     ]}
                   />
                 ) : null}
@@ -350,6 +350,8 @@ export function ExchangeRatesPanel({ swapIn }: { swapIn?: string } = {}) {
 
       {lifecycle.modal}
       {form.modal}
+      {midExport.modal}
+      {corpExport.modal}
     </>
   )
 }
