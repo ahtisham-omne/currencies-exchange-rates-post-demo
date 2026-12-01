@@ -93,8 +93,7 @@ import {
 } from '../../data/uomSets';
 import { useDocCurrency, useDocMoney, useDocOtherText, useDocView } from '@/app/components/currency/docCurrencyContext';
 import { DocMoney } from '@/app/components/currency/DocCurrency';
-import { ExchangeRateNote, PricesInChip, TotalConvertHover } from '@/app/components/currency/LineItemsCurrency';
-import { isBaseCurrency } from '@/app/currency/currencies';
+import { ExchangeRateNote, PricesInChip } from '@/app/components/currency/LineItemsCurrency';
 import { formatAmount, formatMoney, moneyPrefix } from '@/app/currency/money';
 import { roundTo } from '@/app/currency/qFx';
 import { formatWhole } from '@/app/currency/quoteMoney';
@@ -1493,9 +1492,7 @@ function ItemsTable({
   quoteDefaultFreight, lineFreightCosts, onSetLineFreightCost, onSeedLineFreightCosts,
   onRequestPriceVersionConfirm, onLinesChange, lineFactor = 1, conversion, toolbarExtra,
 }: ItemsTabTableCleanProps) {
-  const { currency: docCurrency, fx: docFx } = useDocCurrency();
-  /* A foreign-currency quote: the footer's Total gets the convert icon. */
-  const linesConvert = !!docFx && !isBaseCurrency(docCurrency);
+  const { currency: docCurrency } = useDocCurrency();
   /* Amounts in the page's currency: the customer's by default since 27 Nov
      2026 (D1), base with the toolbar switch (docCurrencyContext). */
   const { viewCurrency, toView } = useDocView();
@@ -2454,14 +2451,13 @@ function ItemsTable({
           </table>
           {/* Total (Mahreen, 27 Nov 2026, SO-2): the line totals added up,
               the same figure as Quote Summary's Subtotal (D4). The value
-              lines up with the Total column; the convert icon, on a
-              foreign-currency quote, gives it in base at the quote's rate. */}
+              lines up with the Total column. No convert icon (1 Dec 2026). */}
           <div
             className="li-foot"
             style={{
               display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8,
               borderTop: '1px solid var(--border)',
-              padding: `10px ${(isEditMode ? 76 : 40) + 12 - (linesConvert ? 24 : 0)}px 10px 16px`,
+              padding: `10px ${(isEditMode ? 76 : 40) + 12}px 10px 16px`,
             }}
           >
             <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--muted-foreground)', lineHeight: 1 }}>Total</span>
@@ -2469,7 +2465,9 @@ function ItemsTable({
               <span className="tabular-nums" style={{ fontSize: 13, fontWeight: 700, color: 'var(--foreground)', lineHeight: 1 }}>
                 {formatCurrency(linesTotal)}
               </span>
-              <TotalConvertHover total={linesTotal} />
+              {/* No convert icon here (1 Dec 2026): the page's Show in switch
+                  converts the lines; only the summary's total keeps the
+                  converter card. */}
             </span>
           </div>
         </div>

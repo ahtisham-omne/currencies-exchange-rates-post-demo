@@ -22,7 +22,7 @@ import { itemListPrice } from "./soMoney";
 import { useDocCurrency, useDocMoney, useDocOtherText, useDocView } from "@/app/components/currency/docCurrencyContext";
 import { DocMoney } from "@/app/components/currency/DocCurrency";
 import { EstimateChip, itemPriceCaption, type EstimateOf } from "@/app/components/currency/EstimatePriceIcon";
-import { LineItemsRateNote, PricesInChip, TotalFxHover } from "@/app/components/currency/LineItemsCurrency";
+import { LineItemsRateNote, PricesInChip } from "@/app/components/currency/LineItemsCurrency";
 import { formatAmount, moneyPrefix } from "@/app/currency/money";
 import { roundTo } from "@/app/currency/soFx";
 import { estimateBasePrice } from "@/app/currency/itemPrices";
@@ -1189,9 +1189,9 @@ export function SOLineGrid({ so, onAddLine, onAllocateLine, onAllocateAll, onDel
           </tbody>
           {/* Total (Mahreen, 27 Nov 2026, 4a): the lines added up, each qty
               × unit price, so it equals the Order summary's Subtotal (D4).
-              The amount sits under the Total column; the convert icon hangs
-              after it, hover for the total in base, the rate and its date.
-              No icon on a base-currency order. */}
+              The amount sits under the Total column. No convert icon (1 Dec
+              2026): the page's Show in switch converts the lines; only the
+              summary's total keeps the converter card. */}
           {so.lines.length > 0 && (
             <tfoot>
               <tr className="li-foot border-t border-border/60">
@@ -1199,12 +1199,7 @@ export function SOLineGrid({ so, onAddLine, onAllocateLine, onAllocateAll, onDel
                   Total
                 </td>
                 <td className="li-foot-value" style={{ padding: "10px 8px", textAlign: "right", whiteSpace: "nowrap" }}>
-                  <span className="relative inline-flex items-center justify-end">
-                    <span className="tabular-nums" style={{ fontSize: 13, fontWeight: 700, color: "#1F2937" }}>{money(linesTotal)}</span>
-                    <span className="li-foot-fx absolute left-full top-1/2 -translate-y-1/2 ml-1 inline-flex">
-                      <TotalFxHover total={linesTotal} />
-                    </span>
-                  </span>
+                  <span className="tabular-nums" style={{ fontSize: 13, fontWeight: 700, color: "#1F2937" }}>{money(linesTotal)}</span>
                 </td>
                 <td colSpan={3} className="li-foot-pad" />
               </tr>

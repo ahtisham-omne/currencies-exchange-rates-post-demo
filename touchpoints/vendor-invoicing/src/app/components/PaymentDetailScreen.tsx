@@ -877,7 +877,7 @@ export function PaymentDetailScreen({
                       This {isPrepay ? 'prepayment' : 'payment'} was reversed
                     </p>
                     <p className="text-[12px] text-slate-500 mt-0.5 leading-relaxed">
-                      <DocMoney value={payment.amount} /> returned to {bankLabel} via {payment.paymentMethod}
+                      <DocMoney value={payment.amount} plain /> returned to {bankLabel} via {payment.paymentMethod}
                       {payment.reference ? ` (ref ${payment.reference})` : ''}.
                       {payment.appliedInvoices.length > 0
                         ? ` The ${payment.appliedInvoices.length === 1 ? 'invoice it settled reopened' : `${payment.appliedInvoices.length} invoices it settled reopened`} for the reversed amount: ${payment.appliedInvoices.map((a) => a.invoiceNumber).join(', ')}.`
@@ -1112,7 +1112,7 @@ function AppliedToCard({ payment, isPrepay, currencySwitch }: { payment: Payment
         {isPrepay && payment.unappliedAmount > 0 && (
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] border bg-amber-50 text-amber-700 border-amber-200" style={{ fontWeight: 600 }}>
             <Wallet className="w-3 h-3" />
-            <DocMoney value={payment.unappliedAmount} /> unapplied
+            <DocMoney value={payment.unappliedAmount} plain /> unapplied
           </span>
         )}
         {currencySwitch}
@@ -1142,7 +1142,7 @@ function AppliedToCard({ payment, isPrepay, currencySwitch }: { payment: Payment
                   </a>
                 </td>
                 {/* In the page's view: base by default, the invoices' currency on hover. */}
-                <td className="px-4 py-2.5 pr-5 text-right " style={{ fontWeight: 600 }}><DocMoney value={inv.amount} /></td>
+                <td className="px-4 py-2.5 pr-5 text-right " style={{ fontWeight: 600 }}><DocMoney value={inv.amount} plain /></td>
               </tr>
             ))}
           </tbody>
@@ -1552,7 +1552,7 @@ function PaymentDetailSidebar({
       </SidebarSection>
 
       {/* ── Summary ── */}
-      <SidebarSection icon={Wallet} title={isPrepay ? 'Prepayment Summary' : 'Payment Summary'} open={open.summary} onToggle={() => toggle('summary')} collapsedSummary={<DocMoney value={payment.amount} />}>
+      <SidebarSection icon={Wallet} title={isPrepay ? 'Prepayment Summary' : 'Payment Summary'} open={open.summary} onToggle={() => toggle('summary')} collapsedSummary={<DocMoney value={payment.amount} plain />}>
         <div>
           <p className="text-[10px] text-slate-400" style={{ fontWeight: 600 }}>{isPrepay ? 'Advance Amount' : 'Payment Amount'}</p>
           {/* In the page's view (Currency & Exchange Rates): base by default,
@@ -1583,10 +1583,10 @@ function PaymentDetailSidebar({
                 Unapplied breakdown carries the numbers. */}
             <div className="flex items-center justify-between text-[11px]" style={{ fontWeight: 500 }}>
               <span className="text-slate-500">
-                Applied: <span className="text-foreground " style={{ fontWeight: 600 }}><DocMoney value={payment.appliedAmount} /></span>
+                Applied: <span className="text-foreground " style={{ fontWeight: 600 }}><DocMoney value={payment.appliedAmount} plain /></span>
               </span>
               <span className="text-slate-500">
-                Unapplied: <span className="" style={{ fontWeight: 600, color: payment.unappliedAmount > 0 ? '#B45309' : '#047857' }}><DocMoney value={payment.unappliedAmount} /></span>
+                Unapplied: <span className="" style={{ fontWeight: 600, color: payment.unappliedAmount > 0 ? '#B45309' : '#047857' }}><DocMoney value={payment.unappliedAmount} plain /></span>
               </span>
             </div>
           </div>

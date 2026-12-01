@@ -33,11 +33,12 @@ export function profileFormatters({ view, partnerCurrency, streams }: ProfileCur
     view,
     partnerCurrency,
     displayCode,
-    /** The amount with its hover (base equivalent or partner amount, and the rate).
-     *  rolledUp: a multi-currency partner's total, whose hover lists each currency.
-     *  approx: "≈" before a figure converted to the base currency. */
+    /** The amount in the profile's view, plain: the profile's "Show amounts
+     *  in" switch converts it, so no exchange icon or converter card, not
+     *  even on the KPIs (1 Dec 2026, every module). `rolledUp` and `approx`
+     *  are kept for callers. */
     money: (v: number, opts?: { rolledUp?: boolean; approx?: boolean }) => (
-      <CurrencyAmount {...partnerAmount(v, partnerCurrency, view, opts?.rolledUp ? streams : undefined)} approx={opts?.approx} />
+      <CurrencyAmount {...partnerAmount(v, partnerCurrency, view, opts?.rolledUp ? streams : undefined)} approx={opts?.approx} plain />
     ),
     /** As text (chart tooltips, labels): "$12,400.00", "₨3,453,648.00". */
     moneyText: (v: number) => formatMoney(toDisplay(v), displayCode),

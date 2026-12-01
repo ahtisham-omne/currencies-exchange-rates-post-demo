@@ -270,12 +270,12 @@ export function PaymentsTab({
     {
       key: 'applied', label: 'Applied to Invoice', minWidth: 116, defaultWidth: 140, sortable: true, align: 'right',
       getValue: (r) => r.applied,
-      render: (r) => <span className="text-[12px] text-foreground" style={{ fontWeight: 600 }}><DocMoney value={r.applied} /></span>,
+      render: (r) => <span className="text-[12px] text-foreground" style={{ fontWeight: 600 }}><DocMoney value={r.applied} plain /></span>,
     },
     {
       key: 'total', label: 'Amount', minWidth: 96, defaultWidth: 116, sortable: true, align: 'right',
       getValue: (r) => r.total,
-      render: (r) => <span className="text-[12px] text-slate-600"><DocMoney value={r.total} /></span>,
+      render: (r) => <span className="text-[12px] text-slate-600"><DocMoney value={r.total} plain /></span>,
     },
     {
       key: 'actions', label: 'Actions', minWidth: 64, defaultWidth: 64, sortable: false, resizable: false, align: 'right',

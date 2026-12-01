@@ -5,9 +5,8 @@ import type { PurchaseOrderData } from "../poStore";
 import { BASE_CURRENCY } from "@/app/currency/currencies";
 import { formatMoney, formatRateDate } from "@/app/currency/money";
 import { poFx } from "@/app/currency/poFx";
-import { RATE_PROVIDER, RATE_TYPE_LABEL } from "@/app/currency/rates";
+import { RATE_PROVIDER, RATE_TYPE_LABEL, toBase } from "@/app/currency/rates";
 import { CurrencyCodeCell } from "./CurrencyCodeCell";
-import { BaseMoney, Money } from "./Money";
 import { setReceivingValueView, useReceivingValueView } from "./receivingDocsView";
 import { CurrencyBlock, blockRateText } from "./CurrencyBlock";
 import { poReceivingDocs, type ReceivingDoc } from "./receivingDocs";
@@ -27,18 +26,21 @@ import { ColumnHeaderMenu } from "../pocColumnHeaderMenu";
  * Values show in the Value column's own view, chosen from its header menu
  * ("Show values as: Base currency | Vendor currency", the Partners listing's
  * money-column menu, 25 Nov 2026; foreign-currency POs only): base at each
- * receiving date's rate (the vendor's amount on hover), or the PO's currency
- * (base on hover). Base by default, kept per PO for the session
+ * receiving date's rate, or the PO's currency; plain, no converter card
+ * (1 Dec 2026). Base by default, kept per PO for the session
  * (receivingDocsView.ts) and apart from the Line Items switch: neither flips
  * the other. The expanded lines and the total row follow it; every doc is in
  * the PO's one currency. The currency block shows both. */
 
-/** A receiving amount in the Value column's view. */
+/** A receiving amount in the Value column's view, plain: the column has its
+ *  own Base | Vendor switch, so no exchange icon or converter card (1 Dec
+ *  2026: a page with a currency switch shows the card only on the summary's
+ *  total). */
 function DocValue({ value, doc, inBase }: { value: number; doc: ReceivingDoc; inBase: boolean }) {
-  return inBase ? (
-    <BaseMoney value={value} currency={doc.currency} fx={doc.fx} dateLabel="receiving date" role="Vendor currency" />
-  ) : (
-    <Money value={value} currency={doc.currency} fx={doc.fx} dateLabel="receiving date" role="vendor currency" />
+  return (
+    <span className="tabular-nums">
+      {inBase ? formatMoney(toBase(value, doc.fx.rate), BASE_CURRENCY) : formatMoney(value, doc.currency)}
+    </span>
   );
 }
 

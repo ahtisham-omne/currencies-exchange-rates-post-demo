@@ -1279,7 +1279,7 @@ export function InvoiceDetailSidebar({ invoice, numbers, status, statusPalette, 
                       Return value{s.foreign ? ` · receiving rate ${formatRate(s.receivingRate)}` : ''}
                     </p>
                     <p className="text-[22px] text-foreground tabular-nums mt-0.5" style={{ fontWeight: 700, lineHeight: 1.1 }}>
-                      <Money value={Math.round(rmaReturnValue * 100) / 100} currency={code} fx={summaryFx} role="Return currency" />
+                      <Money value={Math.round(rmaReturnValue * 100) / 100} currency={code} fx={summaryFx} role="Return currency" card />
                     </p>
                     <p className="text-[11px] text-slate-400 tabular-nums mt-1" style={{ fontWeight: 500 }}>
                       Sum of authorized qty × unit price

@@ -642,7 +642,7 @@ function StandaloneLineItems({ invoice, subtotal, isPending, currencySwitch }: {
       key: 'amount', label: 'Total', minWidth: 130, defaultWidth: 160, sortable: true,
       getValue: (r) => r.amount,
       searchText: (r) => docMoney(r.amount),
-      render: (r, { searchQuery }) => <span className="text-foreground " style={{ fontWeight: 600 }}><DocMoney value={r.amount}>{highlightAmount(docMoney(r.amount), searchQuery)}</DocMoney></span>,
+      render: (r, { searchQuery }) => <span className="text-foreground " style={{ fontWeight: 600 }}><DocMoney value={r.amount} plain>{highlightAmount(docMoney(r.amount), searchQuery)}</DocMoney></span>,
     },
   ];
   const catalog = columns.map((c) => ({ key: c.key, label: c.label }));
@@ -899,7 +899,7 @@ function InventoryLineItems({ invoice, subtotal, isPending: _isPending, currency
       searchText: (l) => `${docMoney(l.unitPrice)} per ${l.uom}`,
       render: (line, { searchQuery }) => (
         <div>
-          <div className="text-[13px] text-foreground" style={{ fontWeight: 500 }}><DocMoney value={line.unitPrice}>{highlightAmount(docMoney(line.unitPrice), searchQuery)}</DocMoney></div>
+          <div className="text-[13px] text-foreground" style={{ fontWeight: 500 }}><DocMoney value={line.unitPrice} plain>{highlightAmount(docMoney(line.unitPrice), searchQuery)}</DocMoney></div>
           <div className="text-[10px] text-slate-400 mt-0.5" style={{ fontWeight: 500 }}>{highlightText(`per ${line.uom}`, searchQuery)}</div>
         </div>
       ),
@@ -909,7 +909,7 @@ function InventoryLineItems({ invoice, subtotal, isPending: _isPending, currency
       getValue: (l) => l.invoicedQty * l.unitPrice,
       searchText: (l) => docMoney(l.invoicedQty * l.unitPrice),
       render: (line, { searchQuery }) => (
-        <span className="text-foreground text-[13px]" style={{ fontWeight: 500 }}><DocMoney value={line.invoicedQty * line.unitPrice}>{highlightAmount(docMoney(line.invoicedQty * line.unitPrice), searchQuery)}</DocMoney></span>
+        <span className="text-foreground text-[13px]" style={{ fontWeight: 500 }}><DocMoney value={line.invoicedQty * line.unitPrice} plain>{highlightAmount(docMoney(line.invoicedQty * line.unitPrice), searchQuery)}</DocMoney></span>
       ),
     },
     {

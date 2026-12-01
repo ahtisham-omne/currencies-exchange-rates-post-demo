@@ -68,6 +68,19 @@ Invoicing and Vendor Returns; no dotted underline is left on an amount.
   with one vendor it is the plain card (1 Dec 2026). Procurement Planning keeps its dotted
   underline and card, as its screens are out of this scope. Chart of Accounts
   is about an account's currency, not a party's, and is unchanged.
+- A page with a currency switch shows its amounts plainly, with no exchange
+  icon and no converter card, not even on its KPIs: the switch already
+  converts them (Mahad, 1 Dec 2026, every module). The one exception is the
+  total in the summary on the right panel (Total Amount, Return value, Total
+  Due), which keeps the icon and the card. The switches: a partner's profile
+  ("Show amounts in: Base (PKR) | Partner (USD)"), an order's "Show in", an
+  invoice's, payment's or return's "Base Currency | <Party> Currency", the
+  receiving docs' Value column, and creating a vendor invoice. Everything
+  that follows the switch counts: the page's tabs, its version history, and
+  dialogs opened from it that show amounts in the page's currency (Add line
+  items, the quote's product picker). A page with no switch keeps the card:
+  lists (on Base equivalent), the create quote and sales order steps, the
+  PO cart, Convert to sales order, a payment run.
 
 ## 2. Where each amount is shown
 
@@ -187,17 +200,19 @@ header.**
   purchase order the line's price field holding a foreign price takes the
   chip's tint (light-blue fill, blue currency sign); plain in base, including
   a foreign PO switched to show base (PO review, 30 Nov 2026).
-- An order's line items end with a Total row; next to it a small convert
-  icon, on the brand tint so it shows on its own (1 Dec 2026), whose hover
-  gives the base estimate: "$1,860.00 ≈ ₨518,047.20", Rate type,
-  Rate, Rate date, and "Estimate. Nothing posts from a sales order."
+- An order's line items end with a Total row. Where the page has no "Show
+  in" switch (creating a quote) a small convert icon sits next to it, on the
+  brand tint so it shows on its own (1 Dec 2026), whose hover gives the base
+  estimate: "$1,860.00 ≈ ₨518,047.20", Rate type, Rate, Rate date, and
+  "Estimate. Nothing posts from a sales order." A detail page's Total row
+  has none (1 Dec 2026, R1: a page with a switch is plain).
   Each line total is quantity × price; pricing rules and one-time adjustments
   apply in the summary (Mahreen, 27 Nov 2026).
 - On a detail page the line items' own amounts (price per unit, line total)
   read plainly, with no exchange icon or converter card (1 Dec 2026): the
-  "Show in" switch already converts every line. The card stays on the totals
-  only: the line items' Total row and the summary's total. A line's pricing
-  breakdown hover (the dotted underline) is not a converter and stays.
+  "Show in" switch already converts every line. The card stays on the
+  summary's total only (1 Dec 2026, R1). A line's pricing breakdown hover
+  (the dotted underline) is not a converter and stays.
 - Everything that is the document's own money follows it: line items, rule
   and adjustment amounts, breakdown hovers, the summary, Paid and
   Outstanding, tabs that list the document's money. GL Impact stays in base
@@ -410,8 +425,8 @@ Amount row: the currency the page shows | the pay-from account's, "USD | CAD"
 (R7) does this for the whole page, and only the Total keeps the exchange icon;
 Subtotal, pricing rules and one-time adjustments read plainly. In the account's currency the total, subtotal,
 pricing rules and one-time adjustments read "≈ C$8,684.44" at today's direct
-rate, the rate "You pay" uses, each with the exchange icon and, on hover, the
-PO's amount, the rate and the estimate note; from a base account, at the PO's
+rate, the rate "You pay" uses; only the total has the exchange icon and, on
+hover, the PO's amount, the rate and the estimate note; from a base account, at the PO's
 rate, as the Base Currency view shows it. Hidden when the two are the same;
 back to the page's currency when the page's view changes. Currency
 information keeps each amount in its own currency.

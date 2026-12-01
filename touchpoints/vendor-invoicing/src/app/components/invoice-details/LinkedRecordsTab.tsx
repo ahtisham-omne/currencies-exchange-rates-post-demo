@@ -375,7 +375,7 @@ export function LinkedRecordsTab({
                 </span>
                 {total > 0 && (
                   <span className="ml-auto text-foreground text-[13px]" style={{ fontWeight: 600 }}>
-                    <DocMoney value={total} />
+                    <DocMoney value={total} plain />
                   </span>
                 )}
                 <ChevronDown
@@ -468,7 +468,7 @@ export function LinkedRecordsTab({
                                   style={{ fontWeight: 600 }}
                                   title={excluded ? 'Excluded from totals, no longer counts toward the balance' : undefined}
                                 >
-                                  <DocMoney value={r.amount}>
+                                  <DocMoney value={r.amount} plain>
                                     {amountMatches(toView(r.amount), query)
                                       ? highlightAmount(docMoney(r.amount), query)
                                       : docMoney(r.amount)}

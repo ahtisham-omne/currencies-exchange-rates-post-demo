@@ -541,13 +541,13 @@ export function InvoiceDetailSidebar({ invoice, numbers, status, statusPalette, 
               <div className="min-w-0">
                 <p className="text-[11px]" style={{ fontWeight: 500, color: '#059669' }}>{paidLabel}</p>
                 <p className="text-[13px] truncate mt-0.5" style={{ fontWeight: 600, color: '#047857' }}>
-                  <DocMoney value={paidValue} />
+                  <DocMoney value={paidValue} plain />
                 </p>
               </div>
               <div className="min-w-0">
                 <p className="text-[11px] text-slate-400" style={{ fontWeight: 500 }}>Outstanding</p>
                 <p className="text-[13px] text-foreground truncate mt-0.5" style={{ fontWeight: 600 }}>
-                  <DocMoney value={numbers.outstanding} />
+                  <DocMoney value={numbers.outstanding} plain />
                 </p>
               </div>
               {hasCreditSplit && (
@@ -605,7 +605,7 @@ export function InvoiceDetailSidebar({ invoice, numbers, status, statusPalette, 
                 it equals the currency block's You pay in base. */}
             <span className="text-foreground" style={{ fontWeight: 600 }}>{(numbers.credits ?? 0) > 0 || prepayTotal > 0 ? 'Invoice Total' : 'Total Due'}</span>
             <span className="text-foreground " style={{ fontWeight: 700 }}>
-              <DocMoney value={numbers.total} />
+              <DocMoney value={numbers.total} plain />
             </span>
           </div>
           {/* Credit memos and applied prepayments reduce the amount owed —
@@ -649,7 +649,7 @@ export function InvoiceDetailSidebar({ invoice, numbers, status, statusPalette, 
                     : 'Amount Due After Credits'}
               </span>
               <span className="text-foreground " style={{ fontWeight: 700 }}>
-                <DocMoney value={amountAfterReductions} />
+                <DocMoney value={amountAfterReductions} plain />
               </span>
             </div>
           )}

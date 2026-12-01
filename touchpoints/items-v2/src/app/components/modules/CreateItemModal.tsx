@@ -1803,7 +1803,11 @@ export function CreateItemModal({ open, onOpenChange, onSuccess, editItem }: Cre
                   return isEditMode && editItem.images ? editItem.images : ['https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?auto=format&fit=crop&q=80&w=1000'];
               })(),
               thumbnailId: null,
-              // The item's own prices in other currencies (25 and 30 Nov 2026).
+              // Defined Prices, saved together (1 Dec 2026: the base-currency
+              // rows were left out, so a base price typed here came back as
+              // 0.00): the base prices, then the item's own prices in other
+              // currencies (25 and 30 Nov 2026).
+              pricing: formData.config.pricing.map((p) => ({ ...p })),
               regionalPrices: fromRegionalDrafts(formData.config.regionalPrices),
               isEdit: isEditMode,
           };

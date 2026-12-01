@@ -3,6 +3,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { CurrencyHeaderControls, ReturnCurrencyTag } from '@/app/components/currency/CurrencyHeaderControls';
 import { ReturnCurrencyConfigDialog } from '@/app/components/currency/ReturnCurrencyConfig';
 import { ReturnViewProvider, useStoredReturnView } from '@/app/components/currency/returnView';
+import { FxCardsOff } from '@/app/components/currency/Money';
 import { returnFx as returnFxOf, rmaCurrency as returnCurrencyOf, rmaCurrencyPO } from '@/app/currency/returnCurrency';
 import { returnSettlementFx } from '@/app/currency/returnSettlement';
 import { useRMAEditGate } from './rma-versions/RMAEditGate';
@@ -1637,6 +1638,10 @@ export function InvoiceDetailScreen({ invoiceId, onClose, invoices, payments = [
   return (
     <RMAEditGateProvider rma={isRma ? rma : null}>
     <ReturnViewProvider value={isRma ? returnView : 'document'}>
+    {/* The return's page has the Base Currency | Vendor Currency switch, so
+        its amounts are plain; only the Return Summary's total keeps the
+        converter card (1 Dec 2026). */}
+    <FxCardsOff value={isRma}>
     <div ref={scrollContainerRef} className="flex-1 flex flex-col bg-slate-50">
       {/* IntersectionObserver sentinel — sits just below the topbar */}
       <div ref={sentinelRef} className="shrink-0 h-px" />
@@ -3439,6 +3444,7 @@ export function InvoiceDetailScreen({ invoiceId, onClose, invoices, payments = [
         readOnly={viewingVersion !== null}
       />
     )}
+    </FxCardsOff>
     </ReturnViewProvider>
     </RMAEditGateProvider>
   );

@@ -1956,6 +1956,14 @@ function TransactionsPanel({ controlType }: { controlType?: string }) {
     );
 }
 
+/** The item's base-currency Defined Prices for Selling: its own `pricing`
+ *  when it has some, else one row from its `price` (25 Nov 2026). */
+function pricingOf(item: Item | undefined): AdvancedConfig['pricing'] {
+  return item?.pricing?.length
+    ? item.pricing.map((p) => ({ ...p }))
+    : [{ price: item?.price?.toFixed(2) || '0.00', uom: item?.unit || 'Each', id: '1' }];
+}
+
 export function ItemDetail({ item: initialItem, onBack, onEdit, scrollContainerRef }: ItemDetailProps) {
   // Use local state for item to support editing mock
   const [item, setItem] = useState<Item | undefined>(initialItem ? {
@@ -1994,19 +2002,19 @@ export function ItemDetail({ item: initialItem, onBack, onEdit, scrollContainerR
       acquisitionMethod: initialItem?.acquisitionMethod ? [initialItem.acquisitionMethod === 'Purchase' ? 'Purchased' : 'Manufactured'] : DEFAULT_CONFIG.acquisitionMethod,
       // 25 Nov 2026: the item's own base prices when it has them, then its
       // optional regional prices, shown together in Selling.
-      pricing: initialItem?.pricing?.length
-          ? initialItem.pricing.map((p) => ({ ...p }))
-          : [{ price: initialItem?.price?.toFixed(2) || '0.00', uom: initialItem?.unit || 'Each', id: '1' }],
+      pricing: pricingOf(initialItem),
       regionalPrices: toRegionalDrafts(initialItem?.regionalPrices),
   }));
 
-  // The Edit modal saves other-currency prices to the item; keep Selling in step.
+  // The Edit modal saves Defined Prices to the item, base and other
+  // currencies; keep Selling in step (1 Dec 2026: the base prices too).
   useEffect(() => {
       setConfig(prev => ({
           ...prev,
+          pricing: pricingOf(initialItem),
           regionalPrices: toRegionalDrafts(initialItem?.regionalPrices),
       }));
-  }, [initialItem?.regionalPrices]);
+  }, [initialItem?.pricing, initialItem?.regionalPrices]); // eslint-disable-line react-hooks/exhaustive-deps
 
   
   const getFileIcon = (type: string) => {

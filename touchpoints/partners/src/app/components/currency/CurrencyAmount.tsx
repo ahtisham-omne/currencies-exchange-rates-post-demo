@@ -31,6 +31,10 @@ export interface CurrencyAmountProps {
   /** listing-base: "≈" before the figure, which is the partner's amount
    *  converted at today's rate, an estimate (Mahreen, 27 Nov 2026, PA-2). */
   approx?: boolean;
+  /** No exchange icon or hover: a page with a currency switch (a partner's
+   *  profile, "Show amounts in"), whose switch already converts every
+   *  amount, KPIs included (1 Dec 2026, every module). */
+  plain?: boolean;
   className?: string;
 }
 
@@ -47,7 +51,7 @@ export interface CurrencyAmountProps {
 export function CurrencyAmount(props: CurrencyAmountProps) {
   const { value, currency, compact, className } = props;
   const code = (getCurrency(currency)?.code ?? currency).toUpperCase();
-  const showHover = shouldShowHover(props, code);
+  const showHover = !props.plain && shouldShowHover(props, code);
   const prefix = moneyPrefix(code).trim();
   const approx = props.approx && props.mode === "listing-base" && showHover;
 

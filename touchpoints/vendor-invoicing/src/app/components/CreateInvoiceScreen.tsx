@@ -4907,7 +4907,7 @@ export function CreateInvoiceScreen({ onClose, onGoBack, invoiceType, selectedPO
                               </div>
                             </td>
                             <td className="px-2 py-2 text-right">
-                              <div className="text-[11px] font-semibold text-gray-900 whitespace-nowrap"><DocMoney value={lineTotal} /></div>
+                              <div className="text-[11px] font-semibold text-gray-900 whitespace-nowrap"><DocMoney value={lineTotal} plain /></div>
                             </td>
                             {invoiceKind !== 'pre' && (
                               <td className="px-3 py-2">
@@ -6426,11 +6426,11 @@ export function CreateInvoiceScreen({ onClose, onGoBack, invoiceType, selectedPO
                       )}
                       <div className="flex justify-between items-center">
                         <span className="text-[11px] text-slate-500" style={{ fontWeight: 500 }}>Subtotal</span>
-                        <span className="text-[12px] text-foreground " style={{ fontWeight: 500 }}><DocMoney value={subtotal} /></span>
+                        <span className="text-[12px] text-foreground " style={{ fontWeight: 500 }}><DocMoney value={subtotal} plain /></span>
                       </div>
                       <div className="flex justify-between items-center">
                         <span className="text-[11px] text-slate-500" style={{ fontWeight: 500 }}>Freight</span>
-                        <span className="text-[12px] text-foreground " style={{ fontWeight: 500 }}><DocMoney value={freightAmount} /></span>
+                        <span className="text-[12px] text-foreground " style={{ fontWeight: 500 }}><DocMoney value={freightAmount} plain /></span>
                       </div>
                       {/* Tax carried from the reopened record (QC14) — the
                           form has no tax field, so it rides read-only and
@@ -6526,11 +6526,13 @@ export function CreateInvoiceScreen({ onClose, onGoBack, invoiceType, selectedPO
                     base from the header toggle, at the invoice rate): net of
                     the slice adjustment and applied prepayments. The rate is
                     in Currency Configuration (Mahreen, 2026-11-20). Compact
-                    (8/31/26): one step above the row values. */}
+                    (8/31/26): one step above the row values. The one amount
+                    here with the converter card (1 Dec 2026): a page with a
+                    currency switch keeps it on its summary's total only. */}
                 <div className="pt-2.5 border-t border-slate-100 flex justify-between items-baseline">
                   <span className="text-[12px] text-slate-500" style={{ fontWeight: 500 }}>Total Due</span>
                   <span className="text-[14px] text-foreground leading-none tracking-tight tabular-nums" style={{ fontWeight: 600 }}>
-                    {money(totalDueAfterPrepay)}
+                    <DocMoney value={totalDueAfterPrepay}>{money(totalDueAfterPrepay)}</DocMoney>
                   </span>
                 </div>
               </div>
@@ -9168,7 +9170,7 @@ function AddItemFromPOModal({
                         <span className="text-[12px] font-semibold text-foreground">{item.quantity} {item.uom}</span>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <span className="text-[12px] font-bold text-muted-foreground"><DocMoney value={item.unitPrice} /></span>
+                        <span className="text-[12px] font-bold text-muted-foreground"><DocMoney value={item.unitPrice} plain /></span>
                       </td>
                     </tr>
                   ))}

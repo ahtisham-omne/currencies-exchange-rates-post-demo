@@ -1495,7 +1495,7 @@ export function ProductPickerModal({ isOpen, onClose, onAddProducts, existingPro
                                 <ItemTypeBadge type={tracking.label} />
                               </div>
                               <div style={{ flexShrink: 0, textAlign: 'right' }}>
-                                <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--foreground)' }}><DocMoney value={product.unitPrice}>{formatCurrency(product.unitPrice)}</DocMoney></span>
+                                <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--foreground)' }}><DocMoney value={product.unitPrice} plain>{formatCurrency(product.unitPrice)}</DocMoney></span>
                                 <span style={{ fontSize: '11px', fontWeight: 400, color: 'var(--muted-foreground)', marginLeft: '2px' }}>/ {findUomById(getPrimaryUomForProduct(product))?.name || 'EA'}</span>
                               </div>
                             </div>
@@ -1919,7 +1919,7 @@ export function ProductPickerModal({ isOpen, onClose, onAddProducts, existingPro
                               <div style={{ textAlign: 'right' }}>
                                 <div style={{ fontSize: '11px', fontWeight: 500, color: 'var(--muted-foreground)', marginBottom: '4px', lineHeight: '1' }}>Item Total</div>
                                 <div style={{ fontSize: '13px', fontWeight: 500, color: 'var(--foreground)', lineHeight: '1' }}>
-                                  <DocMoney value={total}>{formatCurrency(total)}</DocMoney> <span style={{ fontSize: '11px', fontWeight: 400, color: 'var(--muted-foreground)' }}>({itemUomLabel})</span>
+                                  <DocMoney value={total} plain>{formatCurrency(total)}</DocMoney> <span style={{ fontSize: '11px', fontWeight: 400, color: 'var(--muted-foreground)' }}>({itemUomLabel})</span>
                                 </div>
                               </div>
                             </div>

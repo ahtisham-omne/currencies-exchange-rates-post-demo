@@ -1597,7 +1597,7 @@ export function InvoiceSidebarSummary({ so, onOpenInvoicing }: { so: SalesOrder;
         <p className="tabular-nums" style={{ fontSize: 12, fontWeight: 600, color: "#334155", fontFamily: "Inter, system-ui, sans-serif" }}>
           {/* Kept in the order's currency (spec 4.4); shown in the page's
               (the customer's by default), the other one on hover. */}
-          <DocMoney value={totalInvoiced} />
+          <DocMoney value={totalInvoiced} plain />
         </p>
       </div>
       <div className="flex items-center justify-between">
@@ -1608,14 +1608,14 @@ export function InvoiceSidebarSummary({ so, onOpenInvoicing }: { so: SalesOrder;
           </Tooltip>
         </p>
         <p className="tabular-nums text-success" style={{ fontSize: 12, fontWeight: 500, fontFamily: "Inter, system-ui, sans-serif" }}>
-          <DocMoney value={totalPaid} />
+          <DocMoney value={totalPaid} plain />
         </p>
       </div>
       {totalCredited > 0 && (
         <div className="flex items-center justify-between">
           <p style={{ fontSize: 11, fontWeight: 500, color: "#64748B", fontFamily: "Inter, system-ui, sans-serif" }}>Credited</p>
           <p className="tabular-nums" style={{ fontSize: 12, fontWeight: 500, color: "#475569", fontFamily: "Inter, system-ui, sans-serif" }}>
-            <DocMoney value={totalCredited} />
+            <DocMoney value={totalCredited} plain />
           </p>
         </div>
       )}
@@ -1629,7 +1629,7 @@ export function InvoiceSidebarSummary({ so, onOpenInvoicing }: { so: SalesOrder;
             fontFamily: "Inter, system-ui, sans-serif",
           }}
         >
-          <DocMoney value={totalPending} />
+          <DocMoney value={totalPending} plain />
         </p>
       </div>
       {overdueCount > 0 && (

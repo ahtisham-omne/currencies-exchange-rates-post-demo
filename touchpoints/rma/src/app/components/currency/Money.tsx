@@ -29,6 +29,17 @@ import { FX_ARROW_PADDING, FX_CARD_CLASS, FX_FLAG_PX, FxAlert, FxArrow, FxHead, 
  * 2026), whichever face the amount shows: the base currency on top, the
  * amount in it, the party's amount, then the rate. One card in every module. */
 
+/** A page with a currency switch (1 Dec 2026, every module): its amounts are
+ *  plain, no exchange icon or converter card, since the switch already
+ *  converts them. Only the summary's total keeps the card (`card`). The
+ *  return's page turns it on; outside it (lists, creating a return) the
+ *  cards stay. */
+const FxCardsOffContext = React.createContext(false);
+
+export function FxCardsOff({ value = true, children }: { value?: boolean; children: React.ReactNode }) {
+  return <FxCardsOffContext.Provider value={value}>{children}</FxCardsOffContext.Provider>;
+}
+
 /** "vendor currency" → "Vendor currency", for the card's line label. */
 const sentenceCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -196,6 +207,7 @@ export function BaseMoney({
   role,
   baseValue,
   children,
+  card,
 }: {
   /** The amount in `currency`. */
   value: number;
@@ -208,7 +220,10 @@ export function BaseMoney({
    *  line, a Return Summary row) rather than `value` × the rate on its own. */
   baseValue?: number | undefined;
   children?: React.ReactNode | undefined;
+  /** Keep the converter card under FxCardsOff: the summary's total. */
+  card?: boolean | undefined;
 }) {
+  const cardsOff = React.useContext(FxCardsOffContext) && !card;
   const code = (currency || BASE_CURRENCY).toUpperCase();
   if (!fx || isBaseCurrency(code)) {
     return (
@@ -218,7 +233,7 @@ export function BaseMoney({
     );
   }
   const text = children ?? formatMoney(baseValue ?? toBase(value, fx.rate), BASE_CURRENCY);
-  if (!value) return <span className={`tabular-nums ${className}`}>{text}</span>;
+  if (!value || cardsOff) return <span className={`tabular-nums ${className}`}>{text}</span>;
   return (
     <FxHover text={text} className={className}>
       <BaseMoneyCard value={value} currency={code} fx={fx} dateLabel={dateLabel} role={role} baseValue={baseValue} />
@@ -240,6 +255,7 @@ export function Money({
   role = 'PO currency',
   baseValue,
   children,
+  card,
 }: {
   value: number;
   currency: string | null | undefined;
@@ -251,15 +267,18 @@ export function Money({
    *  Summary row), shown on Base Currency and in the hover. */
   baseValue?: number | undefined;
   children?: React.ReactNode | undefined;
+  /** Keep the converter card under FxCardsOff: the summary's total. */
+  card?: boolean | undefined;
 }) {
+  const cardsOff = React.useContext(FxCardsOffContext) && !card;
   const code = (currency || BASE_CURRENCY).toUpperCase();
   // A return's page on Base Currency (returnView.tsx): PKR, the PO's amount on hover.
   const view = useReturnView();
   if (view === 'base' && fx && !isBaseCurrency(code)) {
-    return <BaseMoney value={value} currency={code} fx={fx} className={className} dateLabel={dateLabel} role={role} baseValue={baseValue} />;
+    return <BaseMoney value={value} currency={code} fx={fx} className={className} dateLabel={dateLabel} role={role} baseValue={baseValue} card={card} />;
   }
   const text = children ?? formatMoney(value, code);
-  if (!fx || isBaseCurrency(code) || !value) {
+  if (!fx || isBaseCurrency(code) || !value || cardsOff) {
     return <span className={`tabular-nums ${className}`}>{text}</span>;
   }
   return (
