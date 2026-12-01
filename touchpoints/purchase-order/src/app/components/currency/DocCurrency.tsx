@@ -1,7 +1,8 @@
 import * as React from "react";
 import { BaseMoney, Money } from "./Money";
 import { PayInMoney } from "./PayInMoney";
-import { DocCurrencyContext, docInBase, useDocCurrency, type DocCurrency } from "./docCurrencyContext";
+import { formatMoney } from "@/app/currency/money";
+import { DocCurrencyContext, docInBase, useDocCurrency, useDocView, type DocCurrency } from "./docCurrencyContext";
 
 /* Provider and amount for the document's currency (docCurrencyContext). */
 
@@ -17,9 +18,32 @@ export function DocCurrencyProvider({ children, ...value }: DocCurrency & { chil
  *  on hover, or in the document's currency with base on hover; under the
  *  Order Summary's pay-in switch, "≈ C$1,234.56" with the PO's amount on
  *  hover. `prefix` ("+", "−") goes before the amount, after any "≈". */
-export function DocMoney({ value, className, children, prefix }: { value: number; className?: string; children?: React.ReactNode; prefix?: string }) {
+export function DocMoney({
+  value,
+  className,
+  children,
+  prefix,
+  plain,
+}: {
+  value: number;
+  className?: string;
+  children?: React.ReactNode;
+  prefix?: string;
+  /** The figure in the shown currency with no exchange icon or hover: the
+   *  Order Summary's rows under its Total, which keeps them (1 Dec 2026). */
+  plain?: boolean;
+}) {
   const doc = useDocCurrency();
+  const view = useDocView();
   const { currency, fx, dateLabel, role } = doc;
+  if (plain) {
+    const approx = doc.payIn && value ? "≈ " : "";
+    return (
+      <span className={`tabular-nums ${className ?? ""}`}>
+        {children ?? `${approx}${prefix ?? ""}${formatMoney(view.toView(value), view.viewCurrency)}`}
+      </span>
+    );
+  }
   if (doc.payIn) {
     return <PayInMoney value={value} currency={currency} payIn={doc.payIn} prefix={prefix} role={role ? capitalize(role) : undefined} className={className} />;
   }

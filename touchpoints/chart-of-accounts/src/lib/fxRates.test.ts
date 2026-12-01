@@ -39,7 +39,7 @@ describe('the rate type', () => {
   it('lets only a company on corporate or manual rates type one, and never a mid-market one', () => {
     expect(canTypeRate('mid-market', 'corporate')).toBe(false)
     expect(canTypeRate('corporate', 'mid')).toBe(false)
-    expect(canTypeRate('corporate', 'corporate')).toBe(true)
+    expect(canTypeRate('corporate', 'corporate')).toBe(false)
     expect(canTypeRate('manual', 'manual')).toBe(true)
   })
 

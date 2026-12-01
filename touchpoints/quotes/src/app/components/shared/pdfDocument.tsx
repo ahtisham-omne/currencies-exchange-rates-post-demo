@@ -208,7 +208,7 @@ export interface PdfDocumentData {
   /** Set when the document is printed in the base currency instead of
    *  its own: the currency the amounts were converted from and the
    *  document's rate. The totals then show the rate and say so. */
-  convertedFrom?: { currency: string; rate: number };
+  convertedFrom?: { currency: string; rate: number; estimate?: boolean };
   /** UOM column header — usually "Unit"; some catalogs use "UOM". */
   unitLabel?: string;
   /** Total number of items in the source SO/Quote (for "1 to 4 of 8"). */
@@ -300,14 +300,23 @@ function currencyName(code: string): string {
  * A document already in the base currency comes back unchanged.
  */
 export function pdfDataInBase(data: PdfDocumentData, rate: number): PdfDocumentData {
+  return pdfDataInCurrency(data, rate, BASE_CURRENCY);
+}
+
+/** The same document in `to`, every amount converted at `rate` (`to` per one
+ *  unit of the document's currency). Printed in a third currency you receive
+ *  in (the preview's "Show in" switch, 1 Dec 2026) the amounts are estimates
+ *  at today's direct rate, and the document says so. */
+export function pdfDataInCurrency(data: PdfDocumentData, rate: number, to: string, estimate = false): PdfDocumentData {
   const from = (data.currency || "USD").toUpperCase();
-  if (from === BASE_CURRENCY) return data;
-  const conv = (n: number) => toBase(n, rate);
+  const target = to.toUpperCase();
+  if (from === target) return data;
+  const conv = (n: number) => (target === BASE_CURRENCY ? toBase(n, rate) : Math.round(n * rate * 100) / 100);
   const optConv = (n: number | undefined) => (n == null ? n : conv(n));
   return {
     ...data,
-    currency: BASE_CURRENCY,
-    convertedFrom: { currency: from, rate },
+    currency: target,
+    convertedFrom: { currency: from, rate, estimate },
     items: data.items.map((it) => {
       const unitPrice = conv(it.unitPrice);
       /* A line with nothing applied stays price × quantity, so converting
@@ -956,7 +965,7 @@ function PdfPaymentTotals({ data }: { data: PdfDocumentData }) {
           <div>Payment Terms: <span style={{ fontWeight: 700, color: PDF_TOKENS.fg }}>{data.paymentTerms}</span></div>
         )}
         {from && (
-          <div>Exchange rate: <span style={{ fontWeight: 700, color: PDF_TOKENS.fg }}>{rateSentence(from.currency, from.rate, c.toUpperCase())}</span></div>
+          <div>Exchange rate: <span style={{ fontWeight: 700, color: PDF_TOKENS.fg }}>{rateSentence(from.currency, from.rate, c.toUpperCase())}{from.estimate ? " · today's" : ""}</span></div>
         )}
       </div>
       <div style={{ minWidth: 300 }}>
@@ -1007,12 +1016,14 @@ function PdfPaymentTotals({ data }: { data: PdfDocumentData }) {
           }}
         >
           <span style={{ fontSize: 15, fontWeight: 700 }}>Total ({c.toUpperCase()})</span>
-          <span style={{ fontSize: 19, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{fmtCurrency(data.grandTotal, c)}</span>
+          <span style={{ fontSize: 19, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{from?.estimate ? "≈ " : ""}{fmtCurrency(data.grandTotal, c)}</span>
         </div>
         <div style={{ marginTop: 6, fontSize: 11, color: PDF_TOKENS.muted, textAlign: "right" }}>
-          {from
-            ? `All amounts in ${currencyName(c.toUpperCase())}, converted from ${currencyName(from.currency)} at ${rateSentence(from.currency, from.rate, c.toUpperCase())}.`
-            : currencyFootnote(c.toUpperCase())}
+          {from?.estimate
+            ? `All amounts in ${currencyName(c.toUpperCase())}, estimated from ${currencyName(from.currency)} at ${rateSentence(from.currency, from.rate, c.toUpperCase())}, today's rate. Your bank uses its own rate when the payment arrives.`
+            : from
+              ? `All amounts in ${currencyName(c.toUpperCase())}, converted from ${currencyName(from.currency)} at ${rateSentence(from.currency, from.rate, c.toUpperCase())}.`
+              : currencyFootnote(c.toUpperCase())}
         </div>
       </div>
     </div>

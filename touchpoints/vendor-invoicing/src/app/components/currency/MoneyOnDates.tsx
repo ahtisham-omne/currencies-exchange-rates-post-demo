@@ -6,6 +6,7 @@ import { RATE_PROVIDER, RATE_TYPE_LABEL, midRateOn, toBase } from '@/app/currenc
 import { localTodayIso } from '@/app/lib/dueBucket';
 import { useApSettings, type RateDateBasis } from '@/app/hooks/useApSettings';
 import { CurrencyFlag } from './CurrencyChip';
+import { MoneyTrigger } from './Money';
 import { FX_ARROW_PADDING, FX_CARD_CLASS, FX_FLAG_PX, FxArrow, FxHead, FxInset, FxLine, FxLines, FxNote, FxRateType, withCode } from './FxCard';
 
 /* ── An amount on several days' rates (receiving picker) ──────────────
@@ -13,7 +14,7 @@ import { FX_ARROW_PADDING, FX_CARD_CLASS, FX_FLAG_PX, FxArrow, FxHead, FxInset, 
  * comes to in the base currency on the PO date, the receiving date and
  * today. The day the module default uses (Settings, Module defaults) is
  * marked, so the picker shows which rate an invoice will take. Same shared
- * card (FxCard) and trigger as Money. */
+ * card (FxCard) and trigger (the exchange icon, 1 Dec 2026) as Money. */
 
 export type RateDayKind = 'poDate' | 'receivingDate' | 'today';
 
@@ -120,13 +121,7 @@ export function MoneyOnDates({
   return (
     <HoverCard openDelay={200} closeDelay={80}>
       <HoverCardTrigger asChild>
-        <span
-          tabIndex={0}
-          onClick={(e) => e.stopPropagation()}
-          className={`tabular-nums cursor-help underline decoration-dotted decoration-slate-300 underline-offset-[3px] hover:decoration-slate-500 focus-visible:outline-none focus-visible:decoration-primary ${className}`}
-        >
-          {text}
-        </span>
+        <MoneyTrigger className={className}>{text}</MoneyTrigger>
       </HoverCardTrigger>
       <HoverCardContent
         side="top"

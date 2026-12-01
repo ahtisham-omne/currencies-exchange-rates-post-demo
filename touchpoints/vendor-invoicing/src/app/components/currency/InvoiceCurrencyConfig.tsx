@@ -713,40 +713,8 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
                 </p>
               ) : (
                 <>
-                  {/* A corporate rate can be typed where the role may change it. */}
-                  {!readOnly && rateType === 'corporate' && canEditRate && (!useHeld || !!heldRate?.edited) && (
-                    <div
-                      className={`h-10 w-full rounded-lg px-3 flex items-center gap-1.5 text-[13px] bg-white border ${
-                        missing || overLimit ? 'border-red-400 ring-2 ring-red-100' : 'border-border focus-within:border-primary focus-within:ring-1 focus-within:ring-primary/20'
-                      }`}
-                    >
-                      <span className="text-slate-500 whitespace-nowrap shrink-0">1 {currency} = {moneyPrefix(BASE_CURRENCY).trim()}</span>
-                      <input
-                        inputMode="decimal"
-                        aria-label={`Corporate rate, ${BASE_CURRENCY} per 1 ${currency}`}
-                        value={typed ?? (quote.rate != null ? formatRate(quote.rate).replace(/,/g, '') : '')}
-                        placeholder="Enter rate"
-                        onChange={(e) => setTyped(e.target.value.replace(/[^\d.]/g, ''))}
-                        onBlur={() => {
-                          if (typed != null && quote.rate != null && typed.trim() !== '' && Number(typed) === quote.rate) setTyped(null);
-                        }}
-                        className="flex-1 min-w-0 bg-transparent outline-none tabular-nums text-slate-700"
-                        style={{ fontWeight: 500 }}
-                      />
-                      <span className="text-slate-500 shrink-0">{BASE_CURRENCY}</span>
-                      {edited && quote.rate != null && (
-                        <button
-                          type="button"
-                          onClick={() => setTyped(null)}
-                          className="shrink-0 text-slate-400 hover:text-primary cursor-pointer"
-                          title={`Back to the corporate rate, ${formatRate(quote.rate)}`}
-                          aria-label="Reset to the corporate rate"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  )}
+                  {/* No typed corporate rate (1 Dec 2026): corporate rates are set only in
+                    Currency & Exchange Rates; the document uses the one in effect. */}
                   {/* The rate card (POCurrencyConfig's): type and source, the
                       rate and its inverse, then the date line. No lock on the
                       rate (25 Nov 2026). */}
@@ -794,11 +762,10 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
                       <AlertCircle className="w-3 h-3 shrink-0" />
                       {overLimit && limitPct != null
                         ? `More than ±${limitPct}% from the corporate rate, your limit.`
-                        : blockedNoRate
-                          ? `No corporate rate for ${currency} on ${formatRateDate(draftDate)}, and your role can't enter one.`
-                          : rateType === 'corporate' && quote.rate == null
-                            ? `No corporate rate for ${currency} on ${formatRateDate(draftDate)}. Enter the rate to use.`
-                            : 'Enter a rate above zero.'}
+                        : blockedNoRate || (rateType === 'corporate' && quote.rate == null)
+                          ? // Corporate rates are set only in Currency & Exchange Rates (1 Dec 2026).
+                            `No corporate rate for ${currency} on ${formatRateDate(draftDate)}. Finance sets corporate rates in Currency & Exchange Rates; use the daily market rate.`
+                          : 'No rate for this date.'}
                     </p>
                   )}
                 </>

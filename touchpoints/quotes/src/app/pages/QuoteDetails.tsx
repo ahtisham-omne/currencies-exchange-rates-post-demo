@@ -77,8 +77,8 @@ import { summarizeQuote } from '../data/summarizeQuote';
 import { DocCurrencyProvider } from '@/app/components/currency/DocCurrency';
 import type { QuoteCurrencyChange, QuoteCurrencyTotals } from '@/app/components/currency/QuoteCurrencyFields';
 import { QuoteCurrencyConfigDialog } from '@/app/components/currency/QuoteCurrencyConfig';
-import { QuoteCurrencyHeaderControls } from '@/app/components/currency/QuoteCurrencyHeaderControls';
-import { setQuoteView, useQuoteView } from '@/app/components/currency/quoteView';
+import { ShowInSwitch } from '@/app/components/currency/ShowInSwitch';
+import { pageViewFor, receiveView, setShowIn, useShowIn } from '@/app/components/currency/showIn';
 import { CurrencyTag } from '@/app/components/currency/CurrencyChip';
 import { RevertRateBox } from '@/app/components/currency/VersionRateChoice';
 import { useQuoteVersionFx } from '@/app/components/currency/versionMoney';
@@ -192,13 +192,18 @@ export function QuoteDetails({ quoteId: propQuoteId, onBack }: QuoteDetailsProps
      customer's amounts for them stay as they are. */
   const quoteDay = isoDay(quote?.createdDate ?? fx.rateDate);
   const designFx = { currency: fx.currency, rateDate: quoteDay };
-  /* The quote's Currency configuration dialog (Quote Summary's View
-     configuration). The page shows every amount in base by default, the
-     customer's on hover; the header's Base Currency | Customer Currency
-     switch (25 Nov 2026, Line Items toolbar, on a foreign-currency quote) flips that for this
-     quote for the session (quoteView.ts), never an edit. */
+  /* Which currency the quote's amounts show in (1 Dec 2026): the
+     customer's (the default) or the one you receive in, the account the
+     customer pays into. The Line Items' "Show in: Customer Currency |
+     Receive-in Currency" switch sets it for the session (showIn.ts); it
+     controls the whole page, the Quote Summary included, and is a view, never
+     an edit. Received in base it is the base view at the quote's rate; into a
+     third currency's account, estimates at today's direct rate. */
   const viewKey = propQuoteId ?? quote?.id;
-  const quoteView = useQuoteView(viewKey);
+  const quoteShow = useShowIn(viewKey);
+  const receive = receiveView(fx, resolveAccount(fx.currency, fxFields.payToAccount, fxFields.settlementCurrency).currency);
+  const page = pageViewFor(receive, quoteShow);
+  const quoteView = page.view;
   const [currencyConfigOpen, setCurrencyConfigOpen] = useState(false);
   /* The design's line set (QUOTE_LINES) and its demo seeds are written in
      USD: this is what one of those dollars is in the quote's currency. It
@@ -1305,6 +1310,7 @@ export function QuoteDetails({ quoteId: propQuoteId, onBack }: QuoteDetailsProps
       dateLabel={fx.rateDate === quoteDay ? 'quote date' : fx.rateDate > quoteDay ? 'version date' : "original quote's date"}
       role="customer currency"
       view={fx.isBase ? 'base' : quoteView}
+      payIn={page.payIn}
       versionFx={versionFx}
     >
     {/* Page chrome — Partner Management `VendorDetailsPage` parity.
@@ -2265,16 +2271,21 @@ export function QuoteDetails({ quoteId: propQuoteId, onBack }: QuoteDetailsProps
                       onLinesChange={setLiveLines}
                       lineFactor={designFactor}
                       conversion={conversion}
-                      /* Base Currency | Customer Currency (foreign-currency
-                         quotes only), in the Line Items toolbar beside Add
+                      /* "Show in: Customer Currency | Receive-in Currency"
+                         (1 Dec 2026), in the Line Items toolbar beside Add
                          Line Item: a view choice for the session, never an
-                         edit. Moves anywhere by moving this one prop. */
+                         edit; none when the two are the same. Moves anywhere
+                         by moving this one prop. */
                       toolbarExtra={
-                        <QuoteCurrencyHeaderControls
-                          currency={fx.currency}
-                          view={quoteView}
-                          onViewChange={(v) => { if (viewKey) setQuoteView(viewKey, v); }}
-                        />
+                        receive.canSwitch ? (
+                          <ShowInSwitch
+                            customer={receive.customer}
+                            receive={receive.receive}
+                            receiveEstimate={!!receive.cross}
+                            value={quoteShow}
+                            onChange={(v) => { if (viewKey) setShowIn(viewKey, v); }}
+                          />
+                        ) : null
                       }
                     />
                   )}

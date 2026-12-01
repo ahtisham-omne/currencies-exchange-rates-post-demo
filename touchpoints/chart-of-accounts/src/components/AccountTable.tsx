@@ -257,7 +257,9 @@ export const DEFAULT_COLUMNS: ColumnConfig = {
   // Role and Normal balance are both on: an account set up on the wrong side, or
   // classified as the wrong kind, throws off every statement it feeds, and the
   // only place a reader can catch that is a column they can scan.
-  glType: true, role: true, normalBalance: true, currency: false, openingBalance: true, fxBalance: true,
+  // Currency is on: every listing names a record's currency in its Currency
+  // column, shown by default (1 Dec 2026).
+  glType: true, role: true, normalBalance: true, currency: true, openingBalance: true, fxBalance: true,
   runningBalance: true, status: true,
   // Restricted is on: Eli asked for it on the main grid (2026-10-06).
   restricted: true, description: false, dimensions: false, effectiveDate: false, posting: false,

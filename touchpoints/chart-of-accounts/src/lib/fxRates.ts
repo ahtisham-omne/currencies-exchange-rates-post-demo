@@ -141,9 +141,11 @@ export function defaultRateKind(setting: RateSetting | undefined, code: string, 
   return 'mid'
 }
 
-/** Whether the company may type its own rate: only on corporate or manual rates. */
+/** Whether the company may type its own rate: only on the manual setting.
+ *  A corporate rate is set only in Currency & Exchange Rates and is never
+ *  typed on an entry (1 Dec 2026); a daily market rate is read-only. */
 export const canTypeRate = (setting: RateSetting | undefined, kind: RateKind) =>
-  kind !== 'mid' && (setting === 'corporate' || setting === 'manual')
+  kind === 'manual' && setting === 'manual'
 
 /** A posting's stored rate (units per base) as the Currencies way quotes it. */
 export const basePerUnit = (unitsPerBase: number) => (unitsPerBase > 0 ? 1 / unitsPerBase : 0)

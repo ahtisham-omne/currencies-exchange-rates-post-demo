@@ -208,7 +208,7 @@ export interface PdfDocumentData {
   /** Set when the amounts were converted into `currency` (the base
    *  currency) from the document's own: the footnote names the source
    *  currency and the rate. See `pdfDataInBase`. */
-  convertedFrom?: { currency: string; rate: number };
+  convertedFrom?: { currency: string; rate: number; estimate?: boolean };
   /** UOM column header — usually "Unit"; some catalogs use "UOM". */
   unitLabel?: string;
   /** Total number of items in the source SO/Quote (for "1 to 4 of 8"). */
@@ -295,6 +295,19 @@ export function fmtCurrency(n: number, currency = "USD"): string {
  * renders the same either way.
  */
 export function pdfDataInBase(data: PdfDocumentData, from: { currency: string; rate: number }): PdfDocumentData {
+  return pdfDataInCurrency(data, from, BASE_CURRENCY);
+}
+
+/** The same document in `to`, every amount converted at `from.rate` (`to` per
+ *  one unit of the document's currency). Printed in a third currency you
+ *  receive in (the preview's "Show in" switch, 1 Dec 2026) the amounts are
+ *  estimates at today's direct rate, and the document says so. */
+export function pdfDataInCurrency(
+  data: PdfDocumentData,
+  from: { currency: string; rate: number },
+  to: string,
+  estimate = false,
+): PdfDocumentData {
   /* Converted unrounded and rounded once, as each figure is shown
      (fmtCurrency): an item's "qty × price" line then still matches its
      total, and the totals still add up, instead of drifting by a cent
@@ -303,8 +316,8 @@ export function pdfDataInBase(data: PdfDocumentData, from: { currency: string; r
   const cvOpt = (n: number | undefined) => (typeof n === "number" ? cv(n) : n);
   return {
     ...data,
-    currency: BASE_CURRENCY,
-    convertedFrom: { currency: from.currency.toUpperCase(), rate: from.rate },
+    currency: to.toUpperCase(),
+    convertedFrom: { currency: from.currency.toUpperCase(), rate: from.rate, estimate },
     items: data.items.map((it) => ({
       ...it,
       unitPrice: cv(it.unitPrice),
@@ -940,7 +953,7 @@ function PdfPaymentTotals({ data }: { data: PdfDocumentData }) {
           <div>Payment Terms: <span style={{ fontWeight: 700, color: PDF_TOKENS.fg }}>{data.paymentTerms}</span></div>
         )}
         {data.convertedFrom && (
-          <div>Exchange rate: <span style={{ fontWeight: 700, color: PDF_TOKENS.fg }}>{rateSentence(data.convertedFrom.currency, data.convertedFrom.rate, c.toUpperCase())}</span></div>
+          <div>Exchange rate: <span style={{ fontWeight: 700, color: PDF_TOKENS.fg }}>{rateSentence(data.convertedFrom.currency, data.convertedFrom.rate, c.toUpperCase())}{data.convertedFrom.estimate ? " · today's" : ""}</span></div>
         )}
       </div>
       <div style={{ minWidth: 300 }}>
@@ -993,7 +1006,7 @@ function PdfPaymentTotals({ data }: { data: PdfDocumentData }) {
           {/* The document's currency on the total, "Total (USD)", and the
               footnote naming it (Currency Touchpoints Map, 24 Nov 2026). */}
           <span style={{ fontSize: 15, fontWeight: 700 }}>{docCurrencyLabels(c).totalLabel}</span>
-          <span style={{ fontSize: 19, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{fmtCurrency(data.grandTotal, c)}</span>
+          <span style={{ fontSize: 19, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{data.convertedFrom?.estimate ? "≈ " : ""}{fmtCurrency(data.grandTotal, c)}</span>
         </div>
         <div style={{ marginTop: 6, textAlign: "right", fontSize: 11, color: PDF_TOKENS.muted }}>{docCurrencyLabels(c, data.convertedFrom).footnote}</div>
       </div>

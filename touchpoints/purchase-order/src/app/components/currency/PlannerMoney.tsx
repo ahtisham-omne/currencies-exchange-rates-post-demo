@@ -72,7 +72,7 @@ export const formatPlannerUnit = (usd: number, vendorName: string | null | undef
  *  isn't on a PO yet). */
 export function VendorMoney({ value, currency, className }: { value: number; currency: string; className?: string }) {
   // The planner keeps its dotted underline (out of the PO review's scope).
-  return <Money value={value} currency={currency} fx={todayFx(currency)} role="vendor currency" className={className} cue="underline" />;
+  return <Money value={value} currency={currency} fx={todayFx(currency)} role="vendor currency" className={className} cue="underline" card="own" />;
 }
 
 /** A planner price (USD) shown in the vendor's currency. */

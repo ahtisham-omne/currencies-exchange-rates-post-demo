@@ -364,41 +364,6 @@ export function InvoiceExchangeRateField({
             </p>
           </TooltipContent>
         </Tooltip>
-      ) : corporate ? (
-        <div
-          className={`${FIELD} bg-white border ${
-            error || overLimit ? 'border-red-400 ring-2 ring-red-100' : 'border-border focus-within:border-primary focus-within:ring-1 focus-within:ring-primary/20'
-          }`}
-        >
-          {prefix}
-          <input
-            inputMode="decimal"
-            aria-label={`Corporate rate, ${BASE_CURRENCY} per 1 ${currency}`}
-            value={typed ?? (quote.rate != null ? formatRate(quote.rate).replace(/,/g, '') : '')}
-            placeholder="Enter rate"
-            // Keep exactly what's typed (a partial "305.5" must not snap to
-            // the table's "305.50" mid-entry); back to the table's rate
-            // only on leaving the field with the same number.
-            onChange={(e) => onTypedChange(e.target.value.replace(/[^\d.]/g, ''))}
-            onBlur={() => {
-              if (typed != null && quote.rate != null && typed.trim() !== '' && Number(typed) === quote.rate) onTypedChange(null);
-            }}
-            className="flex-1 min-w-0 bg-transparent outline-none tabular-nums text-foreground"
-            style={{ fontWeight: 500 }}
-          />
-          {suffix}
-          {edited && quote.rate != null && (
-            <button
-              type="button"
-              onClick={() => onTypedChange(null)}
-              className="shrink-0 text-slate-400 hover:text-primary cursor-pointer"
-              title={`Back to the corporate rate, ${formatRate(quote.rate)}`}
-              aria-label="Reset to the corporate rate"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
       ) : (
         <Tooltip>
           <TooltipTrigger asChild>
@@ -427,13 +392,13 @@ export function InvoiceExchangeRateField({
         ) : blockedNoRate ? (
           <span className="flex items-center gap-1 text-red-500 truncate" style={{ fontWeight: 500 }}>
             <AlertCircle className="w-3 h-3 shrink-0" />
-            No corporate rate on this date, and your role can’t enter one.
+            No corporate rate on this date. Finance sets corporate rates in Currency &amp; Exchange Rates.
           </span>
         ) : error ? (
           <span className="flex items-center gap-1 text-red-500" style={{ fontWeight: 500 }}>
             <AlertCircle className="w-3 h-3 shrink-0" />
             {corporate && quote.rate == null
-              ? `No corporate rate for ${currency} on ${day}. Enter the rate to use.`
+              ? `No corporate rate for ${currency} on ${day}. Finance sets corporate rates in Currency & Exchange Rates.`
               : 'Enter a rate above zero.'}
           </span>
         ) : (
@@ -442,7 +407,7 @@ export function InvoiceExchangeRateField({
               ? // The provider steps aside for the PO chip (it's in the ⓘ too).
                 <>Daily market rate on {day}{po ? null : <> · <ProviderLink /></>}</>
               : quote.rate == null
-                ? `No corporate rate for ${currency} on ${day}. Enter the rate to use.`
+                ? `No corporate rate for ${currency} on ${day}. Finance sets corporate rates in Currency & Exchange Rates.`
                 : edited
                   ? `Changed from ${formatRate(quote.rate)}, the corporate rate on ${day}`
                   : `Corporate rate in effect on ${day} · ${quote.source.replace(/^Set by/, 'set by')}`}

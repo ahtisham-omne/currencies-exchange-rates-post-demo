@@ -67,7 +67,7 @@ function currencyFullName(code: string): string {
  *  278.5200 PKR." */
 export function docCurrencyLabels(
   currency: string | null | undefined,
-  convertedFrom?: { currency: string; rate: number },
+  convertedFrom?: { currency: string; rate: number; estimate?: boolean },
 ): { code: string; totalLabel: string; footnote: string } {
   const code = (currency || BASE_CURRENCY).toUpperCase();
   const from = convertedFrom?.currency.toUpperCase();
@@ -75,7 +75,10 @@ export function docCurrencyLabels(
     code,
     totalLabel: `Total (${code})`,
     footnote: from && convertedFrom
-      ? `All amounts in ${currencyFullName(code)}, converted from ${currencyFullName(from)} at ${rateSentence(from, convertedFrom.rate)}.`
+      ? convertedFrom.estimate
+        ? // A third currency you receive in (1 Dec 2026): estimates at today's direct rate.
+          `All amounts in ${currencyFullName(code)}, estimated from ${currencyFullName(from)} at ${rateSentence(from, convertedFrom.rate, code)}, today's rate. Your bank uses its own rate when the payment arrives.`
+        : `All amounts in ${currencyFullName(code)}, converted from ${currencyFullName(from)} at ${rateSentence(from, convertedFrom.rate)}.`
       : `All amounts in ${currencyFullName(code)}.`,
   };
 }

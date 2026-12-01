@@ -7,7 +7,7 @@ import { useDiscardGuard } from "./ui/DiscardChangesDialog";
 import type { SalesOrder } from "./types";
 import { Button } from "./ui/Button";
 import {
-  PdfDocument, DEFAULT_SO_TERMS, pdfDataInBase,
+  PdfDocument, DEFAULT_SO_TERMS, pdfDataInBase, pdfDataInCurrency,
   type PdfDocumentData, type PdfLineItem, type PdfAdjustment, type PdfVisibility,
   type PdfLinePricingRule, type PdfLineAdjustment,
 } from "@/app/components/shared/pdfDocument";
@@ -16,8 +16,9 @@ import {
 } from "./soDocumentData";
 import { getExternalLinksList } from "@/app/data/linksRepository";
 import { soFx } from "@/app/currency/soFx";
-import { PrintCurrencySwitch } from "@/app/components/currency/PrintCurrencySwitch";
-import type { DocView } from "@/app/components/currency/docCurrencyContext";
+import { ShowInSwitch } from "@/app/components/currency/ShowInSwitch";
+import { pageViewFor, receiveView, useShowIn, type ShowIn } from "@/app/components/currency/showIn";
+import { soReceiveAccount } from "./soCurrency";
 
 const font: React.CSSProperties = {};
 const caption: React.CSSProperties = { ...font, fontSize: "var(--text-caption)", fontWeight: "var(--font-weight-medium)" };
@@ -111,15 +112,20 @@ export function ExportSOModal({ open, so, onClose }: { open: boolean; so: SalesO
   /* Include-attachments toggle — when true, the download would bundle
      the SO's attachments alongside the PDF (zip). UI only for now. */
   const [includeAttachments, setIncludeAttachments] = useState(false);
-  /* The currency the document downloads in: the customer's by default,
-     each opening starting there, or the base currency at the order's rate
-     (the header's Base Currency | Customer Currency switch). */
-  const [view, setView] = useState<DocView>("document");
-  useEffect(() => {
-    if (open) setView("document");
-  }, [open]);
+  /* The page's own switch, "Show in: Customer Currency | Receive-in
+     Currency" (1 Dec 2026): the document downloads in the customer's
+     currency or the one you receive in (base at the order's rate, a third
+     currency as estimates at today's rate). Each opening starts on what the
+     page shows; none when the two are the same. */
   const fx = soFx(so);
-  const inBase = view === "base" && !fx.isBase;
+  const receive = receiveView(fx, soReceiveAccount(so).currency);
+  const pageShow = useShowIn(`so:${so.id}`);
+  const [show, setShow] = useState<ShowIn>(pageShow);
+  useEffect(() => {
+    if (open) setShow(pageShow);
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const page = pageViewFor(receive, show);
+  const inBase = page.view === "base" && !fx.isBase;
 
   const toggleOption = (key: string) => {
     setOptions(prev => prev.map(o => o.key === key ? { ...o, enabled: !o.enabled } : o));
@@ -199,7 +205,9 @@ export function ExportSOModal({ open, so, onClose }: { open: boolean; so: SalesO
             </div>
           </div>
           <div className="flex items-center" style={{ gap: 8 }}>
-            <PrintCurrencySwitch currency={fx.currency} view={view} onViewChange={setView} />
+            {receive.canSwitch && (
+              <ShowInSwitch customer={receive.customer} receive={receive.receive} receiveEstimate={!!receive.cross} value={show} onChange={setShow} />
+            )}
             {VISIBILITY_OPTIONS_ENABLED && <button
               onClick={() => setShowOptions(!showOptions)}
               className={`flex items-center rounded-lg border transition-colors ${showOptions ? "bg-primary text-primary-foreground border-primary" : "border-border text-foreground-soft hover:bg-secondary"}`}
@@ -410,9 +418,11 @@ export function ExportSOModal({ open, so, onClose }: { open: boolean; so: SalesO
               signature: undefined,
               poweredBy: "Omne ERP",
             };
-            /* In the base currency (the header's switch), every amount
-               converted at the order's rate. */
-            const data = inBase ? pdfDataInBase(docData, fx) : docData;
+            /* In the currency you receive in (the header's switch): base at
+               the order's rate, or a third currency as estimates at today's. */
+            const data = page.payIn
+              ? pdfDataInCurrency(docData, { currency: fx.currency, rate: page.payIn.rate }, page.payIn.currency, true)
+              : inBase ? pdfDataInBase(docData, fx) : docData;
             const visibility: PdfVisibility = {
               brand: showHeader,
               meta: true,

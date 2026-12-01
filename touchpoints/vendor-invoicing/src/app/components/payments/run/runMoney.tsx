@@ -4,6 +4,7 @@ import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/app/components/
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/app/components/ui/tooltip';
 import { highlightText } from '@/app/components/InvoiceDataTable';
 import { CurrencyFlag } from '@/app/components/currency/CurrencyChip';
+import { MoneyTrigger } from '@/app/components/currency/Money';
 import {
   FX_ARROW_PADDING,
   FX_CARD_CLASS,
@@ -109,7 +110,7 @@ export function TotalsCard({ items, basis }: { items: CurrencyAmount[]; basis: T
   );
 }
 
-/** The "≈ base" figure with its hover, Money's dotted-underline affordance.
+/** The "≈ base" figure with its hover, Money's exchange icon (1 Dec 2026).
  *  `children` replaces the text (e.g. a search-highlighted copy of it). */
 export function BaseTotal({
   items,
@@ -130,14 +131,9 @@ export function BaseTotal({
   return (
     <HoverCard openDelay={200} closeDelay={80}>
       <HoverCardTrigger asChild>
-        <span
-          tabIndex={0}
-          onClick={(e) => e.stopPropagation()}
-          className={`tabular-nums whitespace-nowrap cursor-help underline decoration-dotted decoration-slate-300 underline-offset-[3px] hover:decoration-slate-500 focus-visible:outline-none focus-visible:decoration-primary ${className}`}
-          style={style}
-        >
+        <MoneyTrigger className={`whitespace-nowrap ${className}`} style={style}>
           {children ?? approxBase(baseSum(list))}
-        </span>
+        </MoneyTrigger>
       </HoverCardTrigger>
       <HoverCardContent
         side="top"

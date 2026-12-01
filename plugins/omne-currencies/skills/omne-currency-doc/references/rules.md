@@ -45,10 +45,29 @@ credit limit, an item's vendor price) in its own. The base figure is worked
 out at the record's own rate, never at today's rate unless the record has no
 rate yet. Money is always written with its currency's symbol and decimals
 (¥ has none, KWD has three), through the kit. An amount whose hover shows it
-converted has a currency exchange icon after it; the info icon is only for
+converted has a currency exchange icon before it, "⇆ $310,546.00" (1 Dec 2026;
+it was after the amount until then); the info icon is only for
 tooltips that explain (PO review, 30 Nov 2026; quotes and sales orders,
 1 Dec 2026, where it replaced a dotted underline: Nophil asked how a user
-would know the hover is there, so the icon shows on its own).
+would know the hover is there, so the icon shows on its own). On 1 Dec 2026
+this went to every module that shows a vendor's, customer's or partner's
+currency: Partners, Items, Purchase Orders, Quotes, Sales Orders, Vendor
+Invoicing and Vendor Returns; no dotted underline is left on an amount.
+- The hover is the converter card, the same in every module and for either
+  face of the amount (shown in base, or in the party's currency): the base
+  currency on top ("Pakistani Rupee (PKR) · base currency"), "In PKR" with
+  the base figure, the party's amount under "Vendor currency", "Customer
+  currency" or "Partner currency" (or the record's own, "Invoice currency",
+  "Return currency"), then a grey block with the rate, its day, the rate type
+  and its source (1 Dec 2026; it was the PO catalogue's price card). Cards
+  that add up several currencies (a payment run's totals, a partner's
+  amounts rolled up) or show several days' rates (the receiving picker) keep
+  their own body, with the same icon. A total across vendors (the PO cart's
+  Order Summary: Subtotal, Pricing rules, Total) is the converter card with a
+  line per vendor in its own currency, then today's rate for each currency;
+  with one vendor it is the plain card (1 Dec 2026). Procurement Planning keeps its dotted
+  underline and card, as its screens are out of this scope. Chart of Accounts
+  is about an account's currency, not a party's, and is unchanged.
 
 ## 2. Where each amount is shown
 
@@ -65,12 +84,16 @@ partner's own amount under it, and a line under the KPIs says which rate:
 "≈ at today's daily market rate: 1 MXN = ₨16.4300" (Mahreen, 27 Nov 2026; Eli,
 26 Nov 2026: estimates on screen use that day's rate).
 
-**R5. Listings: a Currency column, a tag, and "Show values as" per money
-column.**
-- Every listing has a Currency column with the Currency Library's pill (ISO
-  code and name) (25 Nov 2026).
-- A foreign partner or document carries its currency tag (flag and code)
-  after its name. A base one gets none, except on purchase orders, quotes
+**R5. Listings: a Currency column and "Show values as" per money column.**
+- Every listing table has a Currency column with the Currency Library's pill
+  (ISO code and name), in the default view (25 Nov 2026; on by default in
+  every module, 1 Dec 2026).
+- No currency tag (flag and code) after a name in a listing table, in any
+  module: the Currency column says it (1 Dec 2026, restating an earlier
+  ruling; the purchase orders list had put one after every vendor).
+- The tag stays where there are no columns: card and board views, a detail
+  page's header, pickers. There a foreign partner or document carries it
+  after its name; a base one gets none, except on purchase orders, quotes
   and sales orders, where every vendor and customer has one and a base one's
   is plain grey (PO review, 30 Nov 2026; quotes and sales orders, 1 Dec
   2026). The tag's hover reads "Vendor's currency: US Dollar (USD)".
@@ -99,7 +122,9 @@ unless its document gives a ruling for it.
   right, over every row the filters leave (Mahreen, 27 Nov 2026).
 - Proposed for the purchase orders list (Mahreen, 27 Nov 2026): Amount in
   each PO's own currency, and a "Base Equivalent" column after it with "≈"
-  (a PO is an estimate); a base-currency PO shows its plain amount.
+  (a PO is an estimate); a base-currency PO shows its plain amount. A
+  foreign Amount has the exchange icon, and its hover is the converter card
+  (R2), its "In PKR" the Base Equivalent figure (1 Dec 2026).
 
 **R7. Detail pages: the switch is in the line items toolbar, never the
 header.**
@@ -110,6 +135,27 @@ header.**
   order), Invoice (vendor invoice), Payment (vendor payment).
 - Tooltips: "Show amounts in your base currency." and "Show amounts in the
   currency set for this <document>."
+- A purchase order's switch is "Show in: Vendor Currency | Pay-in Currency"
+  instead (1 Dec 2026): the vendor's currency, selected by default, or the
+  currency you pay in (the pay-from account's). The labels are generic, not
+  the codes; each tooltip names its code. Hidden when the two are the same (a USD vendor paid
+  from a USD account; a PKR PO paid in PKR). It controls the whole page,
+  line items and Order Summary alike; the summary has no switch of its own.
+  Paid in base it is the base view, at the PO's rate; paid from a third
+  currency's account every amount is an estimate at today's direct rate,
+  "≈ C$8,684.44". Tooltips: "Show amounts in USD, the vendor's currency."
+  and "Show amounts in PKR, the currency you pay in (your base currency)."
+- Quotes and sales orders have the same switch (1 Dec 2026): "Show in:
+  Customer Currency | Receive-in Currency", the customer's currency or the
+  currency of the account the customer pays into ("You receive in"). Same
+  rules: customer's by default, hidden when the two are the same, the whole
+  page (line items and the summary, which keeps the exchange icon only on its
+  total), base at the document's rate, a third currency's account as
+  estimates at today's direct rate. Their Currency information and
+  Currency configuration follow the PO's (R10): "You receive in" names the
+  account, "You receive ≈ ₨…" replaces "Base equivalent" for a base
+  account, "Configure currency", no Base equivalent in the dialog, and a
+  third currency's account gets the USD to CAD rate card and Compare rates.
 - Orders (purchase orders, quotes, sales orders) open in the document's own
   currency, the vendor's or the customer's: Mahreen's 27 Nov 2026 designs show
   their lines that way, and Nophil found the vendor's currency invisible.
@@ -157,7 +203,15 @@ Summary (or above Total Due / Total Payment on a create screen): the
 uppercase "Currency information" label, rows (the document's own: Vendor
 receives, Customer pays, You pay in, Base equivalent, FX variance), the
 Exchange rate row with its rate type chip and what its day is ("PO date"),
-then "View currency configuration". No lock chip on the block (25 Nov 2026).
+then "Configure currency" (1 Dec 2026; it was "View currency
+configuration"). No lock chip on the block (25 Nov 2026).
+On a purchase order (1 Dec 2026): You pay in names the account, "1010 ·
+JPMorgan Operating · PKR"; estimates read "≈ ₨47,278.77", no code after
+them; the Exchange rate reads "1 USD = ₨278.52", two decimals and no code
+(a rate under 1 keeps its four). Paid from a base-currency account, the
+base figure is what you pay, so "Base equivalent" becomes "You pay
+≈ ₨47,278.77"; from an account in the vendor's currency it stays "Base
+equivalent".
 Paying from a third currency's account, it reads (Mahreen, 27 Nov 2026):
 Vendor receives "$10,000.00 [USD]" · You pay in "1075 · CAD Settlement" ·
 You pay "≈ C$13,935.00" · Exchange rate "1 USD = 1.3935 CAD" with the rate
@@ -167,9 +221,19 @@ locks what the vendor billed: "Vendor invoiced AED 43,400.00" with a lock
 icon and "From the vendor's invoice GF-7781" under it; the rate says
 "Posting date Nov 25, 2026" and the base equivalent "Follows the posting
 date's rate" (Mahreen, 27 Nov 2026).
-In a purchase order's Currency configuration, under Base equivalent: "Nothing
-posts from a PO. The receipt, bill, and payment each use the rate on their
-own date." (PO review, 30 Nov 2026).
+A purchase order's Currency configuration had a Base equivalent section with
+"Nothing posts from a PO. The receipt, bill, and payment each use the rate on
+their own date." (PO review, 30 Nov 2026). It is gone (1 Dec 2026): the base
+amount shows in the Order Summary's Currency information and on the POs
+list. Paid from a third currency's account, the dialog is about the pair you
+pay across: You pay in shows "≈ C$8,684.44 from 1075 · CAD Settlement" (no
+code after the amount, no rate line) and "Your bank uses its own rate when
+you pay."; the Exchange rate card shows "1 USD = C$1.3935" with "1 CAD =
+$0.7176" under it; the Daily market rate | Corporate rate switch and Compare
+rates apply to USD to CAD. A corporate pair takes each side's corporate rate,
+or its daily market rate where none is set, and Compare rates says which
+("No corporate rate is set for CAD, so its daily market rate is used."). No
+corporate rate is typed for a pair.
 A base-currency document shows one line instead: "PKR is the base currency,
 so there's no conversion." No Currency button in the page header (25 Nov
 2026).
@@ -208,10 +272,17 @@ during the day.
   later as a tab of their own.
 - The company's default is the daily market rate (Company Setup › Default
   Exchange Rate). Purple for the daily market rate, amber for corporate. A
-  day with no corporate rate falls back to the daily market rate. Changing a
-  rate on a transaction is allowed only when the company uses corporate rates
-  (Eli, 8 Apr 2026, spec Part 3.5); the bank's own rate on a payment is not
-  that (R20).
+  day with no corporate rate falls back to the daily market rate.
+- A corporate rate is set and changed only in Currency & Exchange Rates
+  (1 Dec 2026). No touchpoint types one: a PO, quote, sales order, invoice,
+  return or journal entry takes the corporate rate in effect, read-only, and
+  says where it comes from ("Set by Ahtisham Ahmad"). Where none is set the
+  screen says so ("No corporate rate set for USD. Finance sets one in
+  Currency & Exchange Rates.") and the daily market rate is the choice. This
+  replaces the earlier allowance to change a rate on a transaction when the
+  company uses corporate rates (Eli, 8 Apr 2026, spec Part 3.5). A journal
+  entry types a rate only on the company's manual setting, which has no
+  rate feed; the bank's own rate on a payment is not a corporate rate (R20).
 
 **R14. Each document takes its rate on the day it posts.** Eli, 26 Nov 2026,
 as GAAP has it: someone getting to an entry late doesn't get today's rate.
@@ -308,9 +379,11 @@ own rate applies. Recording such a payment shows only "1 USD = 1.3935 CAD ·
 Daily market rate · Dec 05, 2026" and the bank's rate in CAD (Mahreen,
 27 Nov 2026).
 
-A purchase order's Order Summary has a switch at its top, on the Total
+A purchase order's Order Summary had a switch at its top, on the Total
 Amount row: the currency the page shows | the pay-from account's, "USD | CAD"
-(PO review, 30 Nov 2026). In the account's currency the total, subtotal,
+(PO review, 30 Nov 2026). Since 1 Dec 2026 the Line Items' "Show in" switch
+(R7) does this for the whole page, and only the Total keeps the exchange icon;
+Subtotal, pricing rules and one-time adjustments read plainly. In the account's currency the total, subtotal,
 pricing rules and one-time adjustments read "≈ C$8,684.44" at today's direct
 rate, the rate "You pay" uses, each with the exchange icon and, on hover, the
 PO's amount, the rate and the estimate note; from a base account, at the PO's
@@ -347,7 +420,15 @@ hover says what it was converted at. A posted figure is final and wears no
 **R22. Print in the document's currency, with a switch to base.** The
 printed or downloaded document defaults to the partner's currency (it is
 their document). The preview has "Base Currency | <Party> Currency" (25 Nov
-2026). In base, every amount prints in base at the document's rate, with an
+2026). Purchase orders, quotes and sales orders have the page's own switch
+in the preview instead (1 Dec 2026): "Show in: Vendor Currency | Pay-in
+Currency" or "Show in: Customer Currency | Receive-in Currency", opening on
+what the page shows. Printed in a third currency (the account's) every
+amount is an estimate at today's rate: the total wears "≈", the Exchange
+rate line ends "· today's", and the footnote reads "All amounts in Canadian
+Dollars (CAD), estimated from United States Dollars (USD) at 1 USD = 1.3935
+CAD, today's rate. Your bank uses its own rate when you pay." (or "…when
+the payment arrives." on a quote or sales order). In base, every amount prints in base at the document's rate, with an
 Exchange rate line, a total that names its currency ("Grand Total (PKR)") and
 the footnote "All amounts in Pakistani Rupees (PKR), converted from United
 States Dollars (USD) at 1 USD = ₨278.5200 PKR." In the partner's currency the

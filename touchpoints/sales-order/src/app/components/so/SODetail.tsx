@@ -77,14 +77,15 @@ import {
 import { DateEditModal, type SODateType, type DateConfig } from "./ui/DateEditModal";
 import type { SOLine, CancellationReason, SOPriority } from "./types";
 import { DocCurrencyProvider } from "@/app/components/currency/DocCurrency";
-import { SOCurrencyViewSwitch, SOHeaderCustomer } from "@/app/components/currency/SOCurrencyHeaderControls";
+import { SOHeaderCustomer } from "@/app/components/currency/SOCurrencyHeaderControls";
+import { ShowInSwitch } from "@/app/components/currency/ShowInSwitch";
 import type { DocView } from "@/app/components/currency/docCurrencyContext";
-import { setDocView, useDocViewOf } from "@/app/components/currency/docView";
+import { pageViewFor, receiveView, setShowIn, useShowIn } from "@/app/components/currency/showIn";
 import { BASE_CURRENCY } from "@/app/currency/currencies";
 import { formatMoney } from "@/app/currency/money";
 import { toBase } from "@/app/currency/rates";
 import { DESIGN_CURRENCY, convertOn, roundTo, ruleAmountFactor, soFx } from "@/app/currency/soFx";
-import type { VersionRateChoice } from "./soCurrency";
+import { soReceiveAccount, type VersionRateChoice } from "./soCurrency";
 import { ARCHIVABLE_STATES } from "./types";
 import { getLineItemImage } from "./lineItemImage";
 import { InactiveItemsWarningModal, type InactiveWarningMode } from "../shared/InactiveItemsWarningModal";
@@ -153,15 +154,19 @@ export function SODetail() {
   });
 
   const [activeTab, setActiveTab] = useState("lines");
-  /* Which currency the page's amounts show in: the customer's by default
-     (27 Nov 2026, D1; base before), the base amount and the rate on hover.
-     The Base Currency | Customer Currency switch (25 Nov 2026, in the Line Items toolbar, only on an order
-     in a foreign currency) flips it; the choice is kept per order for the
-     session (docView.ts), never an edit. The order's Currency Configuration
-     dialog opens from the summary's currency card. */
+  /* Which currency the page's amounts show in (1 Dec 2026): the customer's
+     (the default) or the one you receive in, the account the customer pays
+     into. The Line Items' "Show in: Customer Currency | Receive-in Currency"
+     switch sets it per order for the session (showIn.ts); it controls the
+     whole page, the Order Summary included, and is a view, never an edit.
+     Received in base it is the base view at the order's rate; into a third
+     currency's account, estimates at today's direct rate. The order's
+     Currency Configuration dialog opens from the summary's currency card. */
   const soViewKey = so ? `so:${so.id}` : undefined;
-  const soView: DocView = useDocViewOf(soViewKey);
-  const setSoView = (v: DocView) => { if (soViewKey) setDocView(soViewKey, v); };
+  const soShow = useShowIn(soViewKey);
+  const receive = so && fx ? receiveView(fx, soReceiveAccount(so).currency) : null;
+  const page = receive ? pageViewFor(receive, soShow) : null;
+  const soView: DocView = page?.view ?? "document";
   const [currencyConfigOpen, setCurrencyConfigOpen] = useState(false);
 
   /* Track the right sidebar's live height so the Attachments tab card
@@ -429,7 +434,9 @@ export function SODetail() {
   /* An order amount in the currency the page shows, for the toasts
      and version prompts this page writes itself. */
   const pageMoney = (n: number) =>
-    soView === "base" && fx && !fx.isBase ? formatMoney(toBase(n, fx.rate), BASE_CURRENCY) : formatMoney(n, so.currency);
+    page?.payIn
+      ? `≈ ${formatMoney(n * page.payIn.rate, page.payIn.currency)}`
+      : soView === "base" && fx && !fx.isBase ? formatMoney(toBase(n, fx.rate), BASE_CURRENCY) : formatMoney(n, so.currency);
   const totalIsNegative = projectedTotal < 0;
   const blockTransitionIfNegative = (intent: string): boolean => {
     if (!totalIsNegative) return false;
@@ -612,7 +619,7 @@ export function SODetail() {
   /* ── Stepper uses resolvedStepIdx from above ── */
 
   return (
-    <DocCurrencyProvider currency={fx!.currency} fx={fx!.isBase ? null : fx} rateDate={fx!.rateDate} dateLabel="order date" role="customer currency" view={soView}>
+    <DocCurrencyProvider currency={fx!.currency} fx={fx!.isBase ? null : fx} rateDate={fx!.rateDate} dateLabel="order date" role="customer currency" view={soView} payIn={page?.payIn ?? null}>
       {/* Page container — Partner Management `VendorDetailsPage` parity.
           The OUTER wrapper spans the full width of the AppLayout's
           `<main>` scroll container and paints a slate-50 page
@@ -1756,10 +1763,20 @@ export function SODetail() {
             <div className="flex-1 flex flex-col min-h-0" style={{ paddingTop: 0 }}>
             {activeTab === "lines" && (
               <SOLineGrid so={so} pricingAPI={pricingAPI} adjustmentsAPI={adjustmentsAPI}
-                /* Base Currency | Customer Currency: the Line Items
-                   toolbar's right-hand group (25 Nov 2026; not the
-                   header). Only on an order in a foreign currency. */
-                toolbarView={<SOCurrencyViewSwitch currency={fx!.currency} view={soView} onViewChange={setSoView} />}
+                /* "Show in: Customer Currency | Receive-in Currency"
+                   (1 Dec 2026): the Line Items toolbar's right-hand group
+                   (not the header). None when the two are the same. */
+                toolbarView={
+                  receive?.canSwitch ? (
+                    <ShowInSwitch
+                      customer={receive.customer}
+                      receive={receive.receive}
+                      receiveEstimate={!!receive.cross}
+                      value={soShow}
+                      onChange={(v) => { if (soViewKey) setShowIn(soViewKey, v); }}
+                    />
+                  ) : null
+                }
                 onAddLine={() => {
                   if (requiresNewDraftFirst(so.status)) {
                     setPendingVersionChange({ fieldLabel: "Add Line Item", action: () => setShowAddLine(true) });

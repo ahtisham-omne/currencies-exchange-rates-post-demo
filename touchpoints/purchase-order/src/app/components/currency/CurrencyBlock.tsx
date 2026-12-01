@@ -28,6 +28,15 @@ export const withCode = (n: number, code: string) => {
 export const blockRateText = (code: string, rate: number, to: string = BASE_CURRENCY) =>
   `1 ${code} = ${moneyPrefix(to)}${formatRate(rate)} ${to}`;
 
+/** "1 USD = ₨278.52": Currency information's Exchange rate row (1 Dec 2026),
+ *  two decimals and no code after it. A rate under 1 keeps the four (or six)
+ *  it is stored to, so "1 JPY = ₨1.92" but "1 KRW = ₨0.1912" and the figure
+ *  never rounds to nothing. */
+export const blockRateShort = (code: string, rate: number, to: string = BASE_CURRENCY) =>
+  `1 ${code} = ${moneyPrefix(to)}${
+    Math.abs(rate) >= 1 ? rate.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : formatRate(rate)
+  }`;
+
 export function RateTypeChip({ type }: { type: RateType }) {
   return (
     <span
@@ -165,7 +174,7 @@ export function CurrencyBlock({
               <p className="text-slate-400 shrink-0 pt-0.5" style={{ fontSize: 10, fontWeight: 500 }}>Exchange rate</p>
               <div className="flex flex-col items-end min-w-0">
               <p className="flex flex-wrap items-center justify-end gap-x-1.5 gap-y-1 text-slate-700 tabular-nums text-right" style={{ fontSize: 12, fontWeight: 500 }}>
-                <span className="whitespace-nowrap">{blockRateText(rate.code, rate.rate, rate.to)}</span>
+                <span className="whitespace-nowrap">{blockRateShort(rate.code, rate.rate, rate.to)}</span>
                 {rateType &&
                   (rateTypeTip ? (
                     <Tooltip delayDuration={200}>

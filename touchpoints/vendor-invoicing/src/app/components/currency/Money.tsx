@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { ArrowLeftRight } from 'lucide-react';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/app/components/ui/hover-card';
 import { BASE_CURRENCY, getCurrency, isBaseCurrency } from '@/app/currency/currencies';
 import { formatMoney, formatRateDate, rateSentence } from '@/app/currency/money';
@@ -8,7 +9,7 @@ import { CurrencyFlag } from './CurrencyChip';
 import { FX_ARROW_PADDING, FX_CARD_CLASS, FX_FLAG_PX, FxAlert, FxArrow, FxHead, FxInset, FxLine, FxLines, FxNote, FxRateType, withCode } from './FxCard';
 
 /* ── Money with its rate ──────────────────────────────────────────────
- * An amount in a foreign currency wears a dotted underline, and hovering it
+ * An amount in a foreign currency has the currency exchange icon after it, and hovering it
  * shows what it is in the base currency, at which rate, of which type, and for
  * which day. Base-currency amounts are plain text. The card is the shared
  * currency card (FxCard), so it reads the same as the Partners and Chart of
@@ -19,7 +20,14 @@ import { FX_ARROW_PADDING, FX_CARD_CLASS, FX_FLAG_PX, FxAlert, FxArrow, FxHead, 
  *  - BaseMoney: the amount in the base currency, the vendor's on hover. This
  *    is the default face on lists and documents; the header's Base Currency |
  *    Vendor Currency toggle (CurrencyHeaderControls) switches a document to
- *    Money. DocMoney (DocCurrency.tsx) picks the face from the page's view. */
+ *    Money. DocMoney (DocCurrency.tsx) picks the face from the page's view.
+ *
+ * Every hover that converts is the converter card (BaseMoneyCard, 1 Dec
+ * 2026), whichever face the amount shows: the base currency on top, the
+ * amount in it, the party's amount, then the rate. One card in every module. */
+
+/** "vendor currency" → "Vendor currency", for the card's line label. */
+const sentenceCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export type MoneyFx = Pick<InvoiceFx, 'rate' | 'rateType' | 'rateDate' | 'source' | 'provisional'> &
   Partial<Pick<InvoiceFx, 'dateLabel'>>;
@@ -89,7 +97,7 @@ export function BaseMoneyCard({
       <FxHead flag={<CurrencyFlag code={BASE_CURRENCY} size={FX_FLAG_PX} />} name={base?.name ?? BASE_CURRENCY} code={BASE_CURRENCY} role="base currency" />
       <FxLines>
         <FxLine strong label={`In ${BASE_CURRENCY}`} value={withCode(formatMoney(toBase(value, fx.rate), BASE_CURRENCY), BASE_CURRENCY)} />
-        <FxLine label={role} value={withCode(formatMoney(value, currency), currency)} />
+        <FxLine label={sentenceCase(role)} value={withCode(formatMoney(value, currency), currency)} />
       </FxLines>
       <FxInset>
         <FxNote>At {rateSentence(currency, fx.rate)} · {rateDayText(fx, dateLabel)}</FxNote>
@@ -100,17 +108,33 @@ export function BaseMoneyCard({
   );
 }
 
-const TRIGGER_CLASS =
-  'tabular-nums cursor-help underline decoration-dotted decoration-slate-300 underline-offset-[3px] hover:decoration-slate-500 focus-visible:outline-none focus-visible:decoration-primary';
+/** The hover's trigger: the currency exchange icon, then the amount (1 Dec
+ *  2026: the icon on every converted amount, in every module, before it,
+ *  "⇆ $310,546.00"; it replaced a dotted underline). */
+export const MoneyTrigger = React.forwardRef<HTMLSpanElement, { className?: string; style?: React.CSSProperties; children: React.ReactNode } & React.HTMLAttributes<HTMLSpanElement>>(
+  function MoneyTrigger({ className = '', style, children, ...rest }, ref) {
+    return (
+      <span
+        ref={ref}
+        tabIndex={0}
+        style={style}
+        {...rest}
+        onClick={(e) => e.stopPropagation()}
+        className={`group/fx inline-flex items-center gap-1.5 tabular-nums cursor-help rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/30 ${className}`}
+      >
+        <ArrowLeftRight className="w-3 h-3 shrink-0 text-slate-400 transition-colors group-hover/fx:text-primary group-focus-visible/fx:text-primary" aria-label="Converted amount on hover" />
+        <span>{children}</span>
+      </span>
+    );
+  },
+);
 
-/** The dotted trigger and the shared card around a hover body. */
+/** The icon trigger and the shared card around a hover body. */
 function FxHover({ text, className, children }: { text: React.ReactNode; className: string; children: React.ReactNode }) {
   return (
     <HoverCard openDelay={200} closeDelay={80}>
       <HoverCardTrigger asChild>
-        <span tabIndex={0} onClick={(e) => e.stopPropagation()} className={`${TRIGGER_CLASS} ${className}`}>
-          {text}
-        </span>
+        <MoneyTrigger className={className}>{text}</MoneyTrigger>
       </HoverCardTrigger>
       <HoverCardContent
         side="top"
@@ -128,7 +152,7 @@ function FxHover({ text, className, children }: { text: React.ReactNode; classNa
 
 /**
  * An amount kept in `currency`, shown in the base currency. A foreign one
- * gets the dotted underline and a hover with the vendor's amount and the
+ * gets the exchange icon and a hover with the vendor's amount and the
  * rate; a base one is plain text. `children` replaces the rendered text
  * (e.g. a search-highlighted or compact copy of it); the hover stays the same.
  */
@@ -165,7 +189,7 @@ export function BaseMoney({
 
 /**
  * An amount in its currency. With `fx` and a foreign currency, it gets the
- * dotted underline and the rate hover. `children` replaces the rendered text
+ * exchange icon and the converter card. `children` replaces the rendered text
  * (e.g. a search-highlighted copy of it); the hover stays the same.
  */
 export function Money({
@@ -174,7 +198,7 @@ export function Money({
   fx,
   className = '',
   dateLabel,
-  role = 'invoice currency',
+  role = 'Vendor currency',
   children,
 }: {
   value: number;
@@ -192,7 +216,7 @@ export function Money({
   }
   return (
     <FxHover text={text} className={className}>
-      <MoneyCard value={value} currency={code} fx={fx} dateLabel={dateLabel} role={role} />
+      <BaseMoneyCard value={value} currency={code} fx={fx} dateLabel={dateLabel} role={role} />
     </FxHover>
   );
 }

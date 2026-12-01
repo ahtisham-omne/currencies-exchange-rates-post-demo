@@ -8,8 +8,9 @@ import type { MoneyFx } from "./Money";
  * A PO's amounts are kept in its currency, the vendor's (spec 4.2, 4.3), at a
  * rate to the base currency taken on the PO date. The page shows them in that
  * currency (D1, 27 Nov 2026: order line items open in the document's
- * currency); the Line Items' Base Currency | Vendor Currency switch
- * (`view`) shows them in base, the vendor's amount riding the hover. The PO
+ * currency); the Line Items' "Show in" switch (1 Dec 2026) shows
+ * them in the currency you pay in: base (`view`), the vendor's amount riding
+ * the hover, or a third currency as estimates (`payIn`). The PO
  * page puts the currency, its rate and the view here so the pieces (line
  * rows, hover cards, rule and adjustment modals) don't each need a prop; the
  * cart does the same for each vendor group. Outside a provider, amounts are in base. */
@@ -52,20 +53,26 @@ export function docInBase(doc: DocCurrency): boolean {
 /** The shown currency, and the conversions between it and the document's. */
 export function useDocView() {
   const doc = useDocCurrency();
-  const inBase = docInBase(doc);
-  const rate = doc.fx?.rate ?? 1;
-  const viewCurrency = inBase ? BASE_CURRENCY : doc.currency;
+  // The currency you pay in, when it is a third one (the page's "Show in"
+  // switch, 1 Dec 2026): estimates at today's direct rate.
+  const payIn = doc.payIn ?? null;
+  const inBase = !payIn && docInBase(doc);
+  const rate = payIn ? payIn.rate : doc.fx?.rate ?? 1;
+  const converted = inBase || !!payIn;
+  const viewCurrency = payIn ? payIn.currency.toUpperCase() : inBase ? BASE_CURRENCY : doc.currency;
   return React.useMemo(
     () => ({
       inBase,
+      /** Shown in another currency than the document's (base, or the one you pay in). */
+      converted,
       viewCurrency,
       decimals: currencyDecimals(viewCurrency),
       /** A document amount, in the shown currency. */
-      toView: (n: number) => (inBase ? toBase(n, rate) : n),
+      toView: (n: number) => (converted ? toBase(n, rate) : n),
       /** An amount typed in the shown currency, back in the document's. */
-      fromView: (n: number) => (inBase ? (rate > 0 ? n / rate : n) : n),
+      fromView: (n: number) => (converted ? (rate > 0 ? n / rate : n) : n),
     }),
-    [inBase, viewCurrency, rate],
+    [inBase, converted, viewCurrency, rate],
   );
 }
 
@@ -79,12 +86,13 @@ export function useDocMoney(): (value: number) => string {
  *  base view, base in the vendor's); null when there's only one. */
 export function useDocOtherText(): (value: number) => string | null {
   const doc = useDocCurrency();
-  const inBase = docInBase(doc);
+  // Shown in another currency (base, or the one you pay in): the other is the vendor's.
+  const converted = !!doc.payIn || docInBase(doc);
   const rate = doc.fx?.rate ?? 1;
-  const single = !doc.fx || isBaseCurrency(doc.currency);
+  const single = !doc.payIn && (!doc.fx || isBaseCurrency(doc.currency));
   return React.useCallback(
     (value: number) =>
-      single ? null : inBase ? `≈ ${formatMoney(value, doc.currency)}` : `≈ ${formatMoney(toBase(value, rate), BASE_CURRENCY)}`,
-    [single, inBase, doc.currency, rate],
+      single ? null : converted ? `≈ ${formatMoney(value, doc.currency)}` : `≈ ${formatMoney(toBase(value, rate), BASE_CURRENCY)}`,
+    [single, converted, doc.currency, rate],
   );
 }

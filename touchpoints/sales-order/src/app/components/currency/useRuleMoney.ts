@@ -18,7 +18,8 @@ type TierAmount = Pick<PricingRuleTier, "rate" | "unit">;
 export function useRuleMoney() {
   const { currency, fx } = useDocCurrency();
   const view = useDocView();
-  const inBase = view.inBase;
+  // Shown in base or in the currency you receive in: the other figure is the customer's.
+  const inBase = view.converted;
   // Outside an SO (no rate yet) today's rate stands in.
   const rate = fx?.rate ?? todayRate(currency);
   const factor = ruleAmountFactor({ currency, rate });

@@ -10,9 +10,9 @@ import { FX_ARROW_PADDING, FX_CARD_CLASS, FX_FLAG_PX, FxArrow, FxHead, FxInset, 
 import { MoneyTrigger } from './Money';
 
 /* ── An amount in the currency you pay in ─────────────────────────────
- * PO review, 30 Nov 2026 (point 6): the Order Summary's USD | CAD switch
- * shows the summary in the vendor's currency or in the currency of the
- * account the PO is paid from. When that is a third currency (a USD PO paid
+ * The Line Items' "Show in" switch (1 Dec 2026; until then the
+ * Order Summary's own) shows the PO page in the vendor's currency or in the
+ * currency of the account the PO is paid from. When that is a third currency (a USD PO paid
  * from a CAD account), each amount is an estimate at today's direct rate,
  * the rate Currency information's "You pay" uses (payFromCross): "≈ C$1,234.56",
  * with the exchange icon, and on hover the PO's amount, the rate and the

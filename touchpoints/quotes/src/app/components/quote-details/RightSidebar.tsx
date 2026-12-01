@@ -654,9 +654,9 @@ export function RightSidebar({
   currencyQuoteDay,
   onViewCurrencyConfig,
 }: RightSidebarProps) {
-  /* Whole amounts as the design shows them, in the page's currency: base
-     by default, the customer's with the Line Items toolbar's Base Currency |
-     Customer Currency switch; the other one is on hover (DocMoney). */
+  /* Whole amounts as the design shows them, in the page's currency: the
+     customer's by default, or the one you receive in with the Line Items
+     toolbar's "Show in" switch (1 Dec 2026); the other one is on hover (DocMoney). */
   const fmtCurrency = useDocWhole();
   // ── Collapse state (sub-sections) ──
   const [showAddressDetail, setShowAddressDetail] = useState(false);
@@ -1537,7 +1537,9 @@ export function RightSidebar({
               className="text-slate-700 tracking-tight tabular-nums"
               style={{ fontSize: 20, fontWeight: 700, lineHeight: 1.2, fontFamily: 'Inter, system-ui, sans-serif' }}
             >
-              {/* In the page's currency, the other one on hover. */}
+              {/* In the page's currency, the other one on hover. Only the Grand
+                  Total keeps the exchange icon; the rows under it read plainly
+                  (1 Dec 2026, as Purchase Orders has it). */}
               <DocMoney value={liveGrandTotal}>{fmtCurrency(liveGrandTotal)}</DocMoney>
             </p>
             {/* The line count, as the Line Items card counts them (27 Nov
@@ -1553,7 +1555,7 @@ export function RightSidebar({
             <div className="flex items-center justify-between">
               <p className="text-slate-400" style={{ fontSize: 10, fontWeight: 400, fontFamily: 'Inter, system-ui, sans-serif' }}>Subtotal</p>
               <p className="text-slate-700 tabular-nums" style={{ fontSize: 12, fontWeight: 500, fontFamily: 'Inter, system-ui, sans-serif' }}>
-                <DocMoney value={subtotal}>{fmtCurrency(subtotal)}</DocMoney>
+                <DocMoney value={subtotal} plain>{fmtCurrency(subtotal)}</DocMoney>
               </p>
             </div>
 
@@ -1574,7 +1576,7 @@ export function RightSidebar({
                     color: pricingRulesNet > 0 ? '#7C3AED' : pricingRulesNet < 0 ? 'var(--success)' : '#475569',
                   }}
                 >
-                  <DocMoney value={pricingRulesNet}>{pricingRulesNet > 0 ? '+' : pricingRulesNet < 0 ? '-' : ''}{fmtCurrency(Math.abs(pricingRulesNet))}</DocMoney>
+                  <DocMoney value={pricingRulesNet} plain>{pricingRulesNet > 0 ? '+' : pricingRulesNet < 0 ? '-' : ''}{fmtCurrency(Math.abs(pricingRulesNet))}</DocMoney>
                 </p>
               </div>
               {hasPricingRules ? (
@@ -1615,7 +1617,7 @@ export function RightSidebar({
                     color: adjustmentNet > 0 ? '#7C3AED' : adjustmentNet < 0 ? 'var(--success)' : '#475569',
                   }}
                 >
-                  <DocMoney value={adjustmentNet}>{adjustmentNet > 0 ? '+' : adjustmentNet < 0 ? '-' : ''}{fmtCurrency(Math.abs(adjustmentNet))}</DocMoney>
+                  <DocMoney value={adjustmentNet} plain>{adjustmentNet > 0 ? '+' : adjustmentNet < 0 ? '-' : ''}{fmtCurrency(Math.abs(adjustmentNet))}</DocMoney>
                 </p>
               </div>
               {hasAdjustments ? (

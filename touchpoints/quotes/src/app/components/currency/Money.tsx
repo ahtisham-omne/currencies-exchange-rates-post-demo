@@ -16,10 +16,18 @@ import { FX_ARROW_PADDING, FX_CARD_CLASS, FX_FLAG_PX, FxArrow, FxHead, FxInset, 
  * shows what it is in the base currency, at which rate, of which type, and for
  * which day. Base-currency amounts are plain text. The card is the shared
  * currency card (FxCard), so it reads the same as the Partners and Chart of
- * Accounts cards. */
+ * Accounts cards.
+ *
+ * Every hover that converts is the converter card (BaseMoneyCard, 1 Dec
+ * 2026), whichever face the amount shows: the base currency on top, the
+ * amount in it, the party's amount, then the rate. One card in every module. */
 
-/** The hover's trigger: the amount, then the exchange icon. */
-const MoneyTrigger = React.forwardRef<HTMLSpanElement, { className: string; style?: React.CSSProperties; children: React.ReactNode } & React.HTMLAttributes<HTMLSpanElement>>(
+/** "vendor currency" → "Vendor currency", for the card's line label. */
+const sentenceCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** The hover's trigger: the exchange icon, then the amount (1 Dec 2026:
+ *  the icon leads, "⇆ $310,546.00"). */
+export const MoneyTrigger = React.forwardRef<HTMLSpanElement, { className: string; style?: React.CSSProperties; children: React.ReactNode } & React.HTMLAttributes<HTMLSpanElement>>(
   function MoneyTrigger({ className, style, children, ...rest }, ref) {
     return (
       <span
@@ -27,10 +35,10 @@ const MoneyTrigger = React.forwardRef<HTMLSpanElement, { className: string; styl
         tabIndex={0}
         style={style}
         {...rest}
-        className={`group/fx inline-flex items-center gap-1 tabular-nums cursor-help rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/30 ${className}`}
+        className={`group/fx inline-flex items-center gap-1.5 tabular-nums cursor-help rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/30 ${className}`}
       >
-        <span>{children}</span>
         <ArrowLeftRight className="w-3 h-3 shrink-0 text-slate-400 transition-colors group-hover/fx:text-primary group-focus-visible/fx:text-primary" aria-label="Converted amount on hover" />
+        <span>{children}</span>
       </span>
     );
   },
@@ -99,7 +107,7 @@ export function BaseMoneyCard({
       <FxHead flag={<CurrencyFlag code={BASE_CURRENCY} size={FX_FLAG_PX} />} name={base?.name ?? BASE_CURRENCY} code={BASE_CURRENCY} role="base currency" />
       <FxLines>
         <FxLine strong label={`In ${BASE_CURRENCY}`} value={withCode(formatMoney(toBase(value, fx.rate), BASE_CURRENCY), BASE_CURRENCY)} />
-        <FxLine label={role} value={withCode(formatMoney(value, currency), currency)} />
+        <FxLine label={sentenceCase(role)} value={withCode(formatMoney(value, currency), currency)} />
       </FxLines>
       <FxInset>
         <FxNote>At {rateSentence(currency, fx.rate)} · {day}</FxNote>
@@ -111,7 +119,7 @@ export function BaseMoneyCard({
 
 /**
  * An amount kept in `currency`, shown in the base currency. A foreign one
- * gets the dotted underline and a hover with the customer's amount and the
+ * gets the exchange icon and the converter card: the customer's amount and the
  * rate; a base one is plain text. `children` replaces the rendered text.
  */
 export function BaseMoney({
@@ -173,7 +181,7 @@ export function Money({
   className = '',
   style,
   dateLabel,
-  role = 'quote currency',
+  role = 'Customer currency',
   children,
 }: {
   value: number;
@@ -204,7 +212,7 @@ export function Money({
         arrowPadding={FX_ARROW_PADDING}
         onClick={(e) => e.stopPropagation()}
       >
-        <MoneyCard value={value} currency={code} fx={fx} dateLabel={dateLabel} role={role} />
+        <BaseMoneyCard value={value} currency={code} fx={fx} dateLabel={dateLabel} role={role} />
         <FxArrow />
       </HoverCardContent>
     </HoverCard>

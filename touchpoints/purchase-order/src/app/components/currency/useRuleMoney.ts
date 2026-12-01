@@ -25,7 +25,8 @@ export const bandEdge = (n: number | null, basis?: RuleBasis) =>
 export function useRuleMoney() {
   const { currency, fx } = useDocCurrency();
   const view = useDocView();
-  const inBase = view.inBase;
+  // Shown in base or in the currency you pay in: the other figure is the vendor's.
+  const converted = view.converted;
   // Outside a PO (no rate yet) today's rate stands in.
   const rate = fx?.rate ?? todayRate(currency);
   const factor = ruleAmountFactor({ currency, rate, rateDate: fx?.rateDate ?? localTodayIso() });
@@ -68,6 +69,6 @@ export function useRuleMoney() {
      *  isn't showing (the vendor's in base view, base in the vendor's); null
      *  on a base-currency PO. */
     baseText: (amount: number) =>
-      isBase ? null : inBase ? `≈ ${formatMoney(amount, currency)}` : `≈ ${formatMoney(toBase(amount, rate), BASE_CURRENCY)}`,
+      converted ? `≈ ${formatMoney(amount, currency)}` : isBase ? null : `≈ ${formatMoney(toBase(amount, rate), BASE_CURRENCY)}`,
   };
 }

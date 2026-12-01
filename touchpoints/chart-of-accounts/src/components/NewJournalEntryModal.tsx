@@ -595,7 +595,7 @@ export function NewJournalEntryModal({ open, onClose, prefillAccountId }: {
     : `${RATE_KIND_LABEL.mid} · ${MID_SOURCE} · ${date > today ? `today, ${fmtDate(today)}` : `${fmtDate(date)}, the entry date`}`
   const rateLockWhy = kind === 'mid'
     ? `A daily market rate can't be edited. It is the rate for the entry date${corporateAvailable ? ', or switch to the corporate rate' : ''}.`
-    : 'Your company takes daily market rates, so a corporate rate can be used here but not typed.'
+    : 'Corporate rates are set in Currency & Exchange Rates, so one can be used here but not changed.'
 
   return (
     <>

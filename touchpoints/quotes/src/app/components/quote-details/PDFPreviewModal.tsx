@@ -27,8 +27,10 @@ import { PrintPageCount } from "../shared/printPages";
 import { getQuotePrintAttachments } from "./AttachmentsTab";
 import { Switch } from "@/app/components/ui/switch";
 import { adaptQuoteToPdfData, type LegacyQuoteInput } from "./quotePdfAdapter";
-import { PrintCurrencySwitch } from "../currency/PrintCurrencySwitch";
-import type { DocView } from "../currency/docCurrencyContext";
+import { ShowInSwitch } from "../currency/ShowInSwitch";
+import { pageViewFor, receiveView, useShowIn, type ShowIn } from "../currency/showIn";
+import { resolveAccount } from "@/app/currency/companyAccounts";
+import { quoteFx } from "@/app/currency/qFx";
 import type { Quote } from "../../types/quote";
 
 interface PDFPreviewModalProps {
@@ -62,17 +64,28 @@ interface PDFPreviewModalProps {
 }
 
 export function PDFPreviewModal({ isOpen, onClose, quote, detail, mode = "download", isNewlyCreated = false }: PDFPreviewModalProps) {
-  /* Print in: the customer's currency (the quote's, the default) or the
-     base currency, converted at the quote's rate. Back to the customer's
-     each time the preview opens. */
-  const [view, setView] = useState<DocView>("document");
-  const data = useMemo(() => adaptQuoteToPdfData(quote, detail, { view }), [quote, detail, view]);
+  /* The page's own switch, "Show in: Customer Currency | Receive-in
+     Currency" (1 Dec 2026): the document prints in the customer's currency
+     or the one you receive in (base at the quote's rate, a third currency
+     as estimates at today's rate). Each opening starts on what the page
+     shows; none when the two are the same. */
+  const full = quote && "customer" in quote ? (quote as Quote) : undefined;
+  const legacy = quote && !full ? (quote as LegacyQuoteInput) : undefined;
+  const qfx = quoteFx(full ?? { currency: legacy?.currency, exchangeRate: legacy?.exchangeRate, customer: { name: legacy?.customerName } });
+  const receive = receiveView(qfx, resolveAccount(qfx.currency, full?.payToAccount, full?.settlementCurrency).currency);
+  const pageShow = useShowIn(full?.id);
+  const [show, setShow] = useState<ShowIn>(pageShow);
+  const page = pageViewFor(receive, show);
+  const data = useMemo(
+    () => adaptQuoteToPdfData(quote, detail, { view: page.view, payIn: page.payIn }),
+    [quote, detail, page.view, page.payIn?.currency, page.payIn?.rate], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   /* The quote's own currency, also while the document shows base. */
   const quoteCurrencyCode = data.convertedFrom?.currency ?? data.currency ?? "";
   /* Include-attachments toggle — when true, the download would bundle
      the quote's attachments alongside the PDF (zip). UI only for now. */
   const [includeAttachments, setIncludeAttachments] = useState(false);
-  useEffect(() => { if (isOpen) { setIncludeAttachments(false); setView("document"); } }, [isOpen]);
+  useEffect(() => { if (isOpen) { setIncludeAttachments(false); setShow(pageShow); } }, [isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!isOpen) return null;
 
@@ -131,7 +144,9 @@ export function PDFPreviewModal({ isOpen, onClose, quote, detail, mode = "downlo
             </span>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <PrintCurrencySwitch currency={quoteCurrencyCode} view={view} onViewChange={setView} />
+          {receive.canSwitch && (
+            <ShowInSwitch customer={receive.customer} receive={receive.receive} receiveEstimate={!!receive.cross} value={show} onChange={setShow} />
+          )}
           <button
             onClick={onClose}
             className="inline-flex items-center justify-center transition-colors"

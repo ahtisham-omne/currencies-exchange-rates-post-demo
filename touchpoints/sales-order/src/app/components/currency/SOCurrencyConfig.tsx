@@ -6,9 +6,10 @@ import { soRateLocked, soReceiveAccount, type SOCurrencyChoice } from "@/app/com
 import type { SalesOrder } from "@/app/components/so/types";
 import { BASE_CURRENCY, getCurrency, isBaseCurrency } from "@/app/currency/currencies";
 import { formatMoney, formatRate, formatRateDate, moneyPrefix } from "@/app/currency/money";
-import { crossRate, customerCurrency, roundTo, soFx } from "@/app/currency/soFx";
+import { crossRate, customerCurrency, localTodayIso, roundTo, soFx } from "@/app/currency/soFx";
+import { RECEIVE_ESTIMATE_NOTE, receiveCross } from "@/app/currency/receiveCross";
 import { RATE_PROVIDER, RATE_TYPE_LABEL, rateOn, toBase, type RateType } from "@/app/currency/rates";
-import { DEFAULT_ACCOUNT_ID, getCompanyAccount, isEligibleAccount } from "@/app/currency/companyAccounts";
+import { DEFAULT_ACCOUNT_ID, getCompanyAccount, isEligibleAccount, type CompanyAccount } from "@/app/currency/companyAccounts";
 import { CurrencyFlag } from "./CurrencyChip";
 import { CompareRatesLink } from "./CompareRates";
 import { linkProvider } from "./ProviderLink";
@@ -32,12 +33,15 @@ import {
  *    shows (SOCurrencyConfirmDialog). An order made from a quote keeps the
  *    quote's currency: it can't change here.
  *  - "You receive in": an account, not a bare currency. The bank or cash
- *    account the customer's payment goes to, in the base currency or the
- *    order's (companyAccounts.ts).
- *  - "Base equivalent": the total in the base currency at the order's rate.
+ *    account the customer's payment goes to, in any currency
+ *    (companyAccounts.ts); into a third currency's, the estimate in it at
+ *    today's direct rate (1 Dec 2026).
+ *  - No "Base equivalent" in the dialog (1 Dec 2026): Currency information
+ *    on the Order Summary shows the base figure.
  *  - "Exchange rate": the order date's (or the quote's), the daily market
- *    rate (read-only) or the corporate rate (finance's, which can be changed on the
- *    order), with its date. A new version can take today's rate.
+ *    rate or the corporate rate (finance's, set in Currency & Exchange Rates,
+ *    read-only here), with its date; for a third currency's account, the
+ *    pair you receive across (USD to CAD). A new version can take today's rate.
  * Laid out as Purchase Orders has it (POCurrencyConfigDialog, 25 Nov 2026).
  * The configuration is read-only once the order is confirmed (leaves
  * Draft); the exchange rate shows no lock of its own anywhere (25 Nov 2026).
@@ -62,6 +66,30 @@ const currencyNameWithCode = (code: string) => {
   return `${getCurrency(upper)?.name ?? upper} (${upper})`;
 };
 
+/** A row of Currency information: its figure, a flag before it, and a muted line under it. */
+interface SummaryRow {
+  label: string;
+  value: React.ReactNode;
+  flag?: string;
+  sub?: React.ReactNode;
+}
+
+/** "1010 · JPMorgan Operating · PKR" (1 Dec 2026). */
+const accountLine = (a: CompanyAccount) => `${a.label} · ${a.currency}`;
+
+/** "1 USD = ₨278.52": Currency information's rate (1 Dec 2026), two decimals
+ *  and no code after it; a rate under 1 keeps its four, so it never rounds
+ *  to nothing. */
+const blockRateShort = (code: string, rate: number, to: string) =>
+  `1 ${code} = ${moneyPrefix(to)}${
+    Math.abs(rate) >= 1 ? rate.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : formatRate(rate)
+  }`;
+
+/** Under the base equivalent of a third currency's account: today's rate, or
+ *  the day of the order's rate when it was taken on another day. */
+const baseEstimateNote = (rateDate: string) =>
+  rateDate.slice(0, 10) === localTodayIso() ? "Estimate at today's rate" : `Estimate at the rate of ${formatRateDate(rateDate)}`;
+
 export function RateTypeChip({ type }: { type: RateType }) {
   return (
     <span
@@ -81,16 +109,38 @@ export function SOCurrencySummary({ so, total, onViewConfig }: { so: SalesOrder;
   const account = soReceiveAccount(so);
   const fromQuote = so.sourceQuoteRef || null;
   const baseTotal = toBase(total, fx.rate);
+  // Paid into an account in a third currency (1 Dec 2026): the estimate in it
+  // and the direct rate; the base currency only as the base equivalent.
+  const cross = receiveCross(fx, account.currency, total);
 
-  /* Currency information (25 Nov 2026, as Purchase Orders has it): what the
-     customer pays, the currency you receive in (the pay-to account's, by
-     name), the base equivalent (always), then the exchange rate with its
-     type. A base-currency order has nothing to convert: what the customer
-     pays, and the short note. */
-  const rows: { label: string; code: string; amount?: number; title?: string }[] = [{ label: "Customer pays", code: fx.currency, amount: total }];
-  if (!fx.isBase) {
-    rows.push({ label: "You receive in", code: account.currency, title: `Into ${account.label}` });
-    rows.push({ label: "Base equivalent", code: BASE_CURRENCY, amount: baseTotal });
+  /* Currency information (1 Dec 2026, as Purchase Orders has it): what the
+     customer pays, the account you receive in ("1010 · JPMorgan Operating ·
+     PKR"), the base figure without a code after it ("≈ ₨47,278.77"), and
+     the exchange rate in two decimals ("1 USD = ₨278.52") with its type.
+     Received into a base-currency account the base figure is what you
+     receive, so it reads "You receive"; into an account in the customer's
+     currency it is the "Base equivalent". A base-currency order paid into a
+     base account has nothing to convert: what the customer pays, and the
+     short note. */
+  const rows: SummaryRow[] = [{ label: "Customer pays", flag: fx.currency, value: withCode(total, fx.currency) }];
+  if (cross) {
+    rows.push(
+      { label: "You receive in", value: accountLine(account) },
+      { label: "You receive", value: `≈ ${formatMoney(cross.amount, cross.account)}` },
+      {
+        label: "Exchange rate",
+        value: blockRateShort(cross.from, cross.shown, cross.to),
+        sub: fx.isBase ? RECEIVE_ESTIMATE_NOTE : <RateTypeChip type={fx.rateType} />,
+      },
+    );
+    if (!fx.isBase) rows.push({ label: "Base equivalent", value: `≈ ${formatMoney(baseTotal, BASE_CURRENCY)}`, sub: baseEstimateNote(fx.rateDate) });
+  } else if (!fx.isBase) {
+    rows.push(
+      { label: "You receive in", value: accountLine(account) },
+      isBaseCurrency(account.currency)
+        ? { label: "You receive", value: `≈ ${formatMoney(baseTotal, BASE_CURRENCY)}` }
+        : { label: "Base equivalent", value: `≈ ${formatMoney(baseTotal, BASE_CURRENCY)}` },
+    );
   }
 
   const rateTip = fromQuote
@@ -111,25 +161,35 @@ export function SOCurrencySummary({ so, total, onViewConfig }: { so: SalesOrder;
             order, the exchange rate shows no lock of its own. */}
       </div>
 
-      {rows.map((r) => (
-        <div key={r.label} className="flex items-center justify-between gap-2" title={r.title}>
-          <p className="text-slate-400 shrink-0" style={{ fontSize: 10, fontWeight: 500 }}>{r.label}</p>
-          <p className="flex items-center gap-1.5 text-slate-700 tabular-nums text-right min-w-0" style={{ fontSize: 12, fontWeight: 500 }}>
-            {/* A flag on the order's amount and the account's currency; the base equivalent reads plainly. */}
-            {r.label !== "Base equivalent" && <CurrencyFlag code={r.code} size={11} />}
-            <span className="truncate">{r.amount === undefined ? currencyNameWithCode(r.code) : withCode(r.amount, r.code)}</span>
+      {rows.map((r) => {
+        const value = (
+          <p className="flex items-center justify-end gap-1.5 text-slate-700 tabular-nums text-right min-w-0" style={{ fontSize: 12, fontWeight: 500 }}>
+            {r.flag && <CurrencyFlag code={r.flag} size={11} />}
+            <span className="truncate">{r.value}</span>
           </p>
-        </div>
-      ))}
+        );
+        return r.sub ? (
+          <div key={r.label} className="flex items-start justify-between gap-2">
+            <p className="text-slate-400 shrink-0 pt-0.5" style={{ fontSize: 10, fontWeight: 500 }}>{r.label}</p>
+            <div className="flex flex-col items-end gap-1 min-w-0">
+              {value}
+              <div className="text-slate-400 text-right" style={{ fontSize: 10 }}>{r.sub}</div>
+            </div>
+          </div>
+        ) : (
+          <div key={r.label} className="flex items-center justify-between gap-2">
+            <p className="text-slate-400 shrink-0" style={{ fontSize: 10, fontWeight: 500 }}>{r.label}</p>
+            {value}
+          </div>
+        );
+      })}
 
-      {!fx.isBase ? (
+      {cross ? null : !fx.isBase ? (
         <div className="flex items-start justify-between gap-2">
           <p className="text-slate-400 shrink-0 pt-0.5" style={{ fontSize: 10, fontWeight: 500 }}>Exchange rate</p>
           <div className="flex flex-col items-end min-w-0">
             <p className="flex flex-wrap items-center justify-end gap-x-1.5 gap-y-1 text-slate-700 tabular-nums text-right" style={{ fontSize: 12, fontWeight: 500 }}>
-              <span className="whitespace-nowrap">
-                1 {fx.currency} = {moneyPrefix(BASE_CURRENCY)}{formatRate(fx.rate)} {BASE_CURRENCY}
-              </span>
+              <span className="whitespace-nowrap">{blockRateShort(fx.currency, fx.rate, BASE_CURRENCY)}</span>
               <Tooltip delayDuration={200}>
                 <TooltipTrigger asChild>
                   <span className="cursor-help shrink-0">
@@ -157,7 +217,7 @@ export function SOCurrencySummary({ so, total, onViewConfig }: { so: SalesOrder;
           style={{ fontWeight: 500 }}
         >
           <Settings2 className="w-3.5 h-3.5" />
-          View currency configuration
+          Configure currency
         </button>
       </div>
     </div>
@@ -209,7 +269,7 @@ export function rateAsOfLine(type: RateType, date: string, effectiveDate?: strin
   return `Effective from ${formatRateDate(effectiveDate ?? date)}`;
 }
 
-function RateCard({ from, rate, type, source, day }: { from: string; rate: number; type: RateType; source: string; day: string }) {
+function RateCard({ from, to, rate, type, source, day }: { from: string; to?: string; rate: number; type: RateType; source: string; day: string }) {
   return (
     <div className="rounded-lg border border-slate-200 bg-white px-3 py-2.5">
       <div className="flex items-center gap-1.5 text-[11px]">
@@ -218,8 +278,18 @@ function RateCard({ from, rate, type, source, day }: { from: string; rate: numbe
         <span className="text-slate-500">· {linkProvider(source)}</span>
       </div>
       <div className="mt-1.5 text-[12px] text-slate-700 tabular-nums leading-5" style={{ fontWeight: 500 }}>
-        <div>1 {from} = {formatRate(rate)} {BASE_CURRENCY}</div>
-        <div className="text-slate-500" style={{ fontWeight: 400 }}>1 {BASE_CURRENCY} = {formatRate(1 / rate)} {from}</div>
+        {to ? (
+          /* A pair of two currencies (USD to CAD, 1 Dec 2026): "1 USD = C$1.3935", the other way under it. */
+          <>
+            <div>1 {from} = {moneyPrefix(to)}{formatRate(rate)}</div>
+            <div className="text-slate-500" style={{ fontWeight: 400 }}>1 {to} = {moneyPrefix(from)}{formatRate(1 / rate)}</div>
+          </>
+        ) : (
+          <>
+            <div>1 {from} = {formatRate(rate)} {BASE_CURRENCY}</div>
+            <div className="text-slate-500" style={{ fontWeight: 400 }}>1 {BASE_CURRENCY} = {formatRate(1 / rate)} {from}</div>
+          </>
+        )}
       </div>
       {/* rateAsOfLine: "Read on Nov 09, 2026" or "Effective from
           May 01, 2026". The rate itself never locks
@@ -303,7 +373,13 @@ export function SOCurrencyConfigDialog({
           ? totals.total
           : roundTo(currency, totals.total * crossRate(fx.rate, rate));
   const account = getCompanyAccount(accountId) ?? getCompanyAccount(DEFAULT_ACCOUNT_ID)!;
-  const baseTotal = toBase(customerTotal, rate);
+  // An account in neither the base nor the drafted currency: the estimate in
+  // its currency at today's direct rate (1 Dec 2026, as Purchase Orders has it).
+  const cross = receiveCross({ currency, rateType: type }, account.currency, customerTotal);
+  // A corporate rate for the pair needs one on at least one side (the other takes its daily market rate).
+  const crossCorporate =
+    (foreign && rateOn(currency, localTodayIso(), "corporate").rate != null) ||
+    rateOn(account.currency, localTodayIso(), "corporate").rate != null;
 
   const dirty = currency !== fx.currency || accountId !== savedAccount || rateChanged;
 
@@ -353,7 +429,7 @@ export function SOCurrencyConfigDialog({
     <>
       <Dialog open={open && !confirming} onOpenChange={onOpenChange}>
         <DialogContent
-          className="sm:max-w-[600px] p-0 gap-0 overflow-hidden !rounded-2xl border-0"
+          className="sm:max-w-[720px] p-0 gap-0 overflow-hidden !rounded-2xl border-0"
           style={{ fontFamily: FONT, boxShadow: "0 24px 48px -12px rgba(0,0,0,0.18), 0 0 0 1px rgba(0,0,0,0.05)" }}
           onOpenAutoFocus={(e) => e.preventDefault()}
         >
@@ -412,13 +488,23 @@ export function SOCurrencyConfigDialog({
                 ariaLabel="You receive into"
                 className="!mt-0 !h-10"
               />
+              {/* Into a third currency's account (1 Dec 2026): the estimate and the
+                  account, no code after the amount; the rate is in the card below. */}
+              {cross && (
+                <div className="rounded-lg border border-slate-200 bg-white px-3 py-2.5">
+                  <p className="text-[12px] text-slate-700 tabular-nums leading-5" style={{ fontWeight: 500 }}>
+                    ≈ {formatMoney(cross.amount, cross.account)}
+                    <span className="text-slate-500" style={{ fontWeight: 400 }}> into {account.label}</span>
+                  </p>
+                  <p className="mt-1 text-[10.5px] text-slate-400">Your bank uses its own rate when the payment arrives.</p>
+                </div>
+              )}
             </Section>
 
-            <Section label="Base equivalent">
-              <AmountBox text={`${foreign ? "≈ " : ""}${formatMoney(baseTotal, BASE_CURRENCY)} ${BASE_CURRENCY}`} />
-            </Section>
+            {/* No Base equivalent here (1 Dec 2026): the base amount shows in the
+                Order Summary's Currency information and on the sales orders list. */}
 
-            {foreign && (
+            {(foreign || cross) && (
               <section className="space-y-1.5">
                 <div className="flex items-center gap-2">
                   <p className="text-[12px] text-slate-700" style={{ fontWeight: 600 }}>Exchange rate</p>
@@ -431,40 +517,29 @@ export function SOCurrencyConfigDialog({
                         setType(t);
                         setRateText(null);
                       }}
-                      corporateAvailable={corpQuote.rate != null}
+                      corporateAvailable={cross ? crossCorporate : corpQuote.rate != null}
                     />
                   )}
                   {/* Compare rates beside the choice, the same as on POs
                       (review of 1 Dec 2026, point 7), in place of the rate
                       hover: both of today's rates side by side and the
                       difference. Nothing for the base currency. */}
-                  <CompareRatesLink currency={currency} selected={type} />
+                  <CompareRatesLink currency={cross ? cross.from : currency} to={cross ? cross.to : undefined} selected={type} />
                 </div>
-                {type === "corporate" && !readOnly ? (
-                  <div className="h-10 w-full rounded-lg px-3 flex items-center gap-1.5 text-[13px] bg-white border border-border focus-within:border-primary focus-within:ring-1 focus-within:ring-primary/20">
-                    <span className="text-slate-500 whitespace-nowrap shrink-0">1 {currency} =</span>
-                    <input
-                      inputMode="decimal"
-                      aria-label={`Corporate rate, ${BASE_CURRENCY} per 1 ${currency}`}
-                      value={rateText ?? formatRate(rate).replace(/,/g, "")}
-                      onChange={(e) => setRateText(e.target.value.replace(/[^\d.]/g, ""))}
-                      className="flex-1 min-w-0 bg-transparent outline-none tabular-nums text-slate-700"
-                      style={{ fontWeight: 500 }}
-                    />
-                    <span className="text-slate-500 shrink-0">{BASE_CURRENCY}</span>
-                    {rateEdited && corpQuote.rate != null && (
-                      <button
-                        type="button"
-                        onClick={() => setRateText(String(corpQuote.rate))}
-                        className="shrink-0 text-slate-400 hover:text-primary cursor-pointer"
-                        title={`Back to finance's corporate rate, ${formatRate(corpQuote.rate)}`}
-                        aria-label="Reset to the corporate rate"
-                      >
-                        <RotateCcw className="w-3 h-3" />
-                      </button>
-                    )}
-                  </div>
-                ) : null}
+                {/* No typed corporate rate (1 Dec 2026): corporate rates are set only in
+                    Currency & Exchange Rates; the document uses the one in effect. */}
+                {cross ? (
+                  /* Into a third currency's account (1 Dec 2026): the rate you
+                     receive across, USD to CAD, of the chosen type, today's. */
+                  <RateCard
+                    from={cross.from}
+                    to={cross.to}
+                    rate={cross.shown}
+                    type={type}
+                    source={type === "mid" ? RATE_PROVIDER : "set by your company"}
+                    day={type === "mid" ? `Read on ${formatRateDate(localTodayIso())}` : "From today's corporate rates, or the daily market rate where none is set"}
+                  />
+                ) : (
                 <RateCard
                   from={currency}
                   rate={rate}
@@ -477,9 +552,10 @@ export function SOCurrencyConfigDialog({
                         ? "Entered on this order"
                         : corpQuote.rate != null
                           ? corpQuote.source.replace(/^Set by/, "set by")
-                          : `No corporate rate for ${currency}; enter one`
+                          : `No corporate rate set for ${currency}. Finance sets one in Currency & Exchange Rates.`
                   }
                 />
+                )}
               </section>
             )}
           </div>

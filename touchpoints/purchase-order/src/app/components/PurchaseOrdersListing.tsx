@@ -55,7 +55,7 @@ import { formatMoney } from "@/app/currency/money";
 import { BASE_CURRENCY, isBaseCurrency } from "@/app/currency/currencies";
 import { poFx, toPOBase, type PoFxFields } from "@/app/currency/poFx";
 import { Money } from "./currency/Money";
-import { VendorCurrencyTag } from "./currency/VendorCurrencyTag";
+import { CurrencyCodeCell } from "./currency/CurrencyCodeCell";
 import PODemands from "./PODemands";
 import { FlaskConical } from "lucide-react";
 import { useOpenPlannerItems, useLastActiveItem } from "./plannerSession";
@@ -79,6 +79,10 @@ interface OrderedItem { code: string; image: string; }
 
 const AVAILABLE_COLUMNS: ColumnDef[] = [
   { id: "partnerLocation",  label: "Partner Location",   minWidth: 200, sortable: true },
+  /* The PO's currency, the vendor's, as the Currency Library draws it. On by
+     default: a listing names a record's currency here, never with a tag after
+     the vendor's name (1 Dec 2026). */
+  { id: "currency",         label: "Currency",           minWidth: 264, sortable: true },
   { id: "status",           label: "Status",             minWidth: 170 },
   // The PO's total in its own currency, then in base (Mahreen, 27 Nov 2026, PO-5).
   { id: "amount",           label: "Amount",             minWidth: 140, align: "right", sortable: true },
@@ -1291,18 +1295,20 @@ export default function PurchaseOrdersListing({ initialTopTab }: PurchaseOrdersL
           <div className="flex items-center gap-2.5 min-w-0">
             <LetterAvatar letter={item.partnerAbbr} name={item.partnerLocation} shape="lg" />
             <div className="min-w-0 flex-1">
-              {/* The vendor's currency tag after its name, for every vendor (PO review, 30 Nov 2026). */}
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span
-                  className="text-sm block truncate"
-                  style={{ fontWeight: 500, color: "rgb(30, 41, 59)", fontFamily: FONT }}
-                >
-                  {highlightText(item.partnerLocation, searchTerm)}
-                </span>
-                <VendorCurrencyTag code={item.currency ?? BASE_CURRENCY} />
-              </div>
+              <span
+                className="text-sm block truncate"
+                style={{ fontWeight: 500, color: "rgb(30, 41, 59)", fontFamily: FONT }}
+              >
+                {highlightText(item.partnerLocation, searchTerm)}
+              </span>
             </div>
           </div>
+        );
+      case "currency":
+        return (
+          <span className="inline-flex whitespace-nowrap max-w-full" style={s.cellText}>
+            <CurrencyCodeCell code={item.currency ?? BASE_CURRENCY} title="The PO's currency, the vendor's. Amount is in it; Base Equivalent is in the base currency." />
+          </span>
         );
       case "status":
         return <StatusBadge status={item.status} />;
@@ -1379,7 +1385,10 @@ export default function PurchaseOrdersListing({ initialTopTab }: PurchaseOrdersL
       case "amount":
         return (
           <span className="block whitespace-nowrap text-right" style={{ ...s.cellText, color: "rgb(30, 41, 59)" }}>
-            <Money value={item.amount ?? 0} currency={item.currency} fx={item.fx} dateLabel="PO date" />
+            {/* The hover is the converter card (1 Dec 2026): PKR on top,
+                the amount in base (as Base Equivalent shows it), the
+                vendor's amount, then the PO's rate. */}
+            <Money value={item.amount ?? 0} currency={item.currency} fx={item.fx} dateLabel="PO date" role="Vendor currency" />
           </span>
         );
       case "baseEquivalent": {

@@ -77,7 +77,7 @@ export interface PurchaseOrder {
 export type ColumnId =
   | "partnerLocation" | "status" | "orderedItems" | "pointOfContact"
   | "location" | "createdBy" | "dueDeliveryDate" | "orderDate"
-  | "amount" | "baseEquivalent";
+  | "amount" | "baseEquivalent" | "currency";
 
 export interface ColumnDef {
   id: ColumnId;
@@ -819,6 +819,7 @@ export default function PODataTable({
       let aVal = "", bVal = "";
       switch (sortCol) {
         case "partnerLocation": aVal = a.partnerLocation; bVal = b.partnerLocation; break;
+        case "currency": aVal = a.currency ?? ""; bVal = b.currency ?? ""; break;
         case "pointOfContact": aVal = a.pointOfContact; bVal = b.pointOfContact; break;
         case "orderedItems": aVal = a.orderedItems[0]?.code || ""; bVal = b.orderedItems[0]?.code || ""; break;
         case "createdBy": aVal = a.createdBy; bVal = b.createdBy; break;

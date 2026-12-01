@@ -221,9 +221,12 @@ export function RateTypeToggle({ value, onChange, corporateAvailable }: { value:
           type="button"
           role="radio"
           aria-checked={value === t}
+          // No corporate rate in effect: the option is off, as corporate rates
+          // are set only in Currency & Exchange Rates (1 Dec 2026).
+          disabled={t === "corporate" && !corporateAvailable && value !== t}
           onClick={() => value !== t && onChange(t)}
-          title={t === "corporate" && !corporateAvailable ? "No corporate rate is set for this currency; enter one" : undefined}
-          className={`px-2 py-0.5 rounded-md text-[11px] whitespace-nowrap transition-colors cursor-pointer ${
+          title={t === "corporate" && !corporateAvailable ? "No corporate rate is set for this currency. Finance sets corporate rates in Currency & Exchange Rates." : undefined}
+          className={`px-2 py-0.5 rounded-md text-[11px] whitespace-nowrap transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent ${
             value === t ? "bg-[#EDF4FF] text-[#0A77FF]" : "text-muted-foreground hover:bg-muted"
           }`}
           style={{ fontWeight: value === t ? 500 : 400 }}
@@ -341,35 +344,6 @@ export function SOCurrencyFields({
           <div className={LOCKED}>
             <span className="text-slate-500">No conversion</span>
             <Lock className="w-3 h-3 text-slate-300 shrink-0 ml-auto" />
-          </div>
-        ) : corporate && canEdit ? (
-          <div className={`${FIELD} bg-white border border-border focus-within:border-primary focus-within:ring-1 focus-within:ring-primary/20`}>
-            <span className="text-slate-500 whitespace-nowrap shrink-0">1 {fx.currency} =</span>
-            <input
-              inputMode="decimal"
-              aria-label={`Corporate rate, ${BASE_CURRENCY} per 1 ${fx.currency}`}
-              value={typed ?? formatRate(fx.rate).replace(/,/g, "")}
-              onChange={(e) => setTyped(e.target.value.replace(/[^\d.]/g, ""))}
-              onBlur={() => commitRate(typed)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-                if (e.key === "Escape") setTyped(null);
-              }}
-              className="flex-1 min-w-0 bg-transparent outline-none tabular-nums text-slate-700"
-              style={{ fontWeight: 500 }}
-            />
-            <span className="text-slate-500 shrink-0">{BASE_CURRENCY}</span>
-            {so.rateEdited && corpQuote.rate != null && (
-              <button
-                type="button"
-                onClick={() => onChange({ next: { currency: fx.currency, rateType: "corporate", exchangeRate: corpQuote.rate!, rateEdited: false }, subject: "Exchange rate" })}
-                className="shrink-0 text-slate-400 hover:text-primary cursor-pointer"
-                title={`Back to the corporate rate, ${formatRate(corpQuote.rate)}`}
-                aria-label="Reset to the corporate rate"
-              >
-                <RotateCcw className="w-3 h-3" />
-              </button>
-            )}
           </div>
         ) : (
           <div className={LOCKED}>

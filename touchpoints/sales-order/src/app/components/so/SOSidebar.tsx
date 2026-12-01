@@ -1533,7 +1533,7 @@ export function SOSidebar({ so, onOpenInvoicing, onMaterialEvent, pricingAPI, ad
               <p style={{ fontSize: 11, fontWeight: 500, color: "#64748B", fontFamily: "Inter, system-ui, sans-serif" }}>Subtotal</p>
               <p className="tabular-nums" style={{ fontSize: 12, fontWeight: 600, color: "#334155", fontFamily: "Inter, system-ui, sans-serif" }}>
                 {/* In base, the customer's amount and the rate on hover. */}
-                <DocMoney value={subtotal}>{fmtCurrency(subtotal)}</DocMoney>
+                <DocMoney value={subtotal} plain>{fmtCurrency(subtotal)}</DocMoney>
               </p>
             </div>
 
@@ -1552,7 +1552,7 @@ export function SOSidebar({ so, onOpenInvoicing, onMaterialEvent, pricingAPI, ad
                       className="tabular-nums"
                       style={{ fontSize: 12, fontWeight: 500, color, fontFamily: "Inter, system-ui, sans-serif" }}
                     >
-                      <DocMoney value={Math.abs(pricingRulesNet)}>{sign}{fmtCurrency(Math.abs(pricingRulesNet))}</DocMoney>
+                      <DocMoney value={Math.abs(pricingRulesNet)} plain>{sign}{fmtCurrency(Math.abs(pricingRulesNet))}</DocMoney>
                     </p>
                   );
                 })()}
@@ -1596,7 +1596,7 @@ export function SOSidebar({ so, onOpenInvoicing, onMaterialEvent, pricingAPI, ad
                     fontFamily: "Inter, system-ui, sans-serif",
                   }}
                 >
-                  <DocMoney value={Math.abs(adjustmentsNet)}>
+                  <DocMoney value={Math.abs(adjustmentsNet)} plain>
                     {adjustmentsNet > 0 ? "+" : adjustmentsNet < 0 ? "-" : ""}{fmtCurrency(Math.abs(adjustmentsNet))}
                   </DocMoney>
                 </p>
@@ -1634,7 +1634,7 @@ export function SOSidebar({ so, onOpenInvoicing, onMaterialEvent, pricingAPI, ad
             <div className="flex items-center justify-between">
               <p style={{ fontSize: 11, fontWeight: 500, color: "#64748B", fontFamily: "Inter, system-ui, sans-serif" }}>Tax</p>
               <p className="tabular-nums" style={{ fontSize: 12, fontWeight: 500, color: "#475569", fontFamily: "Inter, system-ui, sans-serif" }}>
-                <DocMoney value={tax}>{tax > 0 ? "+" : ""}{fmtCurrency(tax)}</DocMoney>
+                <DocMoney value={tax} plain>{tax > 0 ? "+" : ""}{fmtCurrency(tax)}</DocMoney>
               </p>
             </div>
 
@@ -1669,7 +1669,7 @@ export function SOSidebar({ so, onOpenInvoicing, onMaterialEvent, pricingAPI, ad
                     fontFamily: "Inter, system-ui, sans-serif",
                   }}
                 >
-                  <DocMoney value={resolvedShipmentTotal}>{resolvedShipmentTotal > 0 ? "+" : ""}{fmtCurrency(resolvedShipmentTotal)}</DocMoney>
+                  <DocMoney value={resolvedShipmentTotal} plain>{resolvedShipmentTotal > 0 ? "+" : ""}{fmtCurrency(resolvedShipmentTotal)}</DocMoney>
                 </p>
               </div>
             )}

@@ -673,7 +673,8 @@ function ItemRow({
      typed in base is converted at the quote's rate and rounded to the
      quote currency's minor unit; an untouched input keeps the stored price. */
   const { currency: docCurrency } = useDocCurrency();
-  const { inBase, viewCurrency, toView, fromView, decimals: priceDecimals } = useDocView();
+  // Shown in base or in the currency you receive in: typed there, kept in the quote's.
+  const { converted: inBase, viewCurrency, toView, fromView, decimals: priceDecimals } = useDocView();
   const otherText = useDocOtherText();
   const pricePrefix = moneyPrefix(viewCurrency).trim();
   const priceInput = inBase ? toView(item.unitPrice).toFixed(priceDecimals) : String(item.unitPrice);

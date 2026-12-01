@@ -16,7 +16,7 @@ import {
 } from "./soDocumentData";
 import { StateTransitionOverlay } from "@/app/components/shared/StateTransitionOverlay";
 import {
-  PdfDocument, DEFAULT_SO_TERMS, getPdfPageCount, pdfDataInBase,
+  PdfDocument, DEFAULT_SO_TERMS, getPdfPageCount, pdfDataInBase, pdfDataInCurrency,
   type PdfDocumentData, type PdfLineItem, type PdfAdjustment, type PdfVisibility,
   type PdfLinePricingRule, type PdfLineAdjustment,
 } from "@/app/components/shared/pdfDocument";
@@ -26,8 +26,9 @@ import { getExternalLinksList } from "@/app/data/linksRepository";
 import { FIELD_RULES } from "@/app/components/shared/fieldRequirements";
 import { formatMoney } from "@/app/currency/money";
 import { soFx } from "@/app/currency/soFx";
-import { PrintCurrencySwitch } from "@/app/components/currency/PrintCurrencySwitch";
-import type { DocView } from "@/app/components/currency/docCurrencyContext";
+import { ShowInSwitch } from "@/app/components/currency/ShowInSwitch";
+import { pageViewFor, receiveView, useShowIn, type ShowIn } from "@/app/components/currency/showIn";
+import { soReceiveAccount } from "./soCurrency";
 
 /* ── Styling tokens ── */
 const caption: React.CSSProperties = { fontSize: "var(--text-caption)", fontWeight: "var(--font-weight-medium)" };
@@ -172,12 +173,18 @@ export function SendToCustomerModal({ isOpen, so, isResend, mode = "send", onClo
   /* The currency the document prints in (print mode only): the customer's
      by default, each opening starting there, or the base currency at the
      order's rate. Sending always goes out in the customer's currency. */
-  const [printView, setPrintView] = useState<DocView>("document");
+  /* Print in: the page's "Show in: Customer Currency | Receive-in Currency"
+     switch (1 Dec 2026), starting on what the page shows. Sending always
+     uses the customer's currency. */
   const fx = soFx(so);
-  const printInBase = isPrint && printView === "base" && !fx.isBase;
+  const receive = receiveView(fx, soReceiveAccount(so).currency);
+  const pageShow = useShowIn(`so:${so.id}`);
+  const [printShow, setPrintShow] = useState<ShowIn>(pageShow);
+  const printPage = pageViewFor(receive, isPrint ? printShow : "customer");
+  const printInBase = isPrint && printPage.view === "base" && !fx.isBase;
 
   useEffect(() => {
-    if (isOpen) { setSending(false); setSent(false); setActionMode("send"); setShowOptions(false); setOptions(DEFAULT_OPTIONS); setCurrentPage(1); setIncludeAttachments(false); setPrintView("document"); }
+    if (isOpen) { setSending(false); setSent(false); setActionMode("send"); setShowOptions(false); setOptions(DEFAULT_OPTIONS); setCurrentPage(1); setIncludeAttachments(false); setPrintShow(pageShow); }
   }, [isOpen]);
 
   const toggleOption = (key: string) => setOptions(prev => prev.map(o => o.key === key ? { ...o, enabled: !o.enabled } : o));
@@ -816,7 +823,9 @@ export function SendToCustomerModal({ isOpen, so, isResend, mode = "send", onClo
     totalDiscounts,
     grandTotal,
   });
-  const previewData = printInBase ? pdfDataInBase(docData, fx) : docData;
+  const previewData = printPage.payIn
+    ? pdfDataInCurrency(docData, { currency: fx.currency, rate: printPage.payIn.rate }, printPage.payIn.currency, true)
+    : printInBase ? pdfDataInBase(docData, fx) : docData;
   const previewVisibility: PdfVisibility = {
     brand: !!showHeader,
     meta: true,
@@ -891,7 +900,9 @@ export function SendToCustomerModal({ isOpen, so, isResend, mode = "send", onClo
             </div>
           </div>
           <div className="flex items-center" style={{ gap: 8 }}>
-            {isPrint && <PrintCurrencySwitch currency={fx.currency} view={printView} onViewChange={setPrintView} />}
+            {isPrint && receive.canSwitch && (
+              <ShowInSwitch customer={receive.customer} receive={receive.receive} receiveEstimate={!!receive.cross} value={printShow} onChange={setPrintShow} />
+            )}
             {VISIBILITY_OPTIONS_ENABLED && <button
               onClick={() => setShowOptions(!showOptions)}
               className={`flex items-center rounded-lg border transition-colors ${showOptions ? "bg-primary text-primary-foreground border-primary" : "border-border text-foreground-soft hover:bg-secondary"}`}

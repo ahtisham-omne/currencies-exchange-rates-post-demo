@@ -4,9 +4,8 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from "./ui/dial
 import { FONT } from "./designTokens";
 import type { PurchaseOrderData, POVersionEntry } from "./poStore";
 import { generatePrintHTML, printFx } from "./PrintPurchaseOrder";
-import { PrintCurrencySwitch } from "./currency/PrintCurrencySwitch";
-import type { DocView } from "./currency/docCurrencyContext";
-import { BASE_CURRENCY } from "@/app/currency/currencies";
+import { POShowInSwitch } from "./currency/POCurrencyHeaderControls";
+import { poPageView, poPayView, usePOShow, type POShow } from "./currency/poView";
 
 /* ── Print / Download PO preview ──
    Shows the PO document (generatePrintHTML) inside the app so the buyer
@@ -14,9 +13,11 @@ import { BASE_CURRENCY } from "@/app/currency/currencies";
    document: "Print" for a printer, "Download PDF" for Save as PDF (the
    file name defaults to `PO-<number>`, the document title). Used by the
    PO detail Actions menu (Print / Download PO) and the listing row menu
-   (Print PO / Download PDF). On a foreign-currency PO the header's
-   Base Currency | Vendor Currency switch picks the currency the document
-   prints in: the vendor's (default) or the base currency at the PO's rate. */
+   (Print PO / Download PDF). The header has the page's own switch, "Show
+   in: Vendor Currency | Pay-in Currency" (1 Dec 2026): the document prints
+   in the vendor's currency or the one you pay in (base at the PO's rate, a
+   third currency as estimates at today's rate). It opens on what the page
+   shows; none when the two are the same. */
 export function PODocumentPreviewDialog({
   open,
   onOpenChange,
@@ -31,17 +32,19 @@ export function PODocumentPreviewDialog({
   version?: POVersionEntry;
 }) {
   const frameRef = useRef<HTMLIFrameElement>(null);
-  // The currency the document prints in; each opening starts in the vendor's.
-  const [view, setView] = useState<DocView>("document");
-  useEffect(() => { if (open) setView("document"); }, [open]);
+  // The currency the document prints in: each opening starts on the page's choice.
+  const pageShow = usePOShow(po?.id);
+  const [show, setShow] = useState<POShow>(pageShow);
+  useEffect(() => { if (open) setShow(pageShow); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The two currencies at the printed version's rate (else the PO's).
+  const payView = po ? poPayView(po, printFx(po, version)) : null;
+  const page = payView ? poPageView(payView, show) : null;
   const html = useMemo(
-    () => (open && po ? generatePrintHTML(po, version, { embedded: true, view }) : ""),
-    [open, po, version, view],
+    () => (open && po ? generatePrintHTML(po, version, { embedded: true, view: page?.view, payIn: page?.payIn }) : ""),
+    [open, po, version, page?.view, page?.payIn?.currency, page?.payIn?.rate], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const versionLabel = po ? `Version ${version?.version ?? po.currentVersion}` : "";
-  // The document's currency (the printed version's, else the PO's).
-  const currency = po ? printFx(po, version).currency : "";
-  const printedIn = view === "base" ? BASE_CURRENCY : currency;
+  const printedIn = page?.shown ?? "";
 
   const isPrint = mode === "print";
   const ActionIcon = isPrint ? Printer : Download;
@@ -74,7 +77,9 @@ export function PODocumentPreviewDialog({
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <PrintCurrencySwitch currency={currency} view={view} onViewChange={setView} />
+            {payView?.canSwitch && (
+              <POShowInSwitch vendor={payView.vendor} pay={payView.pay} payEstimate={!!payView.cross} value={show} onChange={setShow} />
+            )}
             <button
               type="button"
               onClick={runPrint}

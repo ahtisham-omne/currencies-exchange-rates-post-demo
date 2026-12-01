@@ -11,9 +11,9 @@ import { computePOPricing } from "./poOrderPricing";
 import { getPrintStatusBadgeStyle } from "./statusColors";
 import { BASE_CURRENCY, getCurrency } from "@/app/currency/currencies";
 import { formatMoney, rateSentence } from "@/app/currency/money";
-import { poFx, type PoFx } from "@/app/currency/poFx";
+import { poFx, roundTo, type PoFx } from "@/app/currency/poFx";
 import { toBase } from "@/app/currency/rates";
-import type { DocView } from "./currency/docCurrencyContext";
+import type { DocPayIn, DocView } from "./currency/docCurrencyContext";
 
 
 /* ── Color tokens (mirrored from theme.css for inline use) ── */
@@ -64,10 +64,12 @@ function currencyName(code: string): string {
   const name = getCurrency(code)?.name;
   return name ? `${currencyPlural(name)} (${code})` : code;
 }
-function currencyFootnote(code: string, from?: { currency: string; rate: number }): string {
-  return from
-    ? `All amounts in ${currencyName(code)}, converted from ${currencyName(from.currency)} at ${rateSentence(from.currency, from.rate)}.`
-    : `All amounts in ${currencyName(code)}.`;
+function currencyFootnote(code: string, from?: { currency: string; rate: number; estimate?: boolean }): string {
+  if (!from) return `All amounts in ${currencyName(code)}.`;
+  // A third currency you pay in (1 Dec 2026): estimates at today's direct rate.
+  if (from.estimate)
+    return `All amounts in ${currencyName(code)}, estimated from ${currencyName(from.currency)} at ${rateSentence(from.currency, from.rate, code)}, today's rate. Your bank uses its own rate when you pay.`;
+  return `All amounts in ${currencyName(code)}, converted from ${currencyName(from.currency)} at ${rateSentence(from.currency, from.rate)}.`;
 }
 
 function fmtNow(): string {
@@ -81,8 +83,8 @@ function fmtNow(): string {
 }
 
 /* ── Main export: print via hidden iframe (no popup needed) ── */
-export function printPurchaseOrder(po: PurchaseOrderData, options?: { version?: POVersionEntry; view?: DocView }): void {
-  const html = generatePrintHTML(po, options?.version, { view: options?.view });
+export function printPurchaseOrder(po: PurchaseOrderData, options?: { version?: POVersionEntry; view?: DocView; payIn?: DocPayIn | null }): void {
+  const html = generatePrintHTML(po, options?.version, { view: options?.view, payIn: options?.payIn });
 
   // Remove any previous print iframe
   const existingFrame = document.getElementById("__po-print-frame__");
@@ -133,12 +135,14 @@ export function printPurchaseOrder(po: PurchaseOrderData, options?: { version?: 
     Preview bar (the in-app Download preview has its own header) and
     titles the document `PO-<number>` so Save as PDF defaults to that
     file name. `view: "base"` prints every amount in the base currency,
-    converted at the PO's (or the printed version's) rate; the default is
-    the vendor's currency. */
+    converted at the PO's (or the printed version's) rate; `payIn` prints
+    them in a third currency you pay in, as estimates at today's direct rate
+    (the preview's "Show in" switch, 1 Dec 2026); the default is the vendor's
+    currency. */
 export function generatePrintHTML(
   po: PurchaseOrderData,
   selectedVersion?: POVersionEntry,
-  options?: { embedded?: boolean; view?: DocView },
+  options?: { embedded?: boolean; view?: DocView; payIn?: DocPayIn | null },
 ): string {
   const embedded = !!options?.embedded;
   const sourceLineItems = selectedVersion
@@ -186,9 +190,11 @@ export function generatePrintHTML(
      the base currency, converted at the document's rate. */
   const fx = printFx(po, selectedVersion);
   const cur = fx.currency;
-  const inBase = options?.view === "base" && !fx.isBase;
-  const outCur = inBase ? BASE_CURRENCY : cur;
-  const money = (n: number) => formatMoney(inBase ? toBase(n, fx.rate) : n, outCur);
+  const payIn = options?.payIn ?? null;
+  const inBase = !payIn && options?.view === "base" && !fx.isBase;
+  const outCur = payIn ? payIn.currency.toUpperCase() : inBase ? BASE_CURRENCY : cur;
+  const money = (n: number) =>
+    formatMoney(payIn ? roundTo(outCur, n * payIn.rate) : inBase ? toBase(n, fx.rate) : n, outCur);
 
   /* Same pricing engine as the detail page + store, so the printed
      total matches: subtotal − line % − rules ± one-times (shipping is
@@ -494,6 +500,7 @@ export function generatePrintHTML(
         ${paymentRow("Payment Terms", display.payment.paymentTerms)}
         ${paymentRow("Currency", getCurrency(outCur) ? `${getCurrency(outCur)!.name} (${outCur})` : outCur)}
         ${inBase ? paymentRow("Exchange rate", rateSentence(cur, fx.rate)) : ""}
+        ${payIn ? paymentRow("Exchange rate", `${rateSentence(cur, payIn.rate, outCur)} · today's`) : ""}
         ${paymentRow("Pay To", display.payment.payTo)}
         ${paymentRow("Payment Method", display.payment.paymentMethod)}
         <div style="height:1px;background:${C.border};margin:8px 0;"></div>
@@ -512,10 +519,10 @@ export function generatePrintHTML(
         <div style="height:2px;background:${C.border};margin:10px 0;"></div>
         <div style="display:flex;justify-content:space-between;align-items:baseline;">
           <span style="font-size:14px;font-weight:600;color:${C.fg};">Grand Total (${esc(outCur)})</span>
-          <span style="font-size:20px;font-weight:700;color:${C.fg};">${money(pricing.total)}</span>
+          <span style="font-size:20px;font-weight:700;color:${C.fg};">${payIn ? "≈ " : ""}${money(pricing.total)}</span>
         </div>
         <!-- The document's currency, named -->
-        <div style="font-size:10px;color:#a1a1aa;line-height:1.5;margin-top:8px;">${esc(currencyFootnote(outCur, inBase ? { currency: cur, rate: fx.rate } : undefined))}</div>
+        <div style="font-size:10px;color:#a1a1aa;line-height:1.5;margin-top:8px;">${esc(currencyFootnote(outCur, payIn ? { currency: cur, rate: payIn.rate, estimate: true } : inBase ? { currency: cur, rate: fx.rate } : undefined))}</div>
       </div>
     </div>
 

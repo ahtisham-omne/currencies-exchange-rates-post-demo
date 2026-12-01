@@ -204,9 +204,9 @@ import { useDocCurrency, useDocMoney, useDocOtherText, useDocView } from "./curr
 import { CurrencyFlag } from "./currency/CurrencyChip";
 import { type POCurrencyChange } from "./currency/POCurrencyFields";
 import { POCurrencyConfigDialog, POCurrencySummary } from "./currency/POCurrencyConfig";
-import { POCurrencyHeaderControls, POCurrencyViewSwitch, POSummaryCurrencySwitch, type SummaryShow } from "./currency/POCurrencyHeaderControls";
+import { POCurrencyHeaderControls, POShowInSwitch } from "./currency/POCurrencyHeaderControls";
 import { resolvePayFrom } from "@/app/currency/companyAccounts";
-import { setPOView, usePOView } from "./currency/poView";
+import { poPageView, poPayView, setPOShow, usePOShow } from "./currency/poView";
 import { POReceivingDocsTab } from "./currency/POReceivingDocsTab";
 import { PricesInChip } from "./currency/VendorCurrencyTag";
 import { versionRateOptions } from "./currency/VersionRateChoice";
@@ -1574,11 +1574,16 @@ function LineItemsPanel({
      Items switch. A price typed in base is converted at the PO's rate and
      rounded to the vendor currency's minor unit. Plain digits: a number input
      can't take "1,245.00". */
-  const { currency, view: docView } = useDocCurrency();
+  const { currency } = useDocCurrency();
   const { viewCurrency, toView, fromView, decimals: priceDecimals } = useDocView();
+  // "Show in: Vendor Currency | Pay-in Currency" (1 Dec 2026): the vendor's currency or the one you pay in.
+  const payView = poPayView(po);
+  const poShow = usePOShow(po.id);
   const docMoney = useDocMoney();
   const otherText = useDocOtherText();
   const pricePrefix = moneyPrefix(viewCurrency).trim();
+  // The prefix's width: "₨" draws as "Rs" in the app font, two characters wide.
+  const prefixW = 8 * (pricePrefix === "₨" ? 2 : pricePrefix.length);
   /** " (EUR)" after the Price Per Unit and Total headers, " (PKR)" on a PKR PO too (PO review, 30 Nov 2026). */
   const priceHeaderCode = ` (${viewCurrency})`;
   /** A price field holding a foreign price takes the "Prices in EUR" chip's
@@ -1699,15 +1704,20 @@ function LineItemsPanel({
           <PricesInChip code={currency} />
         </div>
         <div className="flex items-center gap-2 shrink-0">
-        {/* Base Currency | Vendor Currency (foreign-currency POs only;
-            25 Nov 2026). The one render site of the switch: it flips every
-            amount on the PO page, not only this table, and is a view kept
-            per PO for the session (poView.ts), never an edit. */}
-        <POCurrencyViewSwitch
-          currency={currency}
-          view={docView ?? "document"}
-          onViewChange={(v) => setPOView(po.id, v)}
-        />
+        {/* "Show in: Vendor Currency | Pay-in Currency" (1 Dec 2026): the vendor's currency, the
+            default, or the one you pay in; none when they're the same. The
+            one render site of the switch: it controls every amount on the
+            PO page, the Order Summary included, and is a view kept per PO for
+            the session (poView.ts), never an edit. */}
+        {payView.canSwitch && (
+          <POShowInSwitch
+            vendor={payView.vendor}
+            pay={payView.pay}
+            payEstimate={!!payView.cross}
+            value={poShow}
+            onChange={(v) => setPOShow(po.id, v)}
+          />
+        )}
         {canEdit && (
           /* Add Items — Partners' canonical card-header CTA (`Partners/.../
              DataTableStyleReference`): filled primary `bg-primary text-white
@@ -2332,7 +2342,7 @@ function LineItemsPanel({
                       /* No spinner (as on the price-book inputs), so a yen or won
                          price's extra digits fit the column. */
                       className={`h-9 pr-2 text-right rounded-md border ${priceTint ? "bg-[#EDF4FF]" : "bg-white"} text-foreground outline-none shadow-sm transition-all duration-150 tabular-nums focus:border-primary focus:ring-2 focus:ring-primary/20 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${!freeEdit ? "cursor-pointer" : ""}`}
-                      style={{ width: Math.min(122, Math.max(96, 24 + 8 * pricePrefix.length + 7.5 * (editingPriceId === li.id ? editingPriceValue : toView(effectivePrice).toFixed(priceDecimals)).length)), paddingLeft: 16 + 8 * pricePrefix.length, fontSize: 13, fontWeight: 400, lineHeight: "18px", fontFamily: FONT, borderColor: priceTint ? "rgba(10, 119, 255, 0.2)" : "color-mix(in srgb, hsl(var(--border)) 80%, transparent)" }}
+                      style={{ width: Math.min(140, Math.max(96, 24 + prefixW + 8 * (editingPriceId === li.id ? editingPriceValue : toView(effectivePrice).toFixed(priceDecimals)).length)), paddingLeft: 16 + prefixW, fontSize: 13, fontWeight: 400, lineHeight: "18px", fontFamily: FONT, borderColor: priceTint ? "rgba(10, 119, 255, 0.2)" : "color-mix(in srgb, hsl(var(--border)) 80%, transparent)" }}
                     />
                   </div>
                 ) : (
@@ -4286,16 +4296,11 @@ export default function PurchaseOrderDraft() {
      route through the SO-style confirmation modal instead of firing
      `revertPOToVersion` immediately). */
   const [dropdownRevertVersion, setDropdownRevertVersion] = useState<number | null>(null);
-  /* Which currency the PO's amounts show in: base (the default, the
-     vendor's amount and the rate in each hover) or the PO's own. The header's
-     Base Currency | Vendor Currency switch sets it per PO for the session
-     (poView.ts); it is a view, never an edit (25 Nov 2026). */
-  const poView = usePOView(id);
-  /* The Order Summary's USD | CAD switch (PO review, 30 Nov 2026, point 6):
-     the page's currency or the one you pay in. Back to the page's when the
-     page's view or the PO changes. */
-  const [summaryShow, setSummaryShow] = useState<SummaryShow>("page");
-  useEffect(() => setSummaryShow("page"), [poView, id]);
+  /* Which currency the PO's amounts show in: the vendor's (the default) or
+     the one you pay in. The Line Items' "Show in" switch sets it per PO for
+     the session (poView.ts); it controls the whole page, the Order Summary
+     included, and is a view, never an edit (1 Dec 2026). */
+  const poShow = usePOShow(id);
   const [currencyConfigOpen, setCurrencyConfigOpen] = useState(false);
   /* Source version for the Duplicate flow — lifted here so the
      "View details" Version History modal can update it externally
@@ -4893,6 +4898,10 @@ export default function PurchaseOrderDraft() {
   /* The PO's currency and rate (spec 4.3). The vendor's credit limit is
      written in USD ($125,000); it is compared in the PO's currency. */
   const fx = poFx(po);
+  // The page's view: the vendor's currency, base (paid in base, at the PO's
+  // rate), or estimates in a third currency you pay in (today's direct rate).
+  const page = poPageView(poPayView(po), poShow);
+  const poView = page.view;
   const creditLimit = fx.currency === "USD"
     ? 125000
     : roundTo(fx.currency, 125000 * crossRate(midRateOn("USD", fx.rateDate) ?? 1, fx.rate));
@@ -4903,18 +4912,6 @@ export default function PurchaseOrderDraft() {
     creditInBase
       ? `${moneyPrefix(BASE_CURRENCY)}${Math.round(toBase(n, fx.rate)).toLocaleString("en-US")}`
       : `${moneyPrefix(fx.currency)}${Math.round(n).toLocaleString("en-US")}`;
-  /* The Order Summary in the currency you pay in (point 6): the pay-from
-     account's. A third currency is an estimate at today's direct rate, as
-     Currency information's "You pay" is; the base currency is at the PO's
-     rate, as the page's Base Currency view shows it. No switch when the
-     account is in the currency the page shows. */
-  const payCurrency = resolvePayFrom(fx.currency, po.payFromAccount, po.settlementCurrency, po.vendor.name).currency.toUpperCase();
-  const pageCurrency = poView === "base" && !fx.isBase ? BASE_CURRENCY : fx.currency;
-  const payCross = payFromCross(fx, payCurrency, 1);
-  const summaryCanSwitch = payCurrency !== pageCurrency && (payCurrency === fx.currency || isBaseCurrency(payCurrency) || !!payCross);
-  const summaryInPay = summaryCanSwitch && summaryShow === "pay";
-  const summaryView = summaryInPay ? (isBaseCurrency(payCurrency) ? ("base" as const) : ("document" as const)) : poView;
-  const summaryPayIn = summaryInPay && payCross ? { currency: payCurrency, rate: payCross.rate, rateType: fx.rateType } : null;
   const creditUsedPercent = Math.min(100, (po.total / creditLimit) * 100);
   const creditRemaining = creditLimit - po.total;
 
@@ -4955,7 +4952,7 @@ export default function PurchaseOrderDraft() {
 
   return (
     <AppShell>
-    <DocCurrencyProvider currency={fx.currency} fx={fx} dateLabel="PO date" role="vendor currency" view={poView}>
+    <DocCurrencyProvider currency={fx.currency} fx={fx} dateLabel="PO date" role="vendor currency" view={poView} payIn={page.payIn}>
     {/* Page surface: `bg-slate-50` (#F8FAFC) verbatim from Partners
         (`Partners/.../VendorDetailsPage.tsx:671,721`). Previously `bg-secondary`
         which resolved one step darker (slate-100) and made the white header
@@ -5146,7 +5143,7 @@ export default function PurchaseOrderDraft() {
                     vendorName={po.vendor.name}
                     currency={fx.currency}
                     compact={isScrolled}
-                    view={poView}
+                    shownIn={page.shown}
                     onOpenConfig={() => setCurrencyConfigOpen(true)}
                   />
                   </div>{/* /info block */}
@@ -6332,25 +6329,12 @@ export default function PurchaseOrderDraft() {
                         Payables" hero pattern (`VendorDetailsPage.tsx:3534-3537`):
                         a 10/500 slate-400 label above a 16px-range bold
                         currency value + a 11/400 slate-500 caption beneath. */}
-                    <DocCurrencyProvider currency={fx.currency} fx={fx} dateLabel="PO date" role="vendor currency" view={summaryView} payIn={summaryPayIn}>
+                    {/* In the page's currency: the Line Items' "Show in"
+                        switch controls the summary too (1 Dec 2026). */}
                     <div className="mb-3">
-                      {/* The USD | CAD switch (point 6) on the label's row,
-                          at the top of the card: the card's header is its
-                          collapse button, so it can't hold a control. */}
-                      <div className="flex items-center justify-between gap-2 min-h-[22px]">
-                        <p className="text-slate-400" style={{ fontSize: 10, fontWeight: 500 }}>
-                          Total Amount
-                        </p>
-                        {summaryCanSwitch && (
-                          <POSummaryCurrencySwitch
-                            shown={pageCurrency}
-                            pay={payCurrency}
-                            payEstimate={!!payCross}
-                            value={summaryShow}
-                            onChange={setSummaryShow}
-                          />
-                        )}
-                      </div>
+                      <p className="text-slate-400" style={{ fontSize: 10, fontWeight: 500 }}>
+                        Total Amount
+                      </p>
                       <p
                         className="text-slate-700 tracking-tight tabular-nums"
                         style={{ fontSize: 20, fontWeight: 700, lineHeight: 1.2 }}
@@ -6378,7 +6362,7 @@ export default function PurchaseOrderDraft() {
                     <div className="border-t border-muted pt-3 space-y-2.5">
                       <div className="flex items-center justify-between">
                         <p className="text-slate-400" style={{ fontSize: 10, fontWeight: 500 }}>Subtotal</p>
-                        <p className="text-slate-700 tabular-nums" style={{ fontSize: 12, fontWeight: 500 }}><DocMoney value={po.subtotal} /></p>
+                        <p className="text-slate-700 tabular-nums" style={{ fontSize: 12, fontWeight: 500 }}><DocMoney value={po.subtotal} plain /></p>
                       </div>
                       {/* Discount + Premium pricing rules (buyer
                           2026-07-22 "everything is based on pricing rules
@@ -6463,7 +6447,7 @@ export default function PurchaseOrderDraft() {
                                     color: "hsl(var(--success))",
                                   }}
                                 >
-                                  <DocMoney value={-discountTotal} />
+                                  <DocMoney value={-discountTotal} plain />
                                 </p>
                               </div>
                             )}
@@ -6505,7 +6489,7 @@ export default function PurchaseOrderDraft() {
                                     color: "#7C3AED",
                                   }}
                                 >
-                                  <DocMoney value={totalRulesPremium} prefix="+" />
+                                  <DocMoney value={totalRulesPremium} prefix="+" plain />
                                 </p>
                               </div>
                             )}
@@ -6533,7 +6517,7 @@ export default function PurchaseOrderDraft() {
                                 One-Time Discounts/Premiums
                               </p>
                               <p className="tabular-nums shrink-0" style={{ fontSize: 12, fontWeight: 500, color }}>
-                                <DocMoney value={Math.abs(net)} prefix={sign} />
+                                <DocMoney value={Math.abs(net)} prefix={sign} plain />
                               </p>
                             </div>
                             {count > 0 ? (
@@ -6566,8 +6550,6 @@ export default function PurchaseOrderDraft() {
                         );
                       })()}
                     </div>
-
-                    </DocCurrencyProvider>
 
                     {/* CURRENCY — Vendor receives / You pay / Rate, and the
                         way into the PO's currency configuration. Each

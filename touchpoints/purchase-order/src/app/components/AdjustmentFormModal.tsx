@@ -107,7 +107,7 @@ export function AdjustmentFormModal({
   // A fixed amount keeps the currency's minor units (¥ has none).
   const roundAmount = (n: number) => Number(n.toFixed(decimals));
   /** A typed fixed amount, in the PO's currency. */
-  const toDocAmount = (typed: number) => (view.inBase ? roundTo(currency, view.fromView(typed)) : roundAmount(typed));
+  const toDocAmount = (typed: number) => (view.converted ? roundTo(currency, view.fromView(typed)) : roundAmount(typed));
   const initialAmountText = initial
     ? initial.amountType === '$' ? view.toView(initial.amount).toFixed(decimals) : String(initial.amount)
     : '0';
@@ -565,8 +565,8 @@ export function AdjustmentFormModal({
             />
             {amountToggleButton}
           </div>
-          {/* Typed in base: what it comes to in the PO's currency. */}
-          {amountType === '$' && view.inBase && parseFloat(amount) > 0 && (
+          {/* Typed in base, or in the currency you pay in: what it comes to in the PO's currency. */}
+          {amountType === '$' && view.converted && parseFloat(amount) > 0 && (
             <p style={{ fontSize: 11, color: TEXT_DIM, marginTop: 6, lineHeight: 1.4 }}>
               ≈ {formatMoney(toDocAmount(parseFloat(amount)), currency)} {currency} in the vendor's currency
             </p>

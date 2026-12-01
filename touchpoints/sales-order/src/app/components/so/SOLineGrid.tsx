@@ -139,7 +139,8 @@ function PriceCapsule({
      customer currency's minor unit; an untouched input keeps the stored
      price (a round trip through base would nudge it). */
   const { currency } = useDocCurrency();
-  const { inBase, viewCurrency, toView, fromView, decimals } = useDocView();
+  // Shown in base or in the currency you receive in: typed there, kept in the order's.
+  const { converted: inBase, viewCurrency, toView, fromView, decimals } = useDocView();
   const money = useDocMoney();
   const otherText = useDocOtherText();
   const prefix = moneyPrefix(viewCurrency).trim();

@@ -17,6 +17,7 @@
 import {
   DEFAULT_QUOTE_TERMS,
   pdfDataInBase,
+  pdfDataInCurrency,
   type PdfDocumentData,
   type PdfLineItem,
   type PdfLinePricingRule,
@@ -26,7 +27,7 @@ import type { Quote } from "../../types/quote";
 import { FIELD_RULES } from "../shared/fieldRequirements";
 import { getExternalLinksList } from "../../data/linksRepository";
 import { customerCurrency, quoteFx } from "@/app/currency/qFx";
-import type { DocView } from "../currency/docCurrencyContext";
+import type { DocPayIn, DocView } from "../currency/docCurrencyContext";
 
 export interface LegacyQuoteInput {
   quoteNumber: string;
@@ -225,9 +226,11 @@ function fmtDate(d: Date | string | undefined): string {
 export function adaptQuoteToPdfData(
   quote: (Quote | LegacyQuoteInput) | undefined,
   detail: QuotePdfDetail | undefined,
-  options?: { view?: DocView },
+  options?: { view?: DocView; payIn?: DocPayIn | null },
 ): PdfDocumentData {
   const data = buildQuotePdfData(quote, detail);
+  // A third currency you receive in (the preview's "Show in" switch, 1 Dec 2026): estimates at today's rate.
+  if (options?.payIn) return pdfDataInCurrency(data, options.payIn.rate, options.payIn.currency, true);
   if (options?.view !== "base") return data;
   const q = quote ?? ({} as Partial<Quote>);
   const fx = "customer" in q

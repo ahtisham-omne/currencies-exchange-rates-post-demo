@@ -37,7 +37,7 @@ export function PriceBreakdownHoverCard({ line, pricingAPI, adjustmentsAPI, form
   const ruleMoney = useRuleMoney();
   const ruleFactor = ruleMoney.factor;
   const { currency } = useDocCurrency();
-  const { inBase } = useDocView();
+  const { converted: inBase } = useDocView();
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ x: number; y: number; placement: Placement } | null>(null);
   const triggerRef = useRef<HTMLSpanElement>(null);

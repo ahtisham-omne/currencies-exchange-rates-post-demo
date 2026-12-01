@@ -1,4 +1,5 @@
 import * as React from "react";
+import { ArrowLeftRight } from "lucide-react";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/app/components/ui/hover-card";
 import { cn } from "@/app/components/ui/utils";
 import { BASE_CURRENCY, getCurrency, isBaseCurrency } from "@/app/currency/currencies";
@@ -36,9 +37,12 @@ export interface CurrencyAmountProps {
 
 /**
  * An amount with its currency's symbol, and a hover that says what it is in
- * the other currency and at what rate. The symbol is underlined (dotted) when
- * there is a hover. No hover for zero, or where the amount is already in the
- * base currency and nothing else is involved.
+ * the other currency and at what rate. With a hover, the currency exchange
+ * icon comes before the amount (1 Dec 2026: the icon on every converted
+ * amount, in every module, "⇆ $310,546.00"; it replaced a dotted underline
+ * under the symbol). No hover
+ * for zero, or where the amount is already in the base currency and nothing
+ * else is involved.
  */
 export function CurrencyAmount(props: CurrencyAmountProps) {
   const { value, currency, compact, className } = props;
@@ -49,9 +53,15 @@ export function CurrencyAmount(props: CurrencyAmountProps) {
 
   const body = (
     <span className={cn("inline-flex items-baseline whitespace-nowrap", className)}>
+      {showHover && (
+        <ArrowLeftRight
+          className="w-3 h-3 mr-1.5 self-center shrink-0 text-slate-400 transition-colors group-hover/fx:text-primary group-focus-visible/fx:text-primary"
+          aria-hidden
+        />
+      )}
       {approx && <span className="mr-1">≈</span>}
       {value < 0 && "−"}
-      <span className={cn("mr-1", showHover && "border-b border-dotted border-slate-400 leading-none pb-[1px]")}>{prefix}</span>
+      <span className="mr-1">{prefix}</span>
       <span>{compact ? formatCompactMoney(Math.abs(value), code).slice(moneyPrefix(code).length) : formatAmount(value, code)}</span>
     </span>
   );
@@ -64,7 +74,7 @@ export function CurrencyAmount(props: CurrencyAmountProps) {
         <button
           type="button"
           aria-label={`${formatMoney(value, code)} (${getCurrency(code)?.name ?? code})`}
-          className="inline-flex items-baseline cursor-help bg-transparent p-0 m-0 border-0 text-left"
+          className="group/fx inline-flex items-baseline cursor-help bg-transparent p-0 m-0 border-0 text-left"
           style={{ font: "inherit", color: "inherit", letterSpacing: "inherit", lineHeight: "inherit" }}
           onClick={(e) => e.stopPropagation()}
         >
@@ -115,27 +125,32 @@ export function RateLine({ code, lead = "At" }: { code: string; lead?: string })
   );
 }
 
-/* The shared currency card (FxCard), as the rate card and Chart of Accounts'
-   FX card lay it out: the partner's currency on top, the amount in it, then a
-   grey block with the base-currency figure and today's rate. */
+/* The shared currency card (FxCard). A partner's amount, in either face,
+   gets the converter card (1 Dec 2026, as every module has it): the base
+   currency on top, the amount in it, the partner's amount, then today's rate.
+   Totals across currencies keep their breakdown cards. */
+function ConverterCard({ base, partner, partnerValue }: { base: number; partner: string; partnerValue: number }) {
+  return (
+    <>
+      <CardHead code={BASE_CURRENCY} role="base currency" />
+      <FxLines>
+        <FxLine strong label={`In ${BASE_CURRENCY}`} value={formatMoneyWithCode(base, BASE_CURRENCY)} />
+        <FxLine label="Partner currency" value={formatMoneyWithCode(partnerValue, partner)} />
+      </FxLines>
+      <FxInset>
+        <RateLine code={partner} />
+      </FxInset>
+    </>
+  );
+}
+
 function TooltipBody(props: CurrencyAmountProps) {
   const code = props.currency;
 
   if (props.mode === "listing-base") {
     // The cell shows the base figure; the card leads with the partner's own.
     const partner = (props.partnerCurrency ?? code).toUpperCase();
-    return (
-      <>
-        <CardHead code={partner} role="partner currency" />
-        <FxLines>
-          <FxLine label={`In ${partner}`} value={formatMoneyWithCode(props.partnerValue ?? 0, partner)} />
-        </FxLines>
-        <FxInset>
-          <FxLine strong label={`In ${BASE_CURRENCY} (base)`} value={formatMoneyWithCode(props.value, BASE_CURRENCY)} />
-          <RateLine code={partner} />
-        </FxInset>
-      </>
-    );
+    return <ConverterCard base={props.value} partner={partner} partnerValue={props.partnerValue ?? 0} />;
   }
 
   if (props.mode === "partner-rolled-up") {
@@ -230,16 +245,5 @@ function TooltipBody(props: CurrencyAmountProps) {
   }
 
   // single / listing-partner: an amount in the partner's currency.
-  return (
-    <>
-      <CardHead code={code} role="partner currency" />
-      <FxLines>
-        <FxLine label={`In ${code}`} value={formatMoneyWithCode(props.value, code)} />
-      </FxLines>
-      <FxInset>
-        <FxLine strong label={`In ${BASE_CURRENCY} (base)`} value={formatMoneyWithCode(convertNow(props.value, code, BASE_CURRENCY), BASE_CURRENCY)} />
-        <RateLine code={code} />
-      </FxInset>
-    </>
-  );
+  return <ConverterCard base={convertNow(props.value, code, BASE_CURRENCY)} partner={code} partnerValue={props.value} />;
 }

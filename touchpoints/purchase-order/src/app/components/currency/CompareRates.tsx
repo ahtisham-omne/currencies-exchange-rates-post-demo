@@ -32,14 +32,17 @@ import { RATES_READ_ON, RATE_PROVIDER, RATE_TYPE_LABEL, corporateRateOn, midRate
 
 const RATE_DOT: Record<RateType, string> = { mid: '#7C3AED', corporate: '#B45309' };
 
-/** "1 USD = ₨278.5200 PKR" */
-const rateText = (code: string, rate: number) => `1 ${code} = ${moneyPrefix(BASE_CURRENCY)}${formatRate(rate)} ${BASE_CURRENCY}`;
+/** "1 USD = ₨278.5200 PKR", or "1 USD = C$1.3935 CAD" for a pair. */
+const rateText = (code: string, rate: number, to: string = BASE_CURRENCY) => `1 ${code} = ${moneyPrefix(to)}${formatRate(rate)} ${to}`;
 
-/** The "Compare rates" link beside a Default exchange rate switch, and its modal. */
-export function CompareRatesLink({ currency, selected }: { currency: string | null | undefined; selected?: RateType }) {
+/** The "Compare rates" link beside a Default exchange rate switch, and its
+ *  modal. `to` compares a pair other than against the base currency: a PO
+ *  paid from a third currency's account compares USD to CAD (1 Dec 2026). */
+export function CompareRatesLink({ currency, selected, to }: { currency: string | null | undefined; selected?: RateType; to?: string | null }) {
   const [open, setOpen] = React.useState(false);
   const code = (currency ?? '').toUpperCase();
-  if (!code || isBaseCurrency(code)) return null;
+  const target = (to ?? BASE_CURRENCY).toUpperCase();
+  if (!code || code === target || (isBaseCurrency(code) && isBaseCurrency(target))) return null;
   return (
     <>
       <button
@@ -51,7 +54,7 @@ export function CompareRatesLink({ currency, selected }: { currency: string | nu
         <ArrowLeftRight className="w-3 h-3" />
         Compare rates
       </button>
-      <CompareRatesModal open={open} onOpenChange={setOpen} currency={code} selected={selected} />
+      <CompareRatesModal open={open} onOpenChange={setOpen} currency={code} selected={selected} to={target} />
     </>
   );
 }
@@ -101,19 +104,40 @@ export function CompareRatesModal({
   onOpenChange,
   currency,
   selected,
+  to,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   currency: string;
   selected?: RateType;
+  /** The other currency; the base currency unless given. */
+  to?: string;
 }) {
   const code = currency.toUpperCase();
+  const target = (to ?? BASE_CURRENCY).toUpperCase();
+  // A pair of two foreign currencies (USD to CAD): each rate is the two
+  // currencies' rates to the base, divided, as the PO's pay-in estimate
+  // works it out (payFromCross). A corporate pair uses each side's corporate
+  // rate where one is set, else its daily market rate.
+  const pair = !isBaseCurrency(target);
   const day = RATES_READ_ON;
-  const mid = midRateOn(code, day);
-  const corp = corporateRateOn(code, day);
-  const gap = mid != null && corp ? corp.rate - mid : null;
+  const midOf = (c: string) => (isBaseCurrency(c) ? 1 : midRateOn(c, day));
+  const midFrom = midOf(code);
+  const midTo = midOf(target);
+  const mid = midFrom != null && midTo ? midFrom / midTo : null;
+  const corpFrom = isBaseCurrency(code) ? undefined : corporateRateOn(code, day);
+  const corpTo = pair ? corporateRateOn(target, day) : undefined;
+  const corpRate =
+    corpFrom || corpTo
+      ? (corpFrom?.rate ?? midFrom ?? 0) / (corpTo?.rate ?? midTo ?? 1)
+      : null;
+  // What the corporate card says it is made of, newest first.
+  const corpParts = [corpFrom, corpTo].filter((r): r is NonNullable<typeof r> => !!r).sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate));
+  const corpMissing = pair ? [code, target].filter((c, i) => !(i === 0 ? corpFrom : corpTo)) : [];
+  const gap = mid != null && corpRate != null ? corpRate - mid : null;
   const gapPct = gap != null && mid ? (Math.abs(gap) / mid) * 100 : 0;
   const name = getCurrency(code)?.name ?? code;
+  const targetName = pair ? getCurrency(target)?.name ?? target : 'your base currency';
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
 
   return (
@@ -124,9 +148,9 @@ export function CompareRatesModal({
         onClick={stop}
         onPointerDown={stop}
       >
-        <DialogTitle className="sr-only">Compare rates, {code} to {BASE_CURRENCY}</DialogTitle>
+        <DialogTitle className="sr-only">Compare rates, {code} to {target}</DialogTitle>
         <DialogDescription className="sr-only">
-          Today's daily market rate and corporate rate for {name} against your base currency, and the difference between them.
+          Today's daily market rate and corporate rate for {name} against {targetName}, and the difference between them.
         </DialogDescription>
 
         <div className="px-5 pr-12 pt-4 pb-3.5 flex items-start gap-3 border-b border-[#EEF2F6] bg-white">
@@ -137,7 +161,7 @@ export function CompareRatesModal({
             <p className="text-[15px] text-foreground" style={{ fontWeight: 700 }}>Compare rates</p>
             <p className="text-[12px] text-slate-500 mt-0.5 flex items-center gap-1.5 flex-wrap">
               <CurrencyFlag code={code} />
-              <span>{code} to {BASE_CURRENCY} today · {name} against your base currency</span>
+              <span>{code} to {target} today · {name} against {targetName}</span>
             </p>
           </div>
         </div>
@@ -148,7 +172,7 @@ export function CompareRatesModal({
               type="mid"
               isDefault={selected === 'mid'}
               description={linkProvider(`Read once a day from ${RATE_PROVIDER} and fixed for that day.`)}
-              rate={<p className="text-[16px] text-foreground tabular-nums" style={{ fontWeight: 600 }}>{mid != null ? rateText(code, mid) : 'No rate'}</p>}
+              rate={<p className="text-[16px] text-foreground tabular-nums" style={{ fontWeight: 600 }}>{mid != null ? rateText(code, mid, target) : 'No rate'}</p>}
             >
               <Fact label="Last updated">{formatRateDate(day)}</Fact>
               <Fact label="Source">{linkProvider(`${RATE_PROVIDER} · read on ${formatRateDate(day)}`)}</Fact>
@@ -156,17 +180,28 @@ export function CompareRatesModal({
             <RateCard
               type="corporate"
               isDefault={selected === 'corporate'}
-              description="A rate set by your company."
-              rate={<p className={`text-[16px] tabular-nums ${corp ? 'text-foreground' : 'text-slate-400'}`} style={{ fontWeight: 600 }}>{corp ? rateText(code, corp.rate) : 'Not set'}</p>}
+              description={pair ? `From your company's rates for ${code} and ${target}.` : 'A rate set by your company.'}
+              rate={<p className={`text-[16px] tabular-nums ${corpRate != null ? 'text-foreground' : 'text-slate-400'}`} style={{ fontWeight: 600 }}>{corpRate != null ? rateText(code, corpRate, target) : 'Not set'}</p>}
             >
-              {corp ? (
+              {corpParts.length > 0 ? (
                 <>
-                  <Fact label="Last updated">{formatRateDate(corp.effectiveDate)}</Fact>
-                  <Fact label="Set by">{corp.setBy} · {formatRateDate(corp.effectiveDate)}</Fact>
+                  <Fact label="Last updated">{formatRateDate(corpParts[0].effectiveDate)}</Fact>
+                  <Fact label="Set by">
+                    {corpParts.map((r) => (
+                      <span key={r.code} className="block">
+                        {pair ? `${r.code}: ` : ''}{r.setBy} · {formatRateDate(r.effectiveDate)}
+                      </span>
+                    ))}
+                  </Fact>
+                  {corpMissing.length > 0 && (
+                    <p className="text-[11.5px] text-slate-500 leading-snug">
+                      No corporate rate is set for {corpMissing.join(' or ')}, so {corpMissing.length === 1 ? 'its' : 'their'} daily market rate is used.
+                    </p>
+                  )}
                 </>
               ) : (
                 <p className="text-[12px] text-slate-500 leading-snug">
-                  No corporate rate is set for {code}. Finance sets corporate rates in Currency &amp; Exchange Rates.
+                  No corporate rate is set for {pair ? `${code} or ${target}` : code}. Finance sets corporate rates in Currency &amp; Exchange Rates.
                 </p>
               )}
             </RateCard>
@@ -193,7 +228,7 @@ export function CompareRatesModal({
                 </p>
               </div>
               <p className="text-[15px] text-foreground tabular-nums shrink-0" style={{ fontWeight: 600 }}>
-                {gap < 0 ? '−' : ''}{formatMoney(Math.abs(gap), BASE_CURRENCY)} per {code} ({gap < 0 ? '−' : ''}{gapPct.toFixed(2)}%)
+                {gap < 0 ? '−' : ''}{pair ? `${moneyPrefix(target)}${formatRate(Math.abs(gap))}` : formatMoney(Math.abs(gap), BASE_CURRENCY)} per {code} ({gap < 0 ? '−' : ''}{gapPct.toFixed(2)}%)
               </p>
             </div>
           )}

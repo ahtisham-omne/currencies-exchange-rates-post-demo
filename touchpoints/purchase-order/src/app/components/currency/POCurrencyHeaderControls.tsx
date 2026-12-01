@@ -3,7 +3,7 @@ import { FONT } from "../designTokens";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { isBaseCurrency } from "@/app/currency/currencies";
 import { CurrencyPill } from "./CurrencyChip";
-import type { DocView } from "./docCurrencyContext";
+import type { POShow } from "./poView";
 
 /* ── The PO header's currency controls ─────────────────────────────────
  * Currency Touchpoints Map, Purchase Orders 4: "PO-000002 · Toyota Technical
@@ -11,17 +11,18 @@ import type { DocView } from "./docCurrencyContext";
  * PKR one too: PO review, 30 Nov 2026). The configuration opens from the
  * Order Summary's currency card.
  *
- * POCurrencyViewSwitch (25 Nov 2026, detail-page currency switch): the
- * Base Currency | Vendor Currency switch. Not in the document header (user,
- * 25 Nov): it sits on the Line Items card's toolbar row, beside Add Items.
- * It flips every amount on the PO page between the base currency and the
- * PO's; a read-only view, kept per PO for the session (poView.ts). */
+ * POShowInSwitch (1 Dec 2026): "Show in: Vendor Currency | Pay-in Currency", the vendor's currency
+ * or the one you pay in (the pay-from account's). Not in the document header
+ * (25 Nov): it sits on the Line Items card's toolbar row, beside Add Items.
+ * It controls every amount on the PO page, the Order Summary included; a
+ * read-only view, kept per PO for the session (poView.ts). It replaced the
+ * Base Currency | Vendor Currency switch and the summary's own USD | PKR. */
 
 export function POCurrencyHeaderControls({
   vendorName,
   currency,
   compact,
-  view = "document",
+  shownIn,
   onOpenConfig: _onOpenConfig,
 }: {
   vendorName: string;
@@ -29,15 +30,16 @@ export function POCurrencyHeaderControls({
   currency: string;
   /** The header's scrolled (compact) state. */
   compact?: boolean;
-  /** Which currency the page shows amounts in, for the tag's note. */
-  view?: DocView;
+  /** The currency the page shows amounts in, for the tag's note. */
+  shownIn?: string;
   onOpenConfig: () => void;
 }) {
   const foreign = !isBaseCurrency(currency);
+  const shown = (shownIn ?? currency).toUpperCase();
   const note =
-    view === "document"
-      ? "This PO's currency. Amounts show in it; hover one for the base currency."
-      : "This PO's currency. Amounts show in the base currency; hover one for the vendor's.";
+    shown === currency.toUpperCase()
+      ? "This PO's currency. Amounts show in it; hover one for the converted amount."
+      : `This PO's currency. Amounts show in ${shown}, the currency you pay in; hover one for the vendor's.`;
   return (
     <div className="flex items-center min-w-0" style={{ gap: compact ? 6 : 8, fontFamily: FONT }}>
       <span className="text-slate-300 shrink-0" aria-hidden style={{ fontSize: compact ? 11 : 12 }}>·</span>
@@ -77,86 +79,51 @@ function Segment({ active, onClick, label, tip }: { active: boolean; onClick: ()
   );
 }
 
-/** Base Currency | Vendor Currency. Renders nothing on a PO in the base
- *  currency: there's nothing to switch. */
-export function POCurrencyViewSwitch({
-  currency,
-  view,
-  onViewChange,
-}: {
-  /** The PO's currency. */
-  currency: string;
-  view: DocView;
-  onViewChange: (view: DocView) => void;
-}) {
-  if (isBaseCurrency(currency)) return null;
-  return (
-    <div
-      className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-white p-0.5 shrink-0"
-      role="radiogroup"
-      aria-label="Show amounts in"
-    >
-      <Segment
-        active={view === "base"}
-        onClick={() => onViewChange("base")}
-        label="Base Currency"
-        tip="Show amounts in your base currency."
-      />
-      <Segment
-        active={view === "document"}
-        onClick={() => onViewChange("document")}
-        label="Vendor Currency"
-        tip="Show amounts in the currency set for this purchase order."
-      />
-    </div>
-  );
-}
-
-/** What the Order Summary shows its amounts in: the page's currency, or the
- *  currency the PO is paid in. */
-export type SummaryShow = "page" | "pay";
-
-/** The Order Summary's USD | CAD switch (PO review, 30 Nov 2026, point 6):
- *  the summary in the currency the page shows (the vendor's, or base with the
- *  Line Items switch) or in the currency of the account the PO is paid from.
- *  Nothing when the two are the same. A view, never an edit. */
-export function POSummaryCurrencySwitch({
-  shown,
+/** "Show in: Vendor Currency | Pay-in Currency" (1 Dec 2026): the vendor's
+ *  currency, selected by default, or the currency you pay in. The labels are
+ *  generic, as every module's switch is; each one's tooltip names its code.
+ *  Renders nothing when the two are the same, or when there is no rate
+ *  between them. */
+export function POShowInSwitch({
+  vendor,
   pay,
   payEstimate,
   value,
   onChange,
 }: {
-  /** The currency the page shows amounts in. */
-  shown: string;
+  /** The vendor's currency (the PO's). */
+  vendor: string;
   /** The pay-from account's currency. */
   pay: string;
-  /** The pay-in amounts are estimates at today's rate (a third currency). */
+  /** Pay-in amounts are estimates at today's rate (a third currency). */
   payEstimate: boolean;
-  value: SummaryShow;
-  onChange: (value: SummaryShow) => void;
+  value: POShow;
+  onChange: (value: POShow) => void;
 }) {
-  const a = shown.toUpperCase();
+  const a = vendor.toUpperCase();
   const b = pay.toUpperCase();
   if (a === b) return null;
   return (
-    <div
-      className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-white p-0.5 shrink-0"
-      role="radiogroup"
-      aria-label="Show the summary in"
-    >
-      <Segment
-        active={value === "page"}
-        onClick={() => onChange("page")}
-        label={a}
-        tip={isBaseCurrency(a) ? `Show the summary in ${a}, your base currency.` : `Show the summary in ${a}, the vendor's currency.`}
-      />
-      <Segment
-        active={value === "pay"}
-        onClick={() => onChange("pay")}
-        label={b}
-        tip={`Show the summary in ${b}, the currency you pay in.${payEstimate ? " Estimates at today's rate." : ""}`}
-      />
+    <div className="inline-flex items-center gap-1.5 shrink-0" style={{ fontFamily: FONT }}>
+      <span className="text-muted-foreground whitespace-nowrap" style={{ fontSize: 11, fontWeight: 500 }}>Show in:</span>
+      <div
+        className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-white p-0.5"
+        role="radiogroup"
+        aria-label="Show amounts in"
+      >
+        <Segment
+          active={value === "vendor"}
+          onClick={() => onChange("vendor")}
+          label="Vendor Currency"
+          tip={`Show amounts in ${a}, the vendor's currency.`}
+        />
+        <Segment
+          active={value === "pay"}
+          onClick={() => onChange("pay")}
+          label="Pay-in Currency"
+          tip={`Show amounts in ${b}, the currency you pay in${isBaseCurrency(b) ? " (your base currency)" : ""}.${payEstimate ? " Estimates at today's rate." : ""}`}
+        />
+      </div>
     </div>
   );
 }

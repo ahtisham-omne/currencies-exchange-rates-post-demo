@@ -63,6 +63,7 @@ import QuantityStepperInput from "./QuantityStepperInput";
 import ItemStatusChip from "./ItemStatusChip";
 import { lineOneTimeNet } from "./poOrderPricing";
 import { BaseMoney, Money } from "./currency/Money";
+import { VendorsTotalMoney, vendorParts } from "./currency/VendorsTotalMoney";
 import { BASE_CURRENCY } from "@/app/currency/currencies";
 import { VendorCurrencyTag, vendorGroupAccent, vendorGroupHeaderBg } from "./currency/VendorCurrencyTag";
 import { poPerVendorLine } from "./currency/cartCurrency";
@@ -336,10 +337,12 @@ export default function CartPage() {
   const totalCheckedCount = checkedCart.length;
   const totalCheckedVendors = new Set(checkedCart.map((c) => c.catalogItem.partnerLocation || "Unknown Vendor")).size;
   const itemCount = checkedCart.reduce((sum, i) => sum + i.quantity, 0);
-  /* The cart shows prices and totals in the base currency, plain: no rate
-     hovers or conversion note (Mahreen, 2026-11-20). Each vendor carries its
-     currency tag again, and a line under the total says which POs are made
-     in which currency (Currency Touchpoints Map, Purchase Orders 2). */
+  /* The cart shows prices and totals in the base currency (Mahreen,
+     2026-11-20). Each vendor carries its currency tag again, and a line under
+     the total says which POs are made in which currency (Currency Touchpoints
+     Map, Purchase Orders 2). Since 1 Dec 2026 the Order Summary's amounts
+     have the exchange icon and the converter card, as every converted amount
+     does: a vendor's row its own amount, a total each vendor's. */
   const totalsCurrency = BASE_CURRENCY;
   const inTotals = (amount: number, vendor: string) => toBaseToday(amount, vendorCurrency(vendor));
   const subtotal = checkedCart.reduce((s, i) => s + inTotals(i.unitPrice * i.quantity, i.catalogItem.partnerLocation), 0);
@@ -351,6 +354,25 @@ export default function CartPage() {
   const totalRulesPremium = vendorGroups.reduce((s, g) => s + inTotals(g.checkedRulesPremium, g.vendor), 0);
   const totalOneTimeNet = vendorGroups.reduce((s, g) => s + inTotals(g.checkedOneTimeNet, g.vendor), 0);
   const grandTotal = subtotal - totalDiscount - totalRulesDiscount + totalRulesPremium + totalOneTimeNet;
+  /* Each total's vendors, in their own currencies, for its hover: the same
+     sums as above, before conversion. */
+  const cartPart = (i: GlobalCartItem, amount: number) => ({ vendor: i.catalogItem.partnerLocation || "Unknown Vendor", currency: vendorCurrency(i.catalogItem.partnerLocation), amount });
+  const groupPart = (g: VendorGroup, amount: number) => ({ vendor: g.vendor, currency: g.currency, amount });
+  // In the Order Summary's vendor order, so a card reads like the rows above it.
+  const rowIndex = (vendor: string) => { const i = vendorGroups.findIndex((g) => g.vendor === vendor); return i < 0 ? vendorGroups.length : i; };
+  const inRowOrder = <T extends { vendor: string }>(parts: T[]) => [...parts].sort((a, b) => rowIndex(a.vendor) - rowIndex(b.vendor));
+  const subtotalParts = inRowOrder(vendorParts(checkedCart.map((i) => cartPart(i, i.unitPrice * i.quantity))));
+  const discountParts = inRowOrder(vendorParts(checkedCart.map((i) => cartPart(i, i.unitPrice * i.quantity * (i.discount / 100)))));
+  const rulesDiscountParts = vendorParts(vendorGroups.map((g) => groupPart(g, g.checkedRulesDiscount)));
+  const rulesPremiumParts = vendorParts(vendorGroups.map((g) => groupPart(g, g.checkedRulesPremium)));
+  const oneTimeParts = vendorParts(vendorGroups.map((g) => groupPart(g, g.checkedOneTimeNet)));
+  const totalParts = vendorParts([
+    ...subtotalParts,
+    ...discountParts.map((x) => ({ ...x, amount: -x.amount })),
+    ...rulesDiscountParts.map((x) => ({ ...x, amount: -x.amount })),
+    ...rulesPremiumParts,
+    ...oneTimeParts,
+  ]);
 
   /* ── Suggestions: items from vendors already in cart + same categories ── */
   const suggestions = useMemo(() => {
@@ -974,7 +996,8 @@ export default function CartPage() {
                             <span style={{ fontSize: 12, fontWeight: 400, color: C.text500, fontFamily: FONT, lineHeight: 1.4 }}>
                               Subtotal:{" "}
                               <span className="tabular-nums" style={{ fontWeight: 600, color: C.text900 }}>
-                                {formatMoney(toBaseToday(group.checkedTotal, group.currency), BASE_CURRENCY)}
+                                {/* The exchange icon and converter card (1 Dec 2026), as the Order Summary has them. */}
+                                <BaseMoney value={group.checkedTotal} currency={group.currency} fx={todayFx(group.currency)} dateLabel="today" role="Vendor currency" />
                               </span>
                             </span>
                             {group.checkedDiscount > 0 && (
@@ -1164,18 +1187,18 @@ export default function CartPage() {
                         <span style={{ fontSize: 13, fontWeight: 400, color: C.text500, fontFamily: FONT, lineHeight: 1.4 }}>
                           Subtotal (<span className="tabular-nums">{itemCount}</span> units)
                         </span>
-                        <span className="tabular-nums" style={{ fontSize: 13, fontWeight: 600, color: C.text900, fontFamily: FONT, lineHeight: 1.4 }}>
+                        <VendorsTotalMoney parts={subtotalParts} style={{ fontSize: 13, fontWeight: 600, color: C.text900, fontFamily: FONT, lineHeight: 1.4 }}>
                           {formatMoney(subtotal, totalsCurrency)}
-                        </span>
+                        </VendorsTotalMoney>
                       </div>
                       {totalDiscount > 0 && (
                         <div className="flex items-center justify-between">
                           <span style={{ fontSize: 13, fontWeight: 400, color: "#065F46" /* emerald-700 */, fontFamily: FONT, lineHeight: 1.4 }}>
                             Discounts
                           </span>
-                          <span className="tabular-nums" style={{ fontSize: 13, fontWeight: 600, color: "#065F46", fontFamily: FONT, lineHeight: 1.4 }}>
+                          <VendorsTotalMoney parts={discountParts} style={{ fontSize: 13, fontWeight: 600, color: "#065F46", fontFamily: FONT, lineHeight: 1.4 }}>
                             {formatMoney(-totalDiscount, totalsCurrency)}
-                          </span>
+                          </VendorsTotalMoney>
                         </div>
                       )}
                       {/* Pricing rules — buyer feedback 2026-07-20. Cart
@@ -1206,12 +1229,9 @@ export default function CartPage() {
                             </span>
                             Pricing rules (discount)
                           </span>
-                          <span
-                            className="tabular-nums"
-                            style={{ fontSize: 13, fontWeight: 600, color: "#065F46", fontFamily: FONT, lineHeight: 1.4 }}
-                          >
+                          <VendorsTotalMoney parts={rulesDiscountParts} style={{ fontSize: 13, fontWeight: 600, color: "#065F46", fontFamily: FONT, lineHeight: 1.4 }}>
                             {formatMoney(-totalRulesDiscount, totalsCurrency)}
-                          </span>
+                          </VendorsTotalMoney>
                         </div>
                       )}
                       {totalRulesPremium > 0 && (
@@ -1238,12 +1258,9 @@ export default function CartPage() {
                             </span>
                             Pricing rules (premium)
                           </span>
-                          <span
-                            className="tabular-nums"
-                            style={{ fontSize: 13, fontWeight: 600, color: "#B45309", fontFamily: FONT, lineHeight: 1.4 }}
-                          >
+                          <VendorsTotalMoney parts={rulesPremiumParts} style={{ fontSize: 13, fontWeight: 600, color: "#B45309", fontFamily: FONT, lineHeight: 1.4 }}>
                             +{formatMoney(totalRulesPremium, totalsCurrency)}
-                          </span>
+                          </VendorsTotalMoney>
                         </div>
                       )}
                       {/* One-time discounts/premiums (item-level, set in the
@@ -1255,17 +1272,17 @@ export default function CartPage() {
                           <span style={{ fontSize: 13, fontWeight: 400, color: totalOneTimeNet < 0 ? "#065F46" : "#7C3AED", fontFamily: FONT, lineHeight: 1.4 }}>
                             One-time discounts/premiums
                           </span>
-                          <span className="tabular-nums" style={{ fontSize: 13, fontWeight: 600, color: totalOneTimeNet < 0 ? "#065F46" : "#7C3AED", fontFamily: FONT, lineHeight: 1.4 }}>
+                          <VendorsTotalMoney parts={oneTimeParts} style={{ fontSize: 13, fontWeight: 600, color: totalOneTimeNet < 0 ? "#065F46" : "#7C3AED", fontFamily: FONT, lineHeight: 1.4 }}>
                             {totalOneTimeNet < 0 ? "−" : "+"}{formatMoney(Math.abs(totalOneTimeNet), totalsCurrency)}
-                          </span>
+                          </VendorsTotalMoney>
                         </div>
                       )}
                       <div className="h-px mt-1" style={{ backgroundColor: C.divider }} />
                       <div className="flex items-center justify-between pt-1">
                         <span style={{ fontSize: 14, fontWeight: 600, color: C.text900, fontFamily: FONT, lineHeight: "22px" }}>Total</span>
-                        <span className="tabular-nums" style={{ fontSize: 20, fontWeight: 700, color: C.text900, fontFamily: FONT, lineHeight: "28px" }}>
+                        <VendorsTotalMoney parts={totalParts} style={{ fontSize: 20, fontWeight: 700, color: C.text900, fontFamily: FONT, lineHeight: "28px" }}>
                           {formatMoney(grandTotal, totalsCurrency)}
-                        </span>
+                        </VendorsTotalMoney>
                       </div>
                     </div>
 
@@ -1719,7 +1736,7 @@ function CartLineItemCard({
             <span style={{ color: C.text400, fontSize: 10 }}>·</span>
             <div className="flex items-baseline gap-1 tabular-nums">
               <span style={{ fontSize: 13, fontWeight: 600, color: tx(C.text900), fontFamily: FONT, lineHeight: 1.4 }}>
-                {formatMoney(toBaseToday(effectivePrice, currency), BASE_CURRENCY)}
+                <BaseMoney value={effectivePrice} currency={currency} fx={todayFx(currency)} dateLabel="today" role="Vendor currency" />
               </span>
               <span style={{ fontSize: 10, fontWeight: 400, color: tx(C.text500), fontFamily: FONT, lineHeight: 1.4 }}>
                 / {cat.vendorUOM}
@@ -1925,7 +1942,7 @@ function RecentlyOrderedCard({
         {/* Price + unit + discount chip */}
         <div className="flex items-baseline gap-1 mt-1.5 tabular-nums">
           <span style={{ fontSize: 13, fontWeight: 700, color: C.text900, fontFamily: FONT, lineHeight: 1.4 }}>
-            {formatMoney(toBaseToday(effectivePrice, currency), BASE_CURRENCY)}
+            <BaseMoney value={effectivePrice} currency={currency} fx={todayFx(currency)} dateLabel="today" role="Vendor currency" />
           </span>
           <span style={{ fontSize: 10, fontWeight: 400, color: C.text500, fontFamily: FONT, lineHeight: 1.4 }}>
             / {item.defaultUOM}
