@@ -1018,8 +1018,10 @@ const VisualHeader = ({ type, data }: { type: ConfigSectionType, data: AdvancedC
  * label, optional Info tooltip). Otherwise legacy uppercase header is preserved
  * so existing call sites keep their look untouched.
  * Category source: ConfigureCategory.tsx ConfigCard (lines 2367-2395). Slice Pair A.
+ * `action` sits at the right of the icon header (Selling's "Add price",
+ * Mahad, 2 Dec 2026).
  */
-const ConfigCard = ({ title, icon: Icon, tooltip, children }: { title: string; icon?: any; tooltip?: string; children: React.ReactNode }) => (
+const ConfigCard = ({ title, icon: Icon, tooltip, action, children }: { title: string; icon?: any; tooltip?: string; action?: React.ReactNode; children: React.ReactNode }) => (
     <div
       className="rounded-lg overflow-hidden"
       style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0', boxShadow: '0 1px 2px rgba(0,0,0,0.03)' }}
@@ -1044,6 +1046,7 @@ const ConfigCard = ({ title, icon: Icon, tooltip, children }: { title: string; i
                 </Tooltip>
               </TooltipProvider>
             )}
+            {action && <div className="ml-auto shrink-0 flex items-center">{action}</div>}
           </div>
         ) : (
           <div className="px-5 py-3" style={{ borderBottom: '1px solid #E2E8F0', backgroundColor: '#FFFFFF' }}><h4 className="text-xs font-bold uppercase tracking-wider text-[var(--muted-foreground)]">{title}</h4></div>

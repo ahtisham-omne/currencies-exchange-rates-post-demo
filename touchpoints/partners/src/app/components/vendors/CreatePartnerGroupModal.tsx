@@ -215,16 +215,13 @@ import {
   CONTACT_DICTIONARY,
   type ContactPerson,
 } from "./partnerConstants";
-import { BASE_CURRENCY, getCurrency, isBaseCurrency } from "@/app/currency/currencies";
+import { BASE_CURRENCY, getCurrency } from "@/app/currency/currencies";
 import { currencyCodeOf, currencyIdOf, groupRateTypeOf } from "@/app/currency/partnerCurrency";
-import { RATE_PROVIDER, type RateType } from "@/app/currency/rates";
+import { type RateType } from "@/app/currency/rates";
 import { RULE_FIXED_TOOLTIP, RULE_SYMBOL, isFixedRuleAmount, ruleAmountFromInput, ruleInputValue } from "@/app/currency/pricingRuleCurrency";
 import { CurrencyFlag } from "../currency/CurrencyFlag";
 import { CurrencySymbol } from "../currency/CurrencySymbol";
 import { BaseCurrencyPreview } from "../currency/BaseCurrencyPreview";
-import { RateTypeToggle } from "../currency/CurrencyPill";
-import { RateTypeInfo } from "../currency/RateTypeInfo";
-import { CompareRatesLink } from "../currency/CompareRates";
 import { RuleCreateExampleCard, RuleCurrencyField, RuleCurrencyNote } from "../currency/RuleCurrency";
 import { SelectPocDictionaryModal, CreatePocModal } from "./PocModals";
 import { PocPillsRow } from "./PocPillComponents";
@@ -399,12 +396,6 @@ export function CreatePartnerGroupModal({ open, onOpenChange, onPartnerCreated, 
       const savedCredit = cfg.configCreditLimit as Record<string, unknown> | undefined;
       if (tplCurrency && !savedCredit?.currency) {
         configDataRef.current.configCreditLimit = { ...(savedCredit ?? {}), currency: tplCurrency };
-      }
-      // Same for its default exchange rate (the daily market rate unless set).
-      const tplRateType = (g.template as { rateType?: string } | undefined)?.rateType;
-      const savedCreditNow = configDataRef.current.configCreditLimit as Record<string, unknown> | undefined;
-      if (tplRateType && !savedCreditNow?.rateType) {
-        configDataRef.current.configCreditLimit = { ...(savedCreditNow ?? {}), rateType: tplRateType };
       }
 
       // configOnlyMode jumps straight to Step 3 (Template Configuration);
@@ -5240,12 +5231,10 @@ export function ConfigPageContent({
   // inferred from the group's country (spec 4.2).
   // Seeded groups carry their currency in the template, not in configData.
   const [currency, setCurrency] = useState(() => _seedCreditLimit?.currency || selectedGroup?.template?.currency || currencyIdOf(BASE_CURRENCY));
-  // The group's default exchange rate (Currency Touchpoints Map): set beside
-  // the currency; its partners inherit it. The daily market rate until set.
-  const [rateType, setRateType] = useState<RateType>(() => {
-    const saved = _seedCreditLimit?.rateType;
-    return saved === "mid" || saved === "corporate" ? saved : groupRateTypeOf(selectedGroup);
-  });
+  // No exchange rate is set on a group (2 Dec 2026): its Currency card only
+  // sets the currency. The pricing rule example reads the rate its
+  // documents start from, the daily market rate.
+  const rateType: RateType = groupRateTypeOf(selectedGroup);
   // Perspective-aware defaults.
   // Vendor: we receive from vendor → Ship To = our location (pl-1), Pay To = vendor (pl-3), Funded By = us (pl-7).
   // Customer: we deliver to customer → Ship To = customer location (pl-2), Pay To = us (pl-7), Funded By = customer (pl-3).
@@ -5526,7 +5515,6 @@ export function ConfigPageContent({
       configPointsOfContact: pocData,
       configCreditLimit: {
         currency,
-        rateType,
         enforcement,
         maxCreditLimit,
         warningThreshold,
@@ -5539,7 +5527,7 @@ export function ConfigPageContent({
       // here so a Carrier profile's saved methods reappear on edit.
       configCustomMethods: customMethods,
     };
-  }, [paymentEntries, selectedPaymentTermPreset, selectedPricingRuleIds, selectedPocContacts, carrierServices, vendorShippingPrefs, currency, rateType, enforcement, maxCreditLimit, warningThreshold, hardBlockRecipients, softWarningRecipients, billingType, customMethods, configDataRef]);
+  }, [paymentEntries, selectedPaymentTermPreset, selectedPricingRuleIds, selectedPocContacts, carrierServices, vendorShippingPrefs, currency, enforcement, maxCreditLimit, warningThreshold, hardBlockRecipients, softWarningRecipients, billingType, customMethods, configDataRef]);
 
   if (sectionId === "billing_shipping" || sectionId === "customer_billing") {
     const currencyObj = CURRENCY_OPTIONS.find((c) => c.id === currency);
@@ -5755,7 +5743,7 @@ export function ConfigPageContent({
         <div>
           <h4 className="text-sm text-foreground" style={{ fontWeight: 700 }}>Billing & Shipping</h4>
           <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
-            Only <span className="text-foreground" style={{ fontWeight: 600 }}>Currency</span> and its <span className="text-foreground" style={{ fontWeight: 600 }}>Default exchange rate</span> are inherited from this group template. Delivery destination, payment recipient, and funding source are partner-specific and configured on each partner individually.
+            Only <span className="text-foreground" style={{ fontWeight: 600 }}>Currency</span> is inherited from this group template. Delivery destination, payment recipient, and funding source are partner-specific and configured on each partner individually.
           </p>
         </div>
 
@@ -5960,25 +5948,9 @@ export function ConfigPageContent({
                         <p className="text-[12px] text-slate-400" style={{ fontWeight: 500 }}>Select currency</p>
                       </div>
                     )}
-                    {/* Default exchange rate — in the same card; the group's
-                        partners inherit it with the currency. Clicks here
-                        don't open the currency list. */}
-                    <div className="pt-2.5 border-t border-muted flex flex-col gap-1.5 cursor-default" onClick={(e) => e.stopPropagation()}>
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-[11px] text-slate-500" style={{ fontWeight: 500 }}>Default exchange rate</span>
-                        {/* Both of today's rates and the gap for a foreign
-                            currency (Mahreen, 27 Nov 2026, PA-1); the plain
-                            tip for a group in the base currency. */}
-                        {isBaseCurrency(currencyCodeOf(currency))
-                          ? <InfoTooltip>{`The rate new documents with this group's ${configType === "customer" ? "customers" : "vendors"} start from: the daily market rate (read once a day from ${RATE_PROVIDER}, and fixed for that date) or the corporate rate (set by your company). Each partner inherits it and can override it. A document can still switch it.`}</InfoTooltip>
-                          : <RateTypeInfo currency={currencyCodeOf(currency)} className="-my-1" />}
-                      </div>
-                      {/* The switch, then Compare rates: both of today's rates side by side (30 Nov 2026). */}
-                      <div className="flex items-center gap-2.5 flex-wrap">
-                        <RateTypeToggle value={rateType} onChange={setRateType} />
-                        <CompareRatesLink currency={currencyCodeOf(currency)} selected={rateType} />
-                      </div>
-                    </div>
+                    {/* A group's Currency card only sets the currency (2 Dec
+                        2026), as a partner's does: no Default exchange rate
+                        switch, no Compare rates, and no rate line or tip. */}
                   </div>
                 </PopoverTrigger>
                 <PopoverContent className="w-[340px] p-0 rounded-xl border border-border shadow-lg z-[250]" align="start" sideOffset={4}>

@@ -25,12 +25,11 @@ import {
 import { PARTNER_GROUPS, CONTACT_DICTIONARY, VENDOR_SUB_TYPES, CUSTOMER_SUB_TYPES, VENDOR_CONFIG_SECTIONS } from "../components/vendors/partnerConstants";
 import { ConfigPageContent } from "../components/vendors/CreatePartnerModal";
 import { CurrencyFlag } from "../components/currency/CurrencyFlag";
-import { RateTypeInfo } from "../components/currency/RateTypeInfo";
 import { CurrencyViewToggle, ProfileCurrencyProvider, profileFormatters, useProfileMoney } from "../components/currency/ProfileCurrency";
 import { BASE_CURRENCY, getCurrency, isBaseCurrency } from "../currency/currencies";
 import { formatMoney, formatRate, moneyPrefix } from "../currency/money";
 import type { CurrencyView } from "../currency/partnerAmounts";
-import { usePartnerCurrencyInfo, usePartnerRateTypeInfo } from "../currency/usePartnerCurrency";
+import { usePartnerCurrencyInfo } from "../currency/usePartnerCurrency";
 import { currencySettingsFromConfig, currentRate } from "../currency/partnerCurrency";
 import { RATE_TYPE_LABEL } from "../currency/rates";
 import { ActivityFeed, type ActivityFeedItemType } from "../components/vendors/PartnerGroupDetailModal";
@@ -3028,7 +3027,6 @@ function DashboardTab({ vendor, cfg, formatCurrency, formatDate, activeWidgets, 
   // The partner's amounts in the profile's currency view (Base / Partner).
   const pm = useProfileMoney();
   const currencyInfo = usePartnerCurrencyInfo()(vendor);
-  const rateTypeInfo = usePartnerRateTypeInfo()(vendor);
   const spendCategories = [
     { name: "Services", value: Math.round(vendor.totalSpent * 0.4), pct: 40 },
     { name: "Materials", value: Math.round(vendor.totalSpent * 0.3), pct: 30 },
@@ -3827,19 +3825,8 @@ function DashboardTab({ vendor, cfg, formatCurrency, formatDate, activeWidgets, 
                 <CurrencyFlag code={currencyInfo.code} />
                 <span className="truncate">{getCurrency(currencyInfo.code)?.name ?? currencyInfo.code} ({currencyInfo.code})</span>
               </p>
-              {/* Its default exchange rate, set beside the currency in Billing &
-                  Shipping, then both of today's rates on hover (Mahreen, 27 Nov
-                  2026, PA-1). No icon for a partner in the base currency. */}
-              <div className="flex items-center gap-1 mt-0.5 min-w-0">
-                <p
-                  className="text-[10.5px] text-slate-400 truncate"
-                  style={{ fontWeight: 500 }}
-                  title={rateTypeInfo.source === "partner" ? "Default exchange rate, set on this partner" : `Default exchange rate, inherited from ${rateTypeInfo.group?.name ?? "its partner group"}`}
-                >
-                  {RATE_TYPE_LABEL[rateTypeInfo.type]} by default
-                </p>
-                <RateTypeInfo currency={currencyInfo.code} className="-my-1" />
-              </div>
+              {/* No exchange rate line under the currency (2 Dec 2026): a
+                  partner sets no rate of its own; it uses its group's. */}
             </div>
             <div className="min-w-0">
               <DashInfoLabel>Pay To</DashInfoLabel>

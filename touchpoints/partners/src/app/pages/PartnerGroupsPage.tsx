@@ -138,8 +138,7 @@ type TemplateType = "vendor" | "customer" | "both";
 type GroupStatus = "Active" | "Inactive" | "Archived";
 
 import type { CreatedByPerson } from "../data/currentUser";
-import { groupCurrencyOf, groupRateTypeOf } from "../currency/partnerCurrency";
-import { RATE_TYPE_LABEL } from "../currency/rates";
+import { groupCurrencyOf } from "../currency/partnerCurrency";
 export type { CreatedByPerson };
 
 export interface EnrichedGroup extends PartnerGroup {
@@ -2996,7 +2995,7 @@ function GroupsListingTable({
                         const code = groupCurrencyOf(g);
                         const origin = g.template?.currency ? "Set on the group" : "Base currency by default";
                         return (
-                          <CurrencyCodeCell code={code} title={`${origin} · ${RATE_TYPE_LABEL[groupRateTypeOf(g)]} by default`} />
+                          <CurrencyCodeCell code={code} title={origin} />
                         );
                       })()}
                       {key === "country" && (

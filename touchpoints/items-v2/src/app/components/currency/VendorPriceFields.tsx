@@ -13,6 +13,8 @@ import { CurrencyFlag, currencyChipLabel } from './CurrencyChip';
 import { CurrencyPicker } from './CurrencyPicker';
 
 /* ── A qualified vendor's prices in the Edit Vendors drawer ───────────
+ * The row and Base tag styles are exported: Selling's Custom price per unit
+ * uses the same rows (Mahad, 2 Dec 2026).
  * Mahad, 30 Nov 2026: "Purchasing should work exactly like how we have
  * defined selling price." One Defined prices list per vendor, as Selling's
  * Custom price per unit (SellingSection DefinedPrices) has it, in the
@@ -30,21 +32,21 @@ import { CurrencyPicker } from './CurrencyPicker';
  * 2026): a card per selling unit with a base-currency box linked to the
  * vendor-currency box, and a Daily market rate | Corporate rate switch. */
 
-const BOX = 'flex items-stretch rounded-lg border overflow-hidden h-9 bg-white border-border focus-within:border-primary focus-within:ring-1 focus-within:ring-primary/20';
-const BOX_BAD = BOX.replace('border-border', 'border-[#FCA5A5]');
-const ADDON = 'inline-flex items-center justify-center min-w-9 px-1.5 text-[12px] text-slate-400 bg-[#FAFBFC] border-r border-border shrink-0';
-const INPUT = 'flex-1 min-w-0 px-2 text-[13px] tabular-nums outline-none bg-transparent';
-const CODE = 'inline-flex items-center pr-2.5 text-[11px] text-slate-400 shrink-0 tabular-nums';
+export const BOX = 'flex items-stretch rounded-lg border overflow-hidden h-9 bg-white border-border focus-within:border-primary focus-within:ring-1 focus-within:ring-primary/20';
+export const BOX_BAD = BOX.replace('border-border', 'border-[#FCA5A5]');
+export const ADDON = 'inline-flex items-center justify-center min-w-9 px-1.5 text-[12px] text-slate-400 bg-[#FAFBFC] border-r border-border shrink-0';
+export const INPUT = 'flex-1 min-w-0 px-2 text-[13px] tabular-nums outline-none bg-transparent';
+export const CODE = 'inline-flex items-center pr-2.5 text-[11px] text-slate-400 shrink-0 tabular-nums';
 const CARD = 'rounded-lg border border-[#E8ECF1] bg-white overflow-hidden';
 const CARD_HEAD = 'px-3 py-2 border-b border-[#F1F5F9] bg-[#FAFBFC] flex items-center justify-between gap-2';
-const UNIT_W = 140;
-const BIN_W = 32;
+export const UNIT_W = 140;
+export const BIN_W = 32;
 
 /** A row fits on one line where the column has room for the price, the unit
  *  and the bin; a narrower column puts the unit under the price. */
-const ONE_LINE_MIN = 440;
+export const ONE_LINE_MIN = 440;
 
-function useIsWide(ref: React.RefObject<HTMLElement>, min: number) {
+export function useIsWide(ref: React.RefObject<HTMLElement>, min: number) {
   const [wide, setWide] = React.useState(false);
   React.useLayoutEffect(() => {
     const el = ref.current;
@@ -59,11 +61,11 @@ function useIsWide(ref: React.RefObject<HTMLElement>, min: number) {
   return wide;
 }
 
-const cleanDecimal = (raw: string) => raw.replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1');
+export const cleanDecimal = (raw: string) => raw.replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1');
 const cleanWhole = (raw: string) => raw.replace(/[^\d]/g, '');
 
 /** The Base tag, as the Currency Library and Selling's Defined prices mark the base currency. */
-function BaseTag() {
+export function BaseTag() {
   return (
     <span className="shrink-0 self-center inline-flex items-center rounded-md border bg-amber-100 text-amber-800 border-amber-200 text-[10.5px] px-1.5 py-px mr-1.5" style={{ fontWeight: 600 }}>
       Base

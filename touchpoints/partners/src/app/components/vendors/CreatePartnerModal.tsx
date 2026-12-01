@@ -203,17 +203,14 @@ import {
   CONTACT_DICTIONARY,
   type ContactPerson,
 } from "./partnerConstants";
-import { BASE_CURRENCY, getCurrency, isBaseCurrency } from "@/app/currency/currencies";
-import { currencyCodeOf, currencyIdOf, currencySettingsFromConfig, groupCurrencyOf, groupRateTypeOf, openDocumentCount, partnerCurrencyInfo, partnerRateTypeInfo } from "@/app/currency/partnerCurrency";
-import { RATE_TYPE_LABEL, type RateType } from "@/app/currency/rates";
+import { BASE_CURRENCY, getCurrency } from "@/app/currency/currencies";
+import { currencyCodeOf, currencyIdOf, currencySettingsFromConfig, groupCurrencyOf, groupRateTypeOf, openDocumentCount, partnerCurrencyInfo } from "@/app/currency/partnerCurrency";
+import { type RateType } from "@/app/currency/rates";
 import { RULE_FIXED_TOOLTIP, RULE_SYMBOL, isFixedRuleAmount, ruleAmountFromInput, ruleInputValue } from "@/app/currency/pricingRuleCurrency";
 import { usePartnerGroups } from "../../context/PartnerGroupsContext";
 import { CurrencyFlag } from "../currency/CurrencyFlag";
 import { CurrencySymbol } from "../currency/CurrencySymbol";
 import { BaseCurrencyPreview } from "../currency/BaseCurrencyPreview";
-import { RateTypeToggle } from "../currency/CurrencyPill";
-import { RateTypeInfo } from "../currency/RateTypeInfo";
-import { CompareRatesLink } from "../currency/CompareRates";
 import { RuleCreateExampleCard, RuleCurrencyField, RuleCurrencyNote } from "../currency/RuleCurrency";
 import { SelectPocDictionaryModal, CreatePocModal } from "./PocModals";
 import { PocPillsRow } from "./PocPillComponents";
@@ -321,19 +318,17 @@ export function CreatePartnerModal({ open, onOpenChange, onPartnerCreated, initi
         }
       }
 
-      // Billing & Shipping starts from the partner's own currency and default
-      // exchange rate (or its group's, marked Inherited), on both sides, so a
-      // change can be checked against what open documents use.
+      // Billing & Shipping starts from the partner's own currency (or its
+      // group's, marked Inherited), on both sides, so a change can be checked
+      // against what open documents use. A partner sets no exchange rate
+      // (2 Dec 2026): it follows its group's.
       const partnerLike = v as Parameters<typeof partnerCurrencyInfo>[0];
       const cur = partnerCurrencyInfo(partnerLike);
-      const rate = partnerRateTypeInfo(partnerLike);
       const seed = {
         currency: currencyIdOf(cur.code),
         currencyInherited: cur.source === "group",
-        rateType: rate.type,
-        rateTypeInherited: rate.source === "group",
-        // So Save Changes keeps them even if Configure isn't opened.
-        configCreditLimit: { currency: currencyIdOf(cur.code), rateType: rate.type },
+        // So Save Changes keeps it even if Configure isn't opened.
+        configCreditLimit: { currency: currencyIdOf(cur.code) },
       };
       configDataRef.current = { vendor: { ...seed }, customer: { ...seed } };
 
@@ -982,9 +977,10 @@ export function CreatePartnerModal({ open, onOpenChange, onPartnerCreated, initi
                 heavy — this restores the lighter treatment. */}
             {primaryGroup && (() => {
               const tpl = primaryGroup.template;
-              // Every group has a currency (its own, else base) and a default
-              // exchange rate (its own, else the daily market rate), so both always pre-fill.
-              const inheritedFields: string[] = ["Currency", "Default exchange rate"];
+              // Every group has a currency (its own, else base), so it always
+              // pre-fills. The copy is the original one (Mahad, 2 Dec 2026):
+              // no exchange rate is inherited.
+              const inheritedFields: string[] = ["Currency"];
               if (tpl?.paymentTermId) inheritedFields.push("Payment Term");
               if (tpl?.creditEnforcement) inheritedFields.push("Credit Enforcement");
               if (tpl?.paymentMethodTypes?.length) inheritedFields.push("Payment Methods");
@@ -5483,34 +5479,12 @@ export function ConfigPageContent({
   React.useEffect(() => { cache.currency = currency; }, [currency, cache]);
   React.useEffect(() => { cache.currencyInherited = currencyInherited; }, [currencyInherited, cache]);
 
-  // Default exchange rate (Currency Touchpoints Map, 24 Nov 2026): set in
-  // the Currency card beside the currency, inherited from the primary group
-  // (the daily market rate unless the group sets corporate) and overridable the same way.
-  const groupTemplateRateType: RateType | undefined = selectedGroup
+  // No exchange rate is set on a partner or a group (2 Dec 2026): the
+  // Currency card only sets the currency. The pricing rule example reads the
+  // rate the partner's documents start from, the daily market rate.
+  const rateType: RateType = selectedGroup
     ? groupRateTypeOf(getStoreGroup(selectedGroup.id) ?? selectedGroup)
-    : undefined;
-  const [rateType, setRateType] = useState<RateType>(() => {
-    const cached = cache.rateType;
-    if (cached === "mid" || cached === "corporate") return cached;
-    return groupTemplateRateType ?? "mid";
-  });
-  const [rateTypeInherited, setRateTypeInherited] = useState<boolean>(() => {
-    const cached = cache.rateTypeInherited;
-    if (typeof cached === "boolean") return cached;
-    return !!groupTemplateRateType;
-  });
-  React.useEffect(() => { cache.rateType = rateType; }, [rateType, cache]);
-  React.useEffect(() => { cache.rateTypeInherited = rateTypeInherited; }, [rateTypeInherited, cache]);
-  const handleRateTypeUserChange = useCallback((t: RateType) => {
-    setRateType(t);
-    setRateTypeInherited(t === groupTemplateRateType);
-  }, [groupTemplateRateType]);
-  const revertRateTypeToGroup = useCallback(() => {
-    if (groupTemplateRateType) {
-      setRateType(groupTemplateRateType);
-      setRateTypeInherited(true);
-    }
-  }, [groupTemplateRateType]);
+    : "mid";
 
   // All override-detection effects below are gated on `hydratedGroupId`
   // — they only fire AFTER hydration writes templated defaults onto
@@ -5519,13 +5493,13 @@ export function ConfigPageContent({
   // hadn't caught up to the group template yet.
   const isHydratedForCurrentGroup = hydratedGroupId === (selectedGroup?.id ?? null);
 
-  // Currency and default exchange rate — only meaningful when there is a group to inherit from.
+  // Currency — only meaningful when there is a group to inherit from.
   React.useEffect(() => {
     if (groupContext) return;
     if (!isHydratedForCurrentGroup) return;
     if (!groupTemplateCurrency) return;
-    onSectionOverrideChange?.("billing_shipping", !currencyInherited || !rateTypeInherited);
-  }, [currencyInherited, rateTypeInherited, groupTemplateCurrency, groupContext, isHydratedForCurrentGroup, onSectionOverrideChange]);
+    onSectionOverrideChange?.("billing_shipping", !currencyInherited);
+  }, [currencyInherited, groupTemplateCurrency, groupContext, isHydratedForCurrentGroup, onSectionOverrideChange]);
 
   // Payment Terms — flag override when the user picks a different
   // preset than the group templates. Skip when the user hasn't picked
@@ -6466,55 +6440,10 @@ export function ConfigPageContent({
                         Open documents keep {unsavedCurrencyChange.from}; new documents use {unsavedCurrencyChange.to}.
                       </p>
                     )}
-                    {/* Default exchange rate — in the same card, inherited from
-                        the group like the currency and overridable. Clicks here
-                        don't open the currency list. */}
-                    <div className="pt-2.5 border-t border-muted flex flex-col gap-1.5 cursor-default" onClick={(e) => e.stopPropagation()}>
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-                          <span className="text-[11px] text-slate-500" style={{ fontWeight: 500 }}>Default exchange rate</span>
-                          {/* Both of today's rates and the gap for a foreign
-                              currency (Mahreen, 27 Nov 2026, PA-1); the plain
-                              tip for a partner in the base currency. */}
-                          {isBaseCurrency(currencyCodeOf(currency))
-                            ? <InfoTooltip>The rate used to convert this partner's amounts to your base currency.</InfoTooltip>
-                            : <RateTypeInfo currency={currencyCodeOf(currency)} className="-my-1" />}
-                          {!groupContext && selectedGroup && groupTemplateRateType && rateTypeInherited && (
-                            <span
-                              className="inline-flex items-center gap-1 px-1.5 py-px rounded-full text-[10px] border bg-[#EEF2FF] text-[#4338CA] border-[#E0E7FF]"
-                              style={{ fontWeight: 600 }}
-                              title={`Inherited from ${selectedGroup.name}`}
-                            >
-                              <Check className="w-2.5 h-2.5" /> Inherited
-                            </span>
-                          )}
-                          {!groupContext && selectedGroup && groupTemplateRateType && !rateTypeInherited && (
-                            <span
-                              className="inline-flex items-center gap-1 px-1.5 py-px rounded-full text-[10px] border bg-amber-50 text-amber-800 border-amber-200"
-                              style={{ fontWeight: 600 }}
-                              title={`Overridden (group default: ${RATE_TYPE_LABEL[groupTemplateRateType]})`}
-                            >
-                              Overridden
-                            </span>
-                          )}
-                        </div>
-                        {!groupContext && selectedGroup && groupTemplateRateType && !rateTypeInherited && (
-                          <button
-                            type="button"
-                            onClick={(e) => { e.stopPropagation(); revertRateTypeToGroup(); }}
-                            className="text-[10px] text-primary hover:underline cursor-pointer shrink-0"
-                            style={{ fontWeight: 500 }}
-                          >
-                            Revert
-                          </button>
-                        )}
-                      </div>
-                      {/* The switch, then Compare rates: both of today's rates side by side (30 Nov 2026). */}
-                      <div className="flex items-center gap-2.5 flex-wrap">
-                        <RateTypeToggle value={rateType} onChange={handleRateTypeUserChange} />
-                        <CompareRatesLink currency={currencyCodeOf(currency)} selected={rateType} />
-                      </div>
-                    </div>
+                    {/* The Currency card only sets the currency, a partner's
+                        from its group by default (2 Dec 2026), and a group's
+                        the same: no Default exchange rate switch, no Compare
+                        rates, and no rate line or tip. */}
                   </div>
                 </PopoverTrigger>
                 <PopoverContent className="w-[340px] p-0 rounded-xl border border-border shadow-lg z-[250]" align="start" sideOffset={4}>

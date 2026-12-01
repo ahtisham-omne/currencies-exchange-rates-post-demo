@@ -8,7 +8,7 @@
  * (lines 1651-1912). Items state binds: sellingScope, specificPartners,
  * partnerRules, plus togglePartner & updatePartnerRules callbacks.
  */
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Plus, Trash2, Users, Store, Banknote,
   Search, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight,
@@ -16,7 +16,8 @@ import {
 import { RadioOption } from './configAtoms';
 import { BASE_CURRENCY, isBaseCurrency } from '@/app/currency/currencies';
 import { basePrefix } from '@/app/currency/itemMoney';
-import { currencyDecimals, moneyPrefix } from '@/app/currency/money';
+import { currencyDecimals } from '@/app/currency/money';
+import { pricePrefix } from '@/app/currency/vendorFx';
 import {
   DEFAULT_PRICE_UOM,
   isDuplicatePrice, newPriceRowId, nextPriceCurrency, regionalPriceInvalid,
@@ -24,8 +25,12 @@ import {
   type RegionalPriceDraft,
 } from '@/app/currency/regionalPrices';
 import { CurrencyPicker } from '../currency/CurrencyPicker';
+import {
+  ADDON, BIN_W, BOX, BOX_BAD, BaseTag, CODE, INPUT, ONE_LINE_MIN, UNIT_W, cleanDecimal, useIsWide,
+} from '../currency/VendorPriceFields';
+import { QV_UOM_ALL_INDEXABLE, QV_UOM_OPTIONS, UomPicker, lookupUom } from './purchasing/qualifyConfig';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { ConfigCard, ConfigSelect, UOMS } from './CreateItemModal';
+import { ConfigCard } from './CreateItemModal';
 import { SelectCustomersModal } from './SelectCustomersModal';
 import { AVAILABLE_VENDORS } from '../../context/purchasing/mockData';
 import type { AvailableVendor } from '../../context/purchasing/types';
@@ -35,8 +40,6 @@ import { Button } from '@/components/ui/button';
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
-
-const FONT = 'Inter, system-ui, sans-serif';
 
 interface SellingSectionProps {
   config: AdvancedConfig;
@@ -152,8 +155,19 @@ export function SellingSection({ config, onConfigChange, togglePartner, updatePa
           title="Custom price per unit"
           icon={Banknote}
           tooltip={`The price for one unit of this item. The first price is your base price in ${BASE_CURRENCY} and is always there. Add prices in other currencies to set them yourself; any currency without its own price converts from ${BASE_CURRENCY} at the order's exchange rate and shows as an estimate.`}
+          action={
+            <button
+              type="button"
+              onClick={addPrice}
+              className="inline-flex items-center gap-1 text-[12px] text-primary hover:underline underline-offset-2 cursor-pointer"
+              style={{ fontWeight: 600 }}
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Add price
+            </button>
+          }
         >
-          <DefinedPrices rows={priceRows} onAdd={addPrice} onUpdate={updatePrice} onRemove={removePrice} />
+          <DefinedPrices rows={priceRows} onUpdate={updatePrice} onRemove={removePrice} />
         </ConfigCard>
       )}
 
@@ -174,7 +188,13 @@ export function SellingSection({ config, onConfigChange, togglePartner, updatePa
    (picked inside the price field), unit of measure and a remove button. No
    figure in base beside a price (Mahad, 30 Nov 2026: the "≈ ₨… today" is
    gone). One price per currency and unit; a price in another currency must
-   be above 0. ── */
+   be above 0.
+   Mahad, 2 Dec 2026: the rows of the Edit Vendors drawer's Defined prices
+   (Pricing & Ordering), in its sizes: 36px rows with the currency symbol in
+   a grey cell; the unit picker with its symbol ("Each EA"). Only the rows sit
+   in the card, with no "Defined prices" head: "Add price" is on the Custom
+   price per unit heading. The rows keep to the width of a form column
+   rather than the page's. ── */
 type PriceListRow = {
   id: string;
   currency: string;
@@ -185,135 +205,135 @@ type PriceListRow = {
   list: 'pricing' | 'regional';
 };
 
-const SUB_LABEL = { fontSize: 11, fontWeight: 600, letterSpacing: '0.8px', textTransform: 'uppercase', color: '#9CA3AF', fontFamily: FONT } as const;
+const UOM_LIST = [...QV_UOM_OPTIONS, ...QV_UOM_ALL_INDEXABLE];
+
+/** The unit picker's id for a saved unit. An item's first price takes the
+ *  item's stocking unit, often its short form ("ea", "kg", "m"), which the
+ *  picker knows as Each, Kilogram, Meter. Only what the picker shows: the
+ *  saved unit stays as it is until a unit is picked. */
+function pickerUom(uom: string): string {
+  const key = (uom || DEFAULT_PRICE_UOM).toLowerCase();
+  return UOM_LIST.find((u) => u.id.toLowerCase() === key)?.id
+    ?? UOM_LIST.find((u) => u.symbol.toLowerCase() === key)?.id
+    ?? uom;
+}
+const unitLabel = (uom: string) => lookupUom(pickerUom(uom)).label;
 
 function DefinedPrices({
   rows,
-  onAdd,
   onUpdate,
   onRemove,
 }: {
   rows: PriceListRow[];
-  onAdd: () => void;
   onUpdate: (row: PriceListRow, patch: { currency?: string; price?: string; uom?: string }) => void;
   onRemove: (row: PriceListRow) => void;
 }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const wide = useIsWide(ref, ONE_LINE_MIN);
   // A blank price shows its error once the field has been left.
   const [touched, setTouched] = useState<Set<string>>(new Set());
-  const touch = (id: string) => setTouched((prev) => new Set(prev).add(id));
+  const touch = (id: string) => setTouched((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between">
-        <span style={SUB_LABEL}>Defined prices</span>
-        <button
-          type="button"
-          onClick={onAdd}
-          className="inline-flex items-center gap-1.5 hover:underline underline-offset-2"
-          style={{ fontSize: 12, fontWeight: 500, fontFamily: FONT, color: '#0A77FF' }}
-        >
-          <Plus style={{ width: 13, height: 13 }} /> Add price
-        </button>
+    <div ref={ref} className="max-w-[640px]">
+      <div className="space-y-2">
+        {rows.length === 0 ? (
+          <p className="py-3 text-center text-[11.5px] text-slate-500">No prices yet. Select Add price to set your base price.</p>
+        ) : rows.map((row) => {
+          const isBase = isBaseCurrency(row.currency);
+          const invalid = !isBase && regionalPriceInvalid({ unitPrice: row.price });
+          const duplicate = isDuplicatePrice(rows, row.id);
+          const showInvalid = invalid && (row.price !== '' || touched.has(row.id));
+          // Units this row's currency already has a price for.
+          const unitTaken = new Set(
+            rows
+              .filter((r) => r.id !== row.id && r.currency.toUpperCase() === row.currency.toUpperCase())
+              .map((r) => pickerUom(r.uom)),
+          );
+
+          const box = (
+            <div className={`${showInvalid || duplicate ? BOX_BAD : BOX} flex-1 min-w-0`}>
+              <span className={ADDON} style={{ fontWeight: 500 }}>{isBase ? basePrefix() : pricePrefix(row.currency)}</span>
+              <input
+                inputMode="decimal"
+                value={row.price}
+                onChange={(e) => onUpdate(row, { price: cleanDecimal(e.target.value) })}
+                onBlur={() => touch(row.id)}
+                placeholder={(0).toFixed(currencyDecimals(row.currency))}
+                aria-label={row.isBasePrice ? `Base price in ${BASE_CURRENCY} per ${unitLabel(row.uom)}` : `Price in ${row.currency} per ${unitLabel(row.uom)}`}
+                aria-invalid={showInvalid || duplicate || undefined}
+                className={INPUT}
+              />
+              {row.isBasePrice ? (
+                <>
+                  <BaseTag />
+                  <span className={CODE} style={{ fontWeight: 500 }}>{BASE_CURRENCY}</span>
+                </>
+              ) : (
+                <span className="inline-flex items-center pr-2 shrink-0">
+                  <CurrencyPicker
+                    inline
+                    value={row.currency}
+                    onPick={(code) => onUpdate(row, { currency: code })}
+                    exclude={takenCurrencies(rows, row.id)}
+                    ariaLabel={`Currency of this price, ${row.currency}`}
+                  />
+                </span>
+              )}
+            </div>
+          );
+          const unit = (
+            <div className="shrink-0" style={{ width: UNIT_W }}>
+              <UomPicker
+                value={pickerUom(row.uom)}
+                onChange={(uom) => onUpdate(row, { uom })}
+                disabledIds={unitTaken}
+                triggerClassName="h-9 rounded-lg"
+              />
+            </div>
+          );
+          const bin = row.isBasePrice ? (
+            // The base price can't be removed: keep the column.
+            <span className="shrink-0" style={{ width: BIN_W }} aria-hidden />
+          ) : (
+            <Tooltip delayDuration={250}>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  onClick={() => onRemove(row)}
+                  className="h-9 shrink-0 rounded-md text-slate-400 hover:text-destructive hover:bg-red-50 transition-colors cursor-pointer flex items-center justify-center"
+                  style={{ width: BIN_W }}
+                  aria-label={`Remove the ${row.currency} price per ${unitLabel(row.uom)}`}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="top" className="text-[11px]">Remove price</TooltipContent>
+            </Tooltip>
+          );
+
+          return (
+            <div key={row.id}>
+              {wide ? (
+                <div className="flex items-center gap-1.5">{box}{unit}{bin}</div>
+              ) : (
+                <>
+                  <div className="flex items-center gap-1.5">{box}{bin}</div>
+                  <div className="mt-1.5">{unit}</div>
+                </>
+              )}
+              {(showInvalid || duplicate) && (
+                <p className="mt-0.5 pl-0.5 text-[10.5px] text-[#B91C1C]">
+                  {duplicate ? `Another price is already set in ${row.currency} per ${unitLabel(row.uom)}.` : 'Enter a price above 0.'}
+                </p>
+              )}
+            </div>
+          );
+        })}
       </div>
-
-      {rows.length === 0 ? (
-        <div className="flex items-center justify-center py-8" style={{ borderRadius: 10, border: '1.5px dashed var(--border)', backgroundColor: 'rgba(247,247,248,0.3)' }}>
-          <span style={{ fontSize: 12, color: '#71717A', fontFamily: FONT }}>No prices yet. Select Add price to set your base price.</span>
-        </div>
-      ) : (
-        <div className="flex flex-col gap-2">
-          {rows.map((row) => {
-            const isBase = isBaseCurrency(row.currency);
-            const decimals = currencyDecimals(row.currency);
-            const invalid = !isBase && regionalPriceInvalid({ unitPrice: row.price });
-            const duplicate = isDuplicatePrice(rows, row.id);
-            const showInvalid = invalid && (row.price !== '' || touched.has(row.id));
-            return (
-              <div key={row.id} className="flex flex-col gap-1">
-                <div className="flex items-center gap-2">
-                  <div
-                    className={`flex items-center flex-1 min-w-0 bg-white border rounded-lg px-3 ${showInvalid || duplicate ? 'border-[#FCA5A5]' : 'border-border'}`}
-                    style={{ height: 40 }}
-                  >
-                    <span className="shrink-0" style={{ fontSize: 13, color: '#94A3B8', fontFamily: FONT, marginRight: 6 }}>
-                      {isBase ? basePrefix() : moneyPrefix(row.currency).trim()}
-                    </span>
-                    <input
-                      type="number"
-                      min="0"
-                      step={decimals ? (1 / 10 ** decimals).toString() : '1'}
-                      value={row.price}
-                      onChange={(e) => onUpdate(row, { price: e.target.value })}
-                      onBlur={() => touch(row.id)}
-                      className="flex-1 min-w-0 bg-transparent outline-none"
-                      style={{ fontSize: 13, fontFamily: "'JetBrains Mono', monospace", color: '#0F172A' }}
-                      placeholder={decimals ? (0).toFixed(decimals) : '0'}
-                      aria-label={row.isBasePrice ? `Base price in ${BASE_CURRENCY}` : `Price in ${row.currency}`}
-                      aria-invalid={showInvalid || duplicate}
-                    />
-                    {row.isBasePrice ? (
-                      <>
-                        {/* The Base tag, as the Currency Library marks the base currency (30 Nov 2026). */}
-                        <span
-                          className="shrink-0 inline-flex items-center rounded-md border bg-amber-100 text-amber-800 border-amber-200"
-                          style={{ fontSize: 10.5, fontWeight: 600, fontFamily: FONT, padding: '1px 6px', marginLeft: 6 }}
-                        >
-                          Base
-                        </span>
-                        <span className="shrink-0" style={{ fontSize: 11, color: '#94A3B8', fontFamily: FONT, marginLeft: 6 }}>{BASE_CURRENCY}</span>
-                      </>
-                    ) : (
-                      <CurrencyPicker
-                        inline
-                        value={row.currency}
-                        onPick={(code) => onUpdate(row, { currency: code })}
-                        exclude={takenCurrencies(rows, row.id)}
-                        ariaLabel={`Currency of this price, ${row.currency}`}
-                      />
-                    )}
-                  </div>
-                  <div style={{ width: 140 }}>
-                    <ConfigSelect
-                      value={row.uom}
-                      onValueChange={(v: string) => onUpdate(row, { uom: v })}
-                      options={UOMS}
-                      placeholder="Unit"
-                    />
-                  </div>
-                  {row.isBasePrice ? (
-                    // The base price can't be removed: keep the column.
-                    <span className="shrink-0" style={{ width: 32 }} aria-hidden />
-                  ) : (
-                    <Tooltip delayDuration={250}>
-                      <TooltipTrigger asChild>
-                        <button
-                          type="button"
-                          onClick={() => onRemove(row)}
-                          className="flex items-center justify-center text-slate-400 hover:text-destructive hover:bg-[#FEF2F2] rounded-md transition-colors shrink-0"
-                          style={{ width: 32, height: 40 }}
-                          aria-label={`Remove the ${row.currency} price per ${row.uom}`}
-                        >
-                          <Trash2 style={{ width: 14, height: 14 }} />
-                        </button>
-                      </TooltipTrigger>
-                      <TooltipContent side="top">Remove price</TooltipContent>
-                    </Tooltip>
-                  )}
-                </div>
-                {(showInvalid || duplicate) && (
-                  <p style={{ fontSize: 11, color: '#B91C1C', fontFamily: FONT, paddingLeft: 2 }}>
-                    {duplicate ? `Another price is already set in ${row.currency} per ${row.uom}.` : 'Enter a price above 0.'}
-                  </p>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* No lines under the prices (copy of 30 Nov 2026): the heading's
-          tooltip says the base price is always there and that a currency
-          without its own price converts at the order's exchange rate. */}
+      {/* No lines under the prices (copy of 30 Nov 2026): the heading's info
+          icon says the base price is always there and that a currency without its own
+          price converts at the order's exchange rate. */}
     </div>
   );
 }

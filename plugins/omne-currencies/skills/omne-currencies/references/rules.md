@@ -356,8 +356,7 @@ each with its rate, and today's has a Daily market rate | Corporate rate
 switch when a corporate rate is set (25 Nov 2026).
 
 **R17. The rate info icon: both rates wherever the rate type is chosen.**
-An info icon right after the rate type choice: a partner's and a partner
-group's "Default exchange rate", and the Currency configuration of an order,
+An info icon right after the rate type choice: the Currency configuration of an order,
 a quote or a vendor invoice (and the create screen where the rate type is
 chosen there). Hover or focus opens a read-only card for the currency to
 base on the record's rate day (Mahreen, 27 Nov 2026, replacing the 25 Nov
@@ -373,9 +372,27 @@ base on the record's rate day (Mahreen, 27 Nov 2026, replacing the 25 Nov
 No corporate rate: "Not set", no Gap, and "No corporate rate is set for
 MXN." Nothing for the base currency. The kit's `RateTypeInfo`.
 
-On a partner's and a partner group's Currency card (30 Nov 2026), the
-Daily market rate | Corporate rate switch also has a "Compare rates" link next
-to it. It opens a modal with both of today's rates side by side for the
+A partner and a partner group set no exchange rate (2 Dec 2026): Partners ›
+Create or Edit partner › Configure › Billing & Shipping › Currency only sets
+the partner's currency, from its group by default (Inherited, or Overridden
+with Revert), and a group's Currency card (Create group, and group detail ›
+Configuration) only sets the group's. No "Default exchange rate" switch, no
+"Compare rates" link or modal, and no rate line or tooltip in their place;
+the groups list's currency tooltip no longer names a rate. Billing &
+Shipping's copy is back to its original wording, from before the rate was
+added (Mahad, 2 Dec 2026): the group's "Only Currency is inherited from this
+group template. Delivery destination, payment recipient, and funding source
+are partner-specific and configured on each partner individually." and the
+partner's "Pre-filled from <group>: Currency · …" banner, with no exchange
+rate in either. The partner profile's Financial Summary
+shows the currency only: its "Daily market rate by default" line and info
+icon were removed the same day. The partner's documents use its group's
+default exchange rate; a rate saved on a partner before is cleared on its
+next save.
+
+Until 2 Dec 2026, a partner's and a partner group's Currency card had the
+Daily market rate | Corporate rate switch with a "Compare rates" link next
+to it (30 Nov 2026). It opens a modal with both of today's rates side by side for the
 currency against the base: each card says what its rate is ("Read once a
 day from Open Exchange Rates and fixed for that day." and "A rate set by
 your company.", the switch's own tooltips too), then the rate, "Last
@@ -547,7 +564,12 @@ list. The first row is the base price, in the base currency, with a Base
 tag, and can't be removed; "Add price" adds a row with its own currency
 (picked inside the price field), unit of measure and a bin ("Remove
 price"). No figure in base beside a price ("≈ ₨3,342 today" was removed on
-30 Nov 2026) and no lines under the list; the heading's tooltip explains it. No convert-or-set
+30 Nov 2026) and no lines under the list; the heading's info icon explains
+it. The rows look like the Edit Vendors drawer's Defined prices rows (Mahad,
+2 Dec 2026): 36px, the currency symbol in a grey cell, the unit picker with
+its symbol ("Each EA"), no wider than a form column (640px). Only the rows
+sit in the card, with no "Defined prices" label: "Add price" is at the right
+of the Custom price per unit heading. No convert-or-set
 choice and no partner groups: a currency without a price converts from the
 base price. A sales order line takes the item's price for the order's
 currency, with "Item's USD price" under it; without one, an "Est." chip and
