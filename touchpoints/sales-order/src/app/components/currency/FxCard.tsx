@@ -22,8 +22,11 @@ const LINE = '#EEF2F6';
 const RATE_COLOR = { mid: '#7C3AED', corporate: '#B45309' } as const;
 
 /** For the HoverCardContent that holds a card. */
+/* z-[12500] (1 Dec 2026): above the create flows' modals (Create New Quote
+   and Sales Order at 10000+, their pickers up to 12200), so a card opened
+   from a line in them shows over the modal, not behind it. */
 export const FX_CARD_CLASS =
-  'w-max p-[12px] bg-white text-left rounded-[12px] border border-[#EEF2F6] shadow-[0_20px_25px_-5px_rgba(0,0,0,0.08),0_8px_10px_-6px_rgba(0,0,0,0.04)]';
+  'w-max p-[12px] bg-white text-left rounded-[12px] border border-[#EEF2F6] shadow-[0_20px_25px_-5px_rgba(0,0,0,0.08),0_8px_10px_-6px_rgba(0,0,0,0.04)] z-[12500]';
 
 /** Keeps the pointer clear of the card's rounded corners. */
 export const FX_ARROW_PADDING = 14;

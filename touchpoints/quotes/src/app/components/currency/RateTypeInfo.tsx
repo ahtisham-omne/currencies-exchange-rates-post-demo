@@ -84,7 +84,7 @@ export function RateTypeInfo({
         align={align}
         sideOffset={6}
         arrowPadding={FX_ARROW_PADDING}
-        className={`${FX_CARD_CLASS} z-[300]`}
+        className={FX_CARD_CLASS}
         onClick={stop}
       >
         <p className="text-[12px] leading-[16px]" style={{ color: '#0F1729', fontWeight: 600 }}>

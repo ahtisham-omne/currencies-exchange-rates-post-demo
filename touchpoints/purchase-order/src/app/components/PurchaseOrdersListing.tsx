@@ -54,7 +54,7 @@ import PODashboard from "./PODashboard";
 import { formatMoney } from "@/app/currency/money";
 import { BASE_CURRENCY, isBaseCurrency } from "@/app/currency/currencies";
 import { poFx, toPOBase, type PoFxFields } from "@/app/currency/poFx";
-import { Money } from "./currency/Money";
+import { BaseMoney } from "./currency/Money";
 import { CurrencyCodeCell } from "./currency/CurrencyCodeCell";
 import PODemands from "./PODemands";
 import { FlaskConical } from "lucide-react";
@@ -1379,16 +1379,16 @@ export default function PurchaseOrdersListing({ initialTopTab }: PurchaseOrdersL
         );
       }
       /* Amount and Base Equivalent (Mahreen, 27 Nov 2026, PO-5): the vendor's
-         amount, never converted, with the rate hover; then the base beside it
-         for comparing POs, "≈" because a PO is an estimate (at its own rate).
-         A PO in the base currency shows its plain base amount. */
+         amount, never converted, plain; then the base beside it for comparing
+         POs, in grey (a PO is an estimate, at its own rate). The converter
+         card sits on Base Equivalent (1 Dec 2026): the exchange icon before
+         it, no "≈" (the icon says it's converted), and on hover PKR on top,
+         the base figure, the vendor's amount and the PO's rate. A PO in the
+         base currency shows its plain base amount. */
       case "amount":
         return (
-          <span className="block whitespace-nowrap text-right" style={{ ...s.cellText, color: "rgb(30, 41, 59)" }}>
-            {/* The hover is the converter card (1 Dec 2026): PKR on top,
-                the amount in base (as Base Equivalent shows it), the
-                vendor's amount, then the PO's rate. */}
-            <Money value={item.amount ?? 0} currency={item.currency} fx={item.fx} dateLabel="PO date" role="Vendor currency" />
+          <span className="block whitespace-nowrap text-right tabular-nums" style={{ ...s.cellText, color: "rgb(30, 41, 59)" }}>
+            {formatMoney(item.amount ?? 0, item.currency ?? BASE_CURRENCY)}
           </span>
         );
       case "baseEquivalent": {
@@ -1397,10 +1397,10 @@ export default function PurchaseOrdersListing({ initialTopTab }: PurchaseOrdersL
           <span
             className="block whitespace-nowrap text-right tabular-nums"
             style={{ ...s.cellText, color: foreign ? "hsl(var(--muted-foreground))" : "rgb(30, 41, 59)" }}
-            title={foreign ? `In ${BASE_CURRENCY} at the PO's rate` : undefined}
           >
-            {foreign ? "≈ " : ""}
-            {formatMoney(item.baseAmount ?? 0, BASE_CURRENCY)}
+            <BaseMoney value={item.amount ?? 0} currency={item.currency} fx={item.fx} dateLabel="PO date" role="Vendor currency">
+              {formatMoney(item.baseAmount ?? 0, BASE_CURRENCY)}
+            </BaseMoney>
           </span>
         );
       }

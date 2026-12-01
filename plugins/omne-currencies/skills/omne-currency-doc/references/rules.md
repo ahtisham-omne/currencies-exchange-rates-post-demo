@@ -115,16 +115,31 @@ as an estimate ("≈"). This matters most for payment runs, where the amount
 due must be the real one (Nophil, 25 Nov 2026; his 23 Nov ruling that
 invoices reflect the vendor's currency). No other module has this exception
 unless its document gives a ruling for it.
-- The invoice list's base column is "Base Equivalent": a posted invoice shows
-  its fixed base amount (at its posting date's rate) with no "≈"; only an
-  invoice not posted yet wears "≈". The list's footer reads "By currency:
+- The invoice list's Amount reads plainly in the invoice's own currency; the
+  converter card sits on the base column (1 Dec 2026, as on the POs list).
+- The invoice list's base column is "Base equivalent" (sentence case, 1 Dec
+  2026): a posted invoice shows
+  its fixed base amount (at its posting date's rate); an invoice not posted
+  yet shows an estimate at today's rate, in grey. Both have the exchange
+  icon and no "≈" (1 Dec 2026; the estimate wore "≈" until then); the hover
+  says which rate and day. The list's footer reads "By currency:
   AED 43,400.00 · €12,000.00 · …" on the left and "Total in base ≈ ₨…" on the
   right, over every row the filters leave (Mahreen, 27 Nov 2026).
 - Proposed for the purchase orders list (Mahreen, 27 Nov 2026): Amount in
   each PO's own currency, and a "Base Equivalent" column after it with "≈"
   (a PO is an estimate); a base-currency PO shows its plain amount. A
-  foreign Amount has the exchange icon, and its hover is the converter card
-  (R2), its "In PKR" the Base Equivalent figure (1 Dec 2026).
+  foreign Amount reads plainly; the converter card (R2) sits on Base
+  Equivalent, with the exchange icon before "₨4,166,343.35" (no "≈", 1 Dec
+  2026: the icon says it is converted) and, on hover,
+  PKR on top, the base figure, the vendor's amount and the PO's rate
+  (1 Dec 2026: it was on Amount until then).
+- The quotes and sales orders lists do the same (1 Dec 2026): Quote Value
+  and Order Value in the document's own currency, the customer's, plain,
+  then a "Base Equivalent" column at the document's rate, in grey with the
+  exchange icon and the converter card on a foreign document (no "≈"),
+  plain on a base one, as on the purchase orders list. Both
+  sort on the base figure. Those two columns have no "Show values as"; a
+  sales order's Invoiced Amount and Payments Made keep it.
 
 **R7. Detail pages: the switch is in the line items toolbar, never the
 header.**
@@ -178,6 +193,11 @@ header.**
   Rate, Rate date, and "Estimate. Nothing posts from a sales order."
   Each line total is quantity × price; pricing rules and one-time adjustments
   apply in the summary (Mahreen, 27 Nov 2026).
+- On a detail page the line items' own amounts (price per unit, line total)
+  read plainly, with no exchange icon or converter card (1 Dec 2026): the
+  "Show in" switch already converts every line. The card stays on the totals
+  only: the line items' Total row and the summary's total. A line's pricing
+  breakdown hover (the dotted underline) is not a converter and stays.
 - Everything that is the document's own money follows it: line items, rule
   and adjustment amounts, breakdown hovers, the summary, Paid and
   Outstanding, tabs that list the document's money. GL Impact stays in base
@@ -303,6 +323,11 @@ A document not saved yet uses today's rate, marked "Today, <date>". A
 posting-date change on an edited invoice asks "Keep the current rate" or
 "Use <date>'s rate".
 
+A posting date later than today has no rate yet: the invoice shows today's
+rate as an estimate, with "The rate for <posting date> isn't available yet.
+Showing today's rate as an estimate." (1 Dec 2026. Not decided: Eli to say
+whether a future posting date is allowed at all.)
+
 **R15. Locks.** A rate locks with the document, at the event the BA's
 document names: a PO when confirmed (Draft and Sent unlocked); a sales order
 when it leaves Draft; a vendor invoice when it posts (Approved onward); a
@@ -413,7 +438,11 @@ to currency gain or loss.
 payment, a base column beside a real amount, a price converted because no
 price is set for the market, an order's base total) is marked "≈" and its
 hover says what it was converted at. A posted figure is final and wears no
-"≈" (a posted invoice's base amount).
+"≈" (a posted invoice's base amount). A base equivalent with the exchange
+icon wears no "≈" either (1 Dec 2026): the icon already says it is
+converted, and its hover gives the rate and day. Estimates in a third
+currency (a PO paid from a CAD account) and plain text without the icon
+keep "≈".
 
 ## 6. Printing
 
@@ -448,12 +477,15 @@ and a payment's difference to 7150 Realized FX Gain/Loss; the screens say
 "posts to FX Gain" or "posts to FX Loss". The vendor invoice's FX variance
 tooltip: "The difference between the receipt date's rate and the posting
 date's rate." Its Currency configuration shows both sides above the variance
-(Mahreen's proposal, 27 Nov 2026): "Received · Nov 18, 2026  1 AED =
-₨75.2000 · ₨745,984.00" and "Billed · posting date Nov 25, 2026  1 AED =
-₨75.8400 · ₨752,332.80", then "FX variance −₨6,348.80" with "On AED 9,920.00,
-the part not prepaid. The posting date is the vendor's invoice date. A
-negative amount means this invoice costs more in your base currency. Posts
-when the invoice posts."
+(Mahreen's proposal, 27 Nov 2026; wording of 1 Dec 2026): "Received · Nov 18,
+2026  1 AED = ₨75.20 · ₨745,984.00", then "Invoiced · Posting date Nov 25,
+2026  1 AED = ₨75.84 · ₨752,332.80", then "FX variance ₨6,348.80" with no
+sign, in red or green, and a line under it instead of the minus: "This
+invoice costs more (or less) in your base currency than when it was
+received." Then the helper: "On AED 9,920.00, the part not prepaid. Posts
+when the invoice posts." Dates read "Nov 18, 2026", rates "1 AED = ₨75.20".
+The dialog's rate type switch has Compare rates beside it, the same as POs
+(it replaced the rate info hover), and the dialog is 720px wide.
 
 **R25. Pricing rules have no currency.** Their fixed amounts and value
 thresholds are in base; on a document in another currency a fixed amount is
@@ -503,11 +535,12 @@ price"). No figure in base beside a price ("≈ ₨3,342 today" was removed on
 30 Nov 2026) and no lines under the list; the heading's tooltip explains it. No convert-or-set
 choice and no partner groups: a currency without a price converts from the
 base price. A sales order line takes the item's price for the order's
-currency, with "Item's USD price" under it; without one, an "Est." chip, the
-converted price and the currency exchange icon (1 Dec 2026; it was an info
-icon): "This item has no USD price. Converted
+currency, with "Item's USD price" under it; without one, an "Est." chip and
+the converted price, whose own exchange icon gives the converter card. The
+chip's hover says where it came from: "This item has no USD price. Converted
 from the base price ₨100.00 at today's daily market rate (1 USD =
-₨278.5200)." The rep can still change it. This clashes with Nophil's 23 Nov
+₨278.5200)." No second icon after the unit ("/ Box ⇆" was removed on 1 Dec
+2026; it had replaced an info icon). The rep can still change it. This clashes with Nophil's 23 Nov
 ruling for phase one, Eli's 6 Oct backlog ruling (Level 6) and spec Part 4.1
 (item prices are always in base). Data shape: the base-currency rows stay
 `pricing`; `regionalPrices?: { currency, unitPrice, uom? }[]`, one per

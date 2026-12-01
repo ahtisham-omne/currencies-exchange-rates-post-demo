@@ -110,7 +110,8 @@ export function TotalsCard({ items, basis }: { items: CurrencyAmount[]; basis: T
   );
 }
 
-/** The "≈ base" figure with its hover, Money's exchange icon (1 Dec 2026).
+/** The base figure with its hover and Money's exchange icon, no "≈" after
+ *  the icon (1 Dec 2026).
  *  `children` replaces the text (e.g. a search-highlighted copy of it). */
 export function BaseTotal({
   items,
@@ -132,7 +133,7 @@ export function BaseTotal({
     <HoverCard openDelay={200} closeDelay={80}>
       <HoverCardTrigger asChild>
         <MoneyTrigger className={`whitespace-nowrap ${className}`} style={style}>
-          {children ?? approxBase(baseSum(list))}
+          {children ?? withCode(formatMoney(baseSum(list), BASE_CURRENCY), BASE_CURRENCY)}
         </MoneyTrigger>
       </HoverCardTrigger>
       <HoverCardContent

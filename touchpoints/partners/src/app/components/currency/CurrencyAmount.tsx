@@ -59,7 +59,8 @@ export function CurrencyAmount(props: CurrencyAmountProps) {
           aria-hidden
         />
       )}
-      {approx && <span className="mr-1">≈</span>}
+      {/* No "≈" after the exchange icon (1 Dec 2026): the icon says the
+          figure is converted. `approx` is kept for callers. */}
       {value < 0 && "−"}
       <span className="mr-1">{prefix}</span>
       <span>{compact ? formatCompactMoney(Math.abs(value), code).slice(moneyPrefix(code).length) : formatAmount(value, code)}</span>

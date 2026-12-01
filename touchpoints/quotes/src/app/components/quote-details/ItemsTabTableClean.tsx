@@ -1233,8 +1233,8 @@ function ItemRow({
       <td className="li-fig" data-label="Price per unit" onClick={(e) => e.stopPropagation()} style={{ padding: '0 12px', textAlign: 'left', verticalAlign: 'middle' }}>
         {!showEditAffordance && !isEditingPrice ? (
           <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: 4, fontFamily: 'Inter, system-ui, sans-serif' }}>
-            {/* The other currency on hover. */}
-            <DocMoney value={item.unitPrice}>
+            {/* Plain: the line items' "Show in" switch converts every line, so only the totals keep the converter card (1 Dec 2026). */}
+            <DocMoney value={item.unitPrice} plain>
               <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--muted-foreground)', lineHeight: 1, marginRight: 4 }}>{pricePrefix}</span>
               <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--foreground)', lineHeight: 1, whiteSpace: 'nowrap' }}>
                 {formatAmount(toView(item.unitPrice), viewCurrency)}
@@ -1377,7 +1377,7 @@ function ItemRow({
                 >
                   {/* A line with no rules or adjustments gets the currency
                       hover instead of the (empty) breakdown. */}
-                  {hasOverlay ? formatCurrency(lineTotal) : <DocMoney value={lineTotal}>{formatCurrency(lineTotal)}</DocMoney>}
+                  {hasOverlay ? formatCurrency(lineTotal) : <DocMoney value={lineTotal} plain>{formatCurrency(lineTotal)}</DocMoney>}
                 </span>
               </PriceBreakdownHoverCard>
             </div>

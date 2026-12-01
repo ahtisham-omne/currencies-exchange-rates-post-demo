@@ -186,7 +186,7 @@ const INVOICE_COLUMN_CATALOG: { key: string; label: string }[] = [
   { key: 'amount', label: 'Amount' },
   // The base equivalent beside the invoice's own amount, visible by default
   // (25 Nov 2026, Nophil item 8; renamed 27 Nov 2026, Mahreen 6a).
-  { key: 'amountBase', label: 'Base Equivalent' },
+  { key: 'amountBase', label: 'Base equivalent' },
   { key: 'discount', label: 'Discount' },
   // Linked Records sits after Amount (feedback 7/16/26).
   { key: 'linkedRecords', label: 'Linked Records' },

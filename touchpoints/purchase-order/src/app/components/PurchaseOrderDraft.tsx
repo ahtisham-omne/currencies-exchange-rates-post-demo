@@ -1075,7 +1075,8 @@ function LineItemCard({
           <div className="flex items-center gap-2 mt-1.5 flex-wrap">
             <div className="flex items-baseline gap-1">
               <span className="text-foreground" style={{ fontSize: "12px", fontWeight: "var(--font-weight-semibold)", lineHeight: "18px", fontFamily: FONT }}>
-                <DocMoney value={effectivePrice} />
+                {/* Plain: the line items' "Show in" switch converts every line, so only the totals keep the converter card (1 Dec 2026). */}
+                <DocMoney value={effectivePrice} plain />
               </span>
               <span className="text-muted-foreground" style={{ fontSize: "10px", fontWeight: "var(--font-weight-normal)", lineHeight: "15px", fontFamily: FONT }}>
                 per {item.defaultUOM}
@@ -1112,7 +1113,7 @@ function LineItemCard({
             className="text-foreground"
             style={{ fontSize: "15px", fontWeight: "var(--font-weight-semibold)", lineHeight: "20px", fontFamily: FONT }}
           >
-            <DocMoney value={item.lineTotal} />
+            <DocMoney value={item.lineTotal} plain />
           </span>
           {item.discount > 0 ? (
             <span
@@ -2350,7 +2351,8 @@ function LineItemsPanel({
                     className="text-foreground tabular-nums"
                     style={{ fontSize: 13, fontWeight: 500, lineHeight: "18px", fontFamily: FONT }}
                   >
-                    <DocMoney value={effectivePrice} />
+                    {/* Plain: the line items' "Show in" switch converts every line, so only the totals keep the converter card (1 Dec 2026). */}
+                    <DocMoney value={effectivePrice} plain />
                   </span>
                 )}
               </div>
@@ -2393,7 +2395,7 @@ function LineItemsPanel({
                       const hasBreakdown =
                         (pricingBreakdowns.get(li.id)?.ruleImpacts?.length ?? 0) > 0 ||
                         (adjustmentBreakdowns?.get(li.id)?.impacts ?? []).some((r) => r.dollars !== 0);
-                      return hasBreakdown ? docMoney(net) : <DocMoney value={net} />;
+                      return hasBreakdown ? docMoney(net) : <DocMoney value={net} plain />;
                     })()}
                   </span>
                 </POPriceBreakdownHoverCard>

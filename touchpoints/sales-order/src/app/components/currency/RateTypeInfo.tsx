@@ -84,7 +84,7 @@ export function RateTypeInfo({
         align={align}
         sideOffset={6}
         arrowPadding={FX_ARROW_PADDING}
-        className={`${FX_CARD_CLASS} z-[300]`}
+        className={FX_CARD_CLASS}
         onClick={stop}
         /* Sales Orders' HoverCardContent draws its own pointer unless it is
            given one, so FxArrow goes in `arrow` here (the one change from

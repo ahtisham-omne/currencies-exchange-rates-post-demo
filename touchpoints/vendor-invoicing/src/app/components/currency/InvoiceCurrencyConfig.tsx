@@ -8,7 +8,7 @@ import { RATES_READ_ON, RATE_PROVIDER, RATE_TYPE_LABEL, corporateRateOn, rateOn,
 import { fxVarianceOf, gainLossOf, type FxVariance, type LockedPrepayment, type ReceiptValue } from '@/app/currency/fxVariance';
 import { eligiblePayFromId, payFromAccountsFor } from '@/app/currency/payFrom';
 import { PayFromAccountPicker } from './PayFromAccountPicker';
-import { RateTypeInfo } from './RateTypeInfo';
+import { CompareRatesLink } from './CompareRates';
 import { rateChangePct } from '@/app/hooks/useApSettings';
 import type { InvoiceRateBasis } from '@/app/data/mockInvoices';
 import type { PayFromAccount } from '@/app/data/mockPayments';
@@ -19,6 +19,7 @@ import {
   CurrencyBlock,
   INVOICE_FX_VARIANCE_TITLE,
   RateTypeChip,
+  shortBaseRate,
   signedVariance,
   varianceHex,
   type CurrencyBlockRow,
@@ -54,6 +55,13 @@ const RATE_HEX: Record<RateType, string> = { mid: '#7C3AED', corporate: '#B45309
 
 /** "₨355.4200" */
 export const baseRate = (rate: number) => `${moneyPrefix(BASE_CURRENCY).trim()}${formatRate(rate)}`;
+
+/** A posting date whose rate isn't read yet (a future day): today's rate
+ *  stands in as an estimate until that day's is read (1 Dec 2026; not
+ *  decided, for Eli: also whether a future posting date is allowed). */
+export const rateNotReadYet = (isoDay?: string | null) => !!isoDay && isoDay.slice(0, 10) > RATES_READ_ON;
+export const futureRateNote = (isoDay: string) =>
+  `The rate for ${formatRateDate(isoDay)} isn't available yet. Showing today's rate as an estimate.`;
 
 /** [Gain] / [Loss] beside an FX variance. */
 export function GainLossTag({ amount }: { amount: number }) {
@@ -196,8 +204,8 @@ export function InvoiceCurrencyBlock({
         pending
           ? { rate: null, pendingText: 'Set when paid' }
           : rateMissing
-            ? { rate: null, pendingText: 'Enter a rate in the configuration' }
-            : { rate, qualifier: qualifier ?? dateLabel }
+            ? { rate: null, pendingText: 'No corporate rate for this date' }
+            : { rate, qualifier: rateNotReadYet(rateDate) ? futureRateNote(rateDate!) : qualifier ?? dateLabel }
       }
       onViewConfig={onViewConfig}
     />
@@ -581,23 +589,19 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
   // invoice date. A negative amount means this invoice costs more in your
   // base currency. Posts when the invoice posts." (Mahreen's helper, in the
   // invoice's own figures.)
+  // "On AED 9,920.00, the part not prepaid. Posts when the invoice posts."
+  // (1 Dec 2026: the sign's meaning is the line above it now.)
   const varianceHelper = variance
     ? [
         `On ${formatMoney(variance.restForeign, currency)}${variance.prepaidGoods.length > 0 ? ', the part not prepaid' : ''}.`,
-        dateLabel === 'posting date' && vendorInvoiceDate && draftDate === vendorInvoiceDate.slice(0, 10)
-          ? "The posting date is the vendor's invoice date."
-          : '',
-        'A negative amount means this invoice costs more in your base currency.',
         posted ? 'Posted with the invoice.' : 'Posts when the invoice posts.',
-      ]
-        .filter(Boolean)
-        .join(' ')
+      ].join(' ')
     : '';
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="sm:max-w-[600px] p-0 gap-0 overflow-hidden !rounded-2xl border-0"
+        className="sm:max-w-[720px] p-0 gap-0 overflow-hidden !rounded-2xl border-0"
         style={{ boxShadow: '0 24px 48px -12px rgba(0,0,0,0.18), 0 0 0 1px rgba(0,0,0,0.05)' }}
         onOpenAutoFocus={(e) => e.preventDefault()}
       >
@@ -656,7 +660,7 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
                     </span>
                   </div>
                   <p className="mt-0.5 text-[11px] text-slate-500 leading-relaxed tabular-nums">
-                    Deducted at its paid rate: 1 {p.paid?.currency ?? currency} = {baseRate(p.paid?.rate ?? p.rate)} {BASE_CURRENCY}
+                    Deducted at its paid rate: 1 {p.paid?.currency ?? currency} = {shortBaseRate(p.paid?.rate ?? p.rate)}
                     {p.rateDate ? `, ${formatRateDate(p.rateDate)}` : ''}
                   </p>
                 </div>
@@ -680,7 +684,9 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
           </Section>
 
           <Section label="Base equivalent">
-            <AmountBox text={`${foreign ? '≈ ' : ''}${formatMoney(restBase, BASE_CURRENCY)} ${BASE_CURRENCY}`} />
+            {/* "≈" only before it posts (1 Dec 2026): a posted invoice's base
+                amount is fixed at its own rate. */}
+            <AmountBox text={`${foreign && !posted ? '≈ ' : ''}${formatMoney(restBase, BASE_CURRENCY)} ${BASE_CURRENCY}`} />
             {foreign && pending && <p className="text-[11px] text-slate-500 leading-relaxed">At today's rate, until the pre-invoice is paid.</p>}
           </Section>
 
@@ -688,8 +694,8 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
             <Section
               label="Exchange rate"
               right={
-                /* The rate info hover right after the rate type (Mahreen,
-                   27 Nov 2026, PA-1): both rates on the invoice's rate date. */
+                /* Daily market rate | Corporate rate, then Compare rates, the
+                   same as POs (1 Dec 2026; it replaced the rate info hover). */
                 <span className="inline-flex items-center gap-1">
                   {readOnly || pending ? (
                     !pending && <RateTypeChip type={draftType} />
@@ -702,7 +708,7 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
                       }}
                     />
                   )}
-                  <RateTypeInfo currency={currency} date={draftDate} align="end" />
+                  <CompareRatesLink currency={currency} selected={draftType} />
                 </span>
               }
             >
@@ -735,7 +741,7 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
                       )}
                     </div>
                     <div className="mt-1.5 flex items-center gap-1.5 flex-wrap text-[10.5px] text-slate-400 tabular-nums">
-                      <span>{rateDateLine}</span>
+                      <span>{rateNotReadYet(draftDate) ? futureRateNote(draftDate) : rateDateLine}</span>
                       {poCompare && draftRate != null && (
                         <>
                           <span>·</span>
@@ -788,17 +794,25 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
                     {receivedLines.map((l, i) => (
                       <div key={`${l.date}-${i}`} className="flex items-center justify-between gap-3">
                         <span className="text-slate-500 min-w-0 truncate">Received · {formatRateDate(l.date)}</span>
-                        <span className="text-slate-700 shrink-0">1 {currency} = {baseRate(l.rate)} · {formatMoney(l.base, BASE_CURRENCY)}</span>
+                        <span className="text-slate-700 shrink-0">1 {currency} = {shortBaseRate(l.rate)} · {formatMoney(l.base, BASE_CURRENCY)}</span>
                       </div>
                     ))}
                     <div className="flex items-center justify-between gap-3">
-                      <span className="text-slate-500 min-w-0 truncate">Billed · {dateLabel} {formatRateDate(draftDate)}</span>
-                      <span className="text-slate-700 shrink-0">1 {currency} = {baseRate(variance.invoiceRate)} · {formatMoney(variance.restAtInvoice, BASE_CURRENCY)}</span>
+                      <span className="text-slate-500 min-w-0 truncate">
+                        Invoiced · {dateLabel ? `${dateLabel.charAt(0).toUpperCase()}${dateLabel.slice(1)} ` : ''}{formatRateDate(draftDate)}
+                      </span>
+                      <span className="text-slate-700 shrink-0">1 {currency} = {shortBaseRate(variance.invoiceRate)} · {formatMoney(variance.restAtInvoice, BASE_CURRENCY)}</span>
                     </div>
                     <div className="pt-1.5 border-t border-[#EEF2F6] flex items-center justify-between gap-3">
                       <span className="text-slate-800" style={{ fontWeight: 600 }}>FX variance</span>
-                      <span className="shrink-0" style={{ fontWeight: 700, color: varianceHex(variance.amount) }}>{signedVariance(variance.amount)}</span>
+                      {/* No sign (1 Dec 2026): the line under it says which way. */}
+                      <span className="shrink-0" style={{ fontWeight: 700, color: varianceHex(variance.amount) }}>{formatMoney(Math.abs(variance.amount), BASE_CURRENCY)}</span>
                     </div>
+                    {gainLossOf(variance.amount) !== 'none' && (
+                      <p className="text-[11px] leading-relaxed" style={{ color: varianceHex(variance.amount), fontVariantNumeric: 'normal' }}>
+                        This invoice costs {variance.amount < 0 ? 'more' : 'less'} in your base currency than when it was received.
+                      </p>
+                    )}
                     <p className="text-[11px] text-slate-500 leading-relaxed" style={{ fontVariantNumeric: 'normal' }}>{varianceHelper}</p>
                   </div>
                 ) : (

@@ -131,7 +131,7 @@ import { DocMoney } from "@/app/components/currency/DocCurrency";
 import { soFx } from "@/app/currency/soFx";
 import { restateDesign } from "./soMoney";
 import { customerGroupOf, itemBasePrice, marketPrice, type LinePriceSource } from "@/app/currency/itemPrices";
-import { EstimateChip, EstimatePriceIcon, itemPriceCaption } from "@/app/components/currency/EstimatePriceIcon";
+import { EstimateChip, itemPriceCaption } from "@/app/components/currency/EstimatePriceIcon";
 const PENDING_UOM_OPTIONS = UOM_SETS.discrete;
 type UomOption = ImportedUomOption;
 
@@ -910,15 +910,12 @@ export function AddLineItemDialog({ soId, onClose }: Props) {
                                   and an exchange icon on a converted price, "Item's
                                   USD price" under the item's own. */}
                               {isEstimate(item.code) && (
-                                <span className="inline-flex align-middle" style={{ marginRight: 4 }}><EstimateChip /></span>
+                                <span className="inline-flex align-middle" style={{ marginRight: 4 }}>
+                                  <EstimateChip of={fx ? { currency: fx.currency, basePrice: estimateBaseOf(item.code), rate: fx.rate, rateType: fx.rateType, date: fx.rateDate } : null} />
+                                </span>
                               )}
                               <DocMoney value={item.unitPrice} style={{ fontSize: "var(--text-caption)", fontWeight: "var(--font-weight-semibold)", color: "var(--foreground)" }} />
                               <span style={{ fontSize: 11, color: "var(--muted-foreground)", marginLeft: 4 }}>/ {findUomById(getPrimaryUomForProduct(item))?.name || 'EA'}</span>
-                              {isEstimate(item.code) && fx && (
-                                <span className="inline-flex align-middle" style={{ marginLeft: 4 }}>
-                                  <EstimatePriceIcon currency={fx.currency} basePrice={estimateBaseOf(item.code)} rate={fx.rate} rateType={fx.rateType} date={fx.rateDate} />
-                                </span>
-                              )}
                               {fx && priced.sources.get(item.code) === "regional" && (
                                 <div style={{ fontSize: 10, color: "var(--muted-foreground)", lineHeight: 1.3, marginTop: 2 }}>{itemPriceCaption(fx.currency)}</div>
                               )}
@@ -1274,10 +1271,7 @@ export function AddLineItemDialog({ soId, onClose }: Props) {
                                   <div className="flex-1 text-right min-w-0">
                                     <div className="truncate flex items-center justify-end gap-1" style={{ fontSize: 13, fontWeight: 600, color: "var(--foreground)" }}>
                                       {p.priceSource === "estimate" && fx && (
-                                        <>
-                                          <EstimateChip />
-                                          <EstimatePriceIcon currency={fx.currency} basePrice={estimateBaseOf(p.item.code)} rate={fx.rate} rateType={fx.rateType} date={fx.rateDate} />
-                                        </>
+                                        <EstimateChip of={{ currency: fx.currency, basePrice: estimateBaseOf(p.item.code), rate: fx.rate, rateType: fx.rateType, date: fx.rateDate }} />
                                       )}
                                       <DocMoney value={p.qty * p.item.unitPrice} />
                                     </div>

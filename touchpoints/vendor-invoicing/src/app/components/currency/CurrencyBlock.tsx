@@ -20,7 +20,7 @@ import { CurrencyFlag } from './CurrencyChip';
  *   FX variance                                     −₨10,136.20   (+ gain green, − loss red)
  *   Exchange rate      1 USD = ₨279.5200 PKR [● Daily market rate]
  *                                                    posting date
- *                    [ ⚙ View currency configuration ]
+ *                    [ ⚙ Configure currency ]
  *
  * "You pay in" names the pay-from account's currency (the account on
  * hover); "Base equivalent" is always shown, without a flag. No lock on the
@@ -39,8 +39,16 @@ export const LOSS_HEX = '#B91C1C';
 /** "₨279.5200" */
 export const baseRateText = (rate: number) => `${moneyPrefix(BASE_CURRENCY).trim()}${formatRate(rate)}`;
 
-/** "1 USD = ₨279.5200 PKR" */
-export const rateLine = (from: string, rate: number) => `1 ${from.toUpperCase()} = ${baseRateText(rate)} ${BASE_CURRENCY}`;
+/** "₨75.84": a rate as Currency information writes it (1 Dec 2026), two
+ *  decimals and no code after it; a rate under 1 keeps its four, so it
+ *  never rounds to nothing. */
+export const shortBaseRate = (rate: number) =>
+  `${moneyPrefix(BASE_CURRENCY).trim()}${
+    Math.abs(rate) >= 1 ? rate.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : formatRate(rate)
+  }`;
+
+/** "1 AED = ₨75.84" (1 Dec 2026; it was "1 AED = ₨75.8400 PKR"). */
+export const rateLine = (from: string, rate: number) => `1 ${from.toUpperCase()} = ${shortBaseRate(rate)}`;
 
 /** "$10,136.20 USD": an amount with its code, as the block writes it. */
 export const amountWithCode = (n: number, code: string) => {
@@ -247,7 +255,7 @@ export function CurrencyBlock({ currency, rateType, rateTip, rows, variance, rat
             style={{ fontWeight: 500 }}
           >
             <Settings2 className="w-3.5 h-3.5" />
-            View currency configuration
+            Configure currency
           </button>
         </div>
       )}

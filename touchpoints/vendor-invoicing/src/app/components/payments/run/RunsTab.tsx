@@ -118,7 +118,7 @@ const vendorNames = (run: PaymentRun) => Array.from(new Set(liveLines(run).map((
 
 /** A run's total in the base currency (Currency & Exchange Rates): each
  *  payment at its rate on the payment date. A run that pays only in the
- *  base currency reads plain; any other currency reads "≈" with each
+ *  base currency reads plain; any other currency has the exchange icon (no "≈", 1 Dec 2026) and each
  *  currency's total on hover. Set to Payment currency (the column's
  *  "Show values as"), it reads each currency's own total instead
  *  ("$1,200.00 · €480.00"), with the base total in the same hover. */
@@ -137,7 +137,7 @@ function RunTotalCell({ run, className, searchQuery, view = 'base' }: { run: Pay
   }
   return (
     <BaseTotal items={items} basis="payment" className={className} style={{ fontWeight: 600 }}>
-      ≈ {highlightAmount(text, searchQuery)}
+      {highlightAmount(text, searchQuery)}
     </BaseTotal>
   );
 }

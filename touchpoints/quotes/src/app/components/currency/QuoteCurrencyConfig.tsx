@@ -1,16 +1,16 @@
 import * as React from "react";
-import { Check, ChevronDown, Lock, RotateCcw, Settings2 } from "lucide-react";
+import { Banknote, Check, ChevronDown, Landmark, Lock, RotateCcw, Settings2 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/app/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/app/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/app/components/ui/tooltip";
 import type { QuoteCurrencyChoice } from "@/app/components/quote-details/quoteCurrency";
 import { BASE_CURRENCY, getCurrency, isBaseCurrency } from "@/app/currency/currencies";
-import { eligibleAccounts, resolveAccount, type CompanyAccount } from "@/app/currency/companyAccounts";
+import { DEFAULT_ACCOUNT_ID, eligibleAccounts, resolveAccount, type CompanyAccount } from "@/app/currency/companyAccounts";
 import { RECEIVE_ESTIMATE_NOTE, receiveCross } from "@/app/currency/receiveCross";
 import { formatMoney, formatRate, formatRateDate, moneyPrefix } from "@/app/currency/money";
 import { crossRate, customerCurrency, localTodayIso, type QuoteFx } from "@/app/currency/qFx";
 import { RATES_READ_ON, RATE_PROVIDER, RATE_TYPE_LABEL, rateOn, toBase, type RateType } from "@/app/currency/rates";
-import { CurrencyFlag } from "./CurrencyChip";
+import { CurrencyFlag, CurrencyPill } from "./CurrencyChip";
 import { linkProvider } from "./ProviderLink";
 import { CompareRatesLink } from "./CompareRates";
 import {
@@ -330,7 +330,10 @@ function RateCard({ from, to, rate, type, source, day }: { from: string; to?: st
 const FIELD = "h-10 w-full rounded-lg px-2.5 flex items-center gap-1.5 text-[12px]";
 
 /** The pay-to account: any bank or cash account (25 Nov 2026), base
- *  currency first, then the quote's, then the rest. */
+ *  currency first, then the quote's, then the rest. Drawn as Purchase
+ *  Orders' "You pay in" (1 Dec 2026): the account's icon, name and currency
+ *  pill; in the list, each with its bank and last digits, 1010 tagged
+ *  "Default", the chosen one ticked. */
 function AccountPicker({
   value,
   docCurrency,
@@ -344,28 +347,26 @@ function AccountPicker({
 }) {
   const [open, setOpen] = React.useState(false);
   const accounts = eligibleAccounts(docCurrency);
-  const groups: { label: string; items: CompanyAccount[] }[] = [
-    { label: `In ${BASE_CURRENCY} · base currency`, items: accounts.filter((a) => isBaseCurrency(a.currency)) },
-    { label: `In ${docCurrency} · quote currency`, items: accounts.filter((a) => !isBaseCurrency(a.currency) && a.currency === docCurrency.toUpperCase()) },
-    { label: "Other currencies", items: accounts.filter((a) => !isBaseCurrency(a.currency) && a.currency !== docCurrency.toUpperCase()) },
-  ].filter((g) => g.items.length > 0);
+  const current = value;
+  const AccountIcon = current.type === "cash" ? Banknote : Landmark;
   const face = (
     <span className="flex items-center gap-1.5 min-w-0">
-      <CurrencyFlag code={value.currency} />
-      <span className="text-slate-700 truncate" style={{ fontWeight: 500 }}>{value.label}</span>
-      <span className="text-slate-500 shrink-0">· {value.currency}</span>
+      <AccountIcon className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+      <span className="truncate text-slate-700" style={{ fontWeight: 500 }}>{current.label}</span>
+      <CurrencyPill code={current.currency} party="Account" />
     </span>
   );
   if (disabled) {
     return (
-      <div className={`${FIELD} border border-slate-200 bg-slate-50 cursor-not-allowed`} title={`${value.label} · ${value.currency}`}>
+      <div className={`${FIELD} border border-slate-200 bg-slate-50 cursor-not-allowed`} aria-label="Account the customer pays into">
         {face}
         <Lock className="w-3 h-3 text-slate-300 shrink-0 ml-auto" />
       </div>
     );
   }
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    // Modal: inside the dialog, the list wouldn't scroll by wheel otherwise.
+    <Popover modal open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -376,33 +377,46 @@ function AccountPicker({
           <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[300px] p-0 rounded-lg z-[200]" style={{ fontFamily: FONT }}>
-        <div className="max-h-[280px] overflow-y-auto py-1" role="listbox" aria-label="Pay-to accounts">
-          {groups.map((g) => (
-            <div key={g.label}>
-              <p className="px-3 pt-2 pb-1 text-[10px] uppercase text-slate-400" style={{ fontWeight: 600, letterSpacing: "0.05em" }}>
-                {g.label}
-              </p>
-              {g.items.map((a) => (
-                <button
-                  key={a.id}
-                  type="button"
-                  role="option"
-                  aria-selected={a.id === value.id}
-                  onClick={() => { setOpen(false); if (a.id !== value.id) onPick(a.id); }}
-                  className={`w-full flex items-center gap-2 px-3 py-1.5 text-left text-[12px] cursor-pointer transition-colors ${
-                    a.id === value.id ? "bg-primary/[0.06] text-primary" : "hover:bg-slate-50 text-foreground"
-                  }`}
-                >
-                  <CurrencyFlag code={a.currency} />
-                  <span className="truncate" style={{ fontWeight: 500 }}>{a.label}</span>
-                  {a.type === "cash" && <span className="shrink-0 text-[10px] text-slate-400">Cash</span>}
-                  <span className="ml-auto shrink-0 text-[11px] text-slate-500" style={{ fontWeight: 600 }}>{a.currency}</span>
-                  {a.id === value.id && <Check className="w-3.5 h-3.5 shrink-0" />}
-                </button>
-              ))}
-            </div>
-          ))}
+      <PopoverContent
+        align="start"
+        className="w-[var(--radix-popover-trigger-width)] min-w-[320px] p-0 rounded-lg z-[200]"
+        style={{ fontFamily: FONT }}
+      >
+        <div className="max-h-[280px] overflow-y-auto py-1" role="listbox" aria-label="Accounts the customer pays into">
+          {accounts.map((a) => {
+            const selected = a.id === current.id;
+            return (
+              <button
+                key={a.id}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                onClick={() => {
+                  setOpen(false);
+                  if (!selected) onPick(a.id);
+                }}
+                className={`w-full flex items-center gap-2 px-3 py-1.5 text-left text-[12px] cursor-pointer transition-colors ${
+                  selected ? "bg-primary/[0.06] text-primary" : "hover:bg-slate-50 text-foreground"
+                }`}
+              >
+                <span className="flex-1 min-w-0">
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <span className="truncate" style={{ fontWeight: 600 }}>{a.label}</span>
+                    <CurrencyPill code={a.currency} party="Account" />
+                  </span>
+                  <span className="block truncate text-[10.5px] text-slate-400" style={{ fontWeight: 400 }}>
+                    {a.type === "cash" ? "Cash on hand" : `${a.bankName} ••${a.accountMask}`}
+                  </span>
+                </span>
+                {a.id === DEFAULT_ACCOUNT_ID && (
+                  <span className="shrink-0 text-[10px] text-slate-400" style={{ fontWeight: 500 }}>
+                    Default
+                  </span>
+                )}
+                {selected && <Check className="w-3.5 h-3.5 shrink-0" />}
+              </button>
+            );
+          })}
         </div>
       </PopoverContent>
     </Popover>

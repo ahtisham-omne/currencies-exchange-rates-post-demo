@@ -191,8 +191,9 @@ const COLUMN_DEFS: SOColumnDef[] = [
   { key: "quote", label: "Quote #", minWidth: 130, sortable: true },
   { key: "customer", label: "Customer Name", minWidth: 210, sortable: true },
   /* The order's currency, right after the customer it comes from. Shown
-     by default, base included; amounts are in base with the order's
-     currency on hover, or the other way round per money column from its
+     by default, base included; Order Value is in it, Base Equivalent in
+     the base currency (1 Dec 2026); the other money columns are in base
+     with the order's currency on hover, or the other way round from their
      header menu's "Show values as". */
   { key: "currency", label: "Currency", minWidth: 264, sortable: true },
   { key: "status", label: "Order Status", minWidth: 200, sortable: true },
@@ -201,7 +202,13 @@ const COLUMN_DEFS: SOColumnDef[] = [
   { key: "linecount", label: "Line Items", minWidth: 160, sortable: true },
   { key: "poc", label: "POC", minWidth: 210 },
   { key: "salesrep", label: "Sales Rep", minWidth: 180, sortable: true },
-  { key: "value", label: "Order Value", minWidth: 130, sortable: true, align: "right" },
+  /* Order Value in the order's own currency, the customer's, with the
+     exchange icon and the converter card; then its Base Equivalent at the
+     order's rate, "≈" on a foreign order (1 Dec 2026, as the Purchase
+     Orders list has Amount and Base Equivalent). Both sort on the base
+     figure, so mixed currencies compare. */
+  { key: "value", label: "Order Value", minWidth: 140, sortable: true, align: "right" },
+  { key: "baseEquivalent", label: "Base Equivalent", minWidth: 170, sortable: true, align: "right" },
   { key: "invoiced", label: "Invoiced Amount", minWidth: 150, sortable: true },
   { key: "payments", label: "Payments Made", minWidth: 150, sortable: true },
   { key: "orderdate", label: "Requested On", minWidth: 120, sortable: true },
@@ -226,7 +233,7 @@ const COLUMN_DEFS: SOColumnDef[] = [
 
 /* Money columns: their header menu offers "Show values as" base or
    customer currency. */
-const MONEY_COLUMNS = new Set<string>(["value", "invoiced", "payments"]);
+const MONEY_COLUMNS = new Set<string>(["invoiced", "payments"]);
 
 /** An order's amount (in its own currency) as a money column shows it:
  *  base at the order's rate with the customer's amount on hover, or the
@@ -1082,7 +1089,8 @@ export function SOList() {
           case "customer": aVal = a.customer; bVal = b.customer; break;
           case "status": aVal = a.status; bVal = b.status; break;
           case "salesrep": aVal = a.salesRep; bVal = b.salesRep; break;
-          case "value": aVal = toSOBase(a, summarizeSO(a).grandTotal); bVal = toSOBase(b, summarizeSO(b).grandTotal); break;
+          case "value":
+          case "baseEquivalent": aVal = toSOBase(a, summarizeSO(a).grandTotal); bVal = toSOBase(b, summarizeSO(b).grandTotal); break;
           // Invoiced / Payments sort by their base value, so mixed currencies compare (25 Nov 2026).
           case "invoiced": { const inv = (x: typeof a) => toSOBase(x, x.linkedTransactions.filter(t => t.type === "Invoice").reduce((s, t) => s + txInOrderCurrency(t, x), 0)); aVal = inv(a); bVal = inv(b); break; }
           case "payments": { const pay = (x: typeof a) => toSOBase(x, x.linkedTransactions.filter(t => t.type === "Payment Receipt").reduce((s, t) => s + txInOrderCurrency(t, x), 0)); aVal = pay(a); bVal = pay(b); break; }
@@ -1406,10 +1414,33 @@ export function SOList() {
         /* Listing's "Order Value" is the GRAND TOTAL (subtotal + tax +
            freight + adjustments − rules), not the line-subtotal-with-tax.
            Same number the detail sidebar's "Grand Total" tile shows. */
-        /* Base (default): in base at the order's rate, the customer's amount
-           and the rate on hover. Customer currency: the order's own amount,
-           base on hover. */
-        return <ColumnMoney view={currencyViewOf("value")} value={summary.grandTotal} so={so} className="whitespace-nowrap" style={{ fontSize: '13px', fontWeight: 600, color: '#0F172A' }} />;
+        /* The order's own amount, the customer's, never converted, plain
+           (1 Dec 2026): the converter card is on Base Equivalent. */
+        return (
+          <span className="whitespace-nowrap tabular-nums" style={{ fontSize: '13px', fontWeight: 600, color: '#0F172A' }}>
+            {formatMoney(summary.grandTotal, so.currency)}
+          </span>
+        );
+      case "baseEquivalent": {
+        /* In base at the order's rate, in grey on a foreign order, with the
+           exchange icon and the converter card: PKR on top, the base figure,
+           the customer's amount, the order's rate. No "≈" after the icon
+           (1 Dec 2026). A base-currency order shows its plain amount. */
+        const fx = soFx(so);
+        const foreign = !fx.isBase;
+        return (
+          <BaseMoney
+            value={summary.grandTotal}
+            currency={so.currency}
+            fx={fx}
+            role="Customer currency"
+            className="whitespace-nowrap"
+            style={{ fontSize: '13px', fontWeight: 400, color: foreign ? '#64748B' : '#0F172A' }}
+          >
+            {formatMoney(toSOBase(so, summary.grandTotal), BASE_CURRENCY)}
+          </BaseMoney>
+        );
+      }
       case "invoiced": {
         const invoiced = so.linkedTransactions.filter(t => t.type === "Invoice").reduce((s, t) => s + txInOrderCurrency(t, so), 0);
         const invoiceList = so.linkedTransactions.filter(t => t.type === "Invoice");
@@ -1565,7 +1596,7 @@ export function SOList() {
       case "priority": return <PriorityBadge priority={so.priority} />;
       case "currency": {
         const orderCurrency = soFx(so).currency;
-        return <span className="inline-flex whitespace-nowrap max-w-full" style={{ fontSize: '13px' }}><CurrencyCodeCell code={orderCurrency} title={`The order's currency. Amounts show in ${BASE_CURRENCY} or ${orderCurrency} (each money column's menu); hover one for the other.`} /></span>;
+        return <span className="inline-flex whitespace-nowrap max-w-full" style={{ fontSize: '13px' }}><CurrencyCodeCell code={orderCurrency} title={`The order's currency. Order Value is in it; Base Equivalent is in ${BASE_CURRENCY}.`} /></span>;
       }
       case "tags": {
         /* Tags cell — Partner Management chrome

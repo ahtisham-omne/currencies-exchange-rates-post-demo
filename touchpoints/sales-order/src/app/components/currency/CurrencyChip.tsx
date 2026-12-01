@@ -32,7 +32,7 @@ export function CurrencyPill({ code, note: _note, party }: { code: string; note?
           {code.toUpperCase()}
         </span>
       </TooltipTrigger>
-      <TooltipContent side="top">
+      <TooltipContent side="top" className="z-[12500]">
         {currencyChipLabel(code, party)}
       </TooltipContent>
     </Tooltip>
@@ -70,7 +70,7 @@ export function CurrencyChip({
   return (
     <Tooltip delayDuration={250}>
       <TooltipTrigger asChild>{chip}</TooltipTrigger>
-      <TooltipContent side="top">
+      <TooltipContent side="top" className="z-[12500]">
         <span style={{ fontWeight: 600 }}>{cur?.name ?? label}</span>
         {isBase && <span className="text-slate-500"> · base currency</span>}
       </TooltipContent>

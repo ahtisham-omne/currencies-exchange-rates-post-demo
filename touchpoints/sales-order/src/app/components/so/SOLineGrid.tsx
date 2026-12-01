@@ -21,7 +21,7 @@ import { Button } from "./ui/Button";
 import { itemListPrice } from "./soMoney";
 import { useDocCurrency, useDocMoney, useDocOtherText, useDocView } from "@/app/components/currency/docCurrencyContext";
 import { DocMoney } from "@/app/components/currency/DocCurrency";
-import { EstimateChip, EstimatePriceIcon, itemPriceCaption } from "@/app/components/currency/EstimatePriceIcon";
+import { EstimateChip, itemPriceCaption, type EstimateOf } from "@/app/components/currency/EstimatePriceIcon";
 import { LineItemsRateNote, PricesInChip, TotalFxHover } from "@/app/components/currency/LineItemsCurrency";
 import { formatAmount, moneyPrefix } from "@/app/currency/money";
 import { roundTo } from "@/app/currency/soFx";
@@ -127,8 +127,9 @@ function PriceCapsule({
   onChangePrice?: (v: number) => void;
   requiresVersionFirst?: boolean;
   onRequestVersionConfirm?: (newPrice: number, applyCallback: () => void) => void;
-  /** An estimate (the item has no price in the order's currency): "Est." before the price (4d). */
-  estimate?: boolean;
+  /** An estimate (the item has no price in the order's currency): "Est." before the price (4d),
+   *  its hover saying what the price was converted from. */
+  estimate?: EstimateOf | null;
   /** A small muted line under the price, e.g. "Item's USD price" (4d). */
   caption?: string;
 }) {
@@ -187,9 +188,9 @@ function PriceCapsule({
       {!editing && !editable ? (
         <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-start", gap: 3 }}>
         <span style={{ display: "inline-flex", alignItems: "baseline", gap: 4, fontFamily: "Inter, system-ui, sans-serif" }}>
-          {estimate && !isCan && <span className="self-center"><EstimateChip /></span>}
-          {/* The other currency on hover. */}
-          <DocMoney value={price}>
+          {estimate && !isCan && <span className="self-center"><EstimateChip of={estimate} /></span>}
+          {/* Plain: the line items' "Show in" switch converts every line, so only the totals keep the converter card (1 Dec 2026). */}
+          <DocMoney value={price} plain>
             <span style={{ fontSize: 12, color: "var(--muted-foreground)", fontWeight: 600, lineHeight: 1, marginRight: 4 }}>{prefix}</span>
             <span className={isCan ? "line-through" : ""} style={{ fontSize: 13, fontWeight: 600, color: "var(--foreground)", lineHeight: 1, whiteSpace: "nowrap" }}>
               {shownAmount}
@@ -237,7 +238,7 @@ function PriceCapsule({
           tabIndex={editable ? 0 : -1}
           title={other ? `${formatted} · ${other.replace(/^≈ /, "")} ${inBase ? "customer currency" : "base currency"}` : formatted}
         >
-          {estimate && <span style={{ marginRight: 4, flexShrink: 0, display: "inline-flex" }}><EstimateChip /></span>}
+          {estimate && <span style={{ marginRight: 4, flexShrink: 0, display: "inline-flex" }}><EstimateChip of={estimate} /></span>}
           <span style={{ fontSize: 12, color: "var(--muted-foreground)", fontWeight: 600, lineHeight: 1, flexShrink: 0 }}>{prefix}</span>
           {/* Long values truncate with an ellipsis inside the capsule
              rather than spilling into the next column. The `title`
@@ -706,22 +707,24 @@ function LineRow({ line, idx, isEditable, isDraft, expandedRows, selectedLineIds
             onChangePrice={v => onUpdateLine?.(line.id, { unitPrice: v })}
             requiresVersionFirst={requiresVersionFirst}
             onRequestVersionConfirm={(newPrice, applyCb) => onRequestPriceVersionConfirm?.(line.id, newPrice, applyCb)}
-            estimate={estimate != null}
+            estimate={
+              estimate
+                ? {
+                    currency: docCurrency.currency,
+                    basePrice: estimate.basePrice,
+                    rate: estimate.rate,
+                    rateType: docCurrency.fx?.rateType,
+                    date: docCurrency.fx?.rateDate ?? docCurrency.rateDate,
+                  }
+                : null
+            }
             caption={line.priceSource === "regional" && docCurrency.fx ? itemPriceCaption(docCurrency.currency) : undefined}
           />
           {/* 4d (Mahreen, 27 Nov 2026; waiting on Eli): the item has no price
               in the order's currency, so the line took the base price at the
-              order's rate: "Est." before the price, and this icon says what
-              it was converted from. Gone once the price is typed by hand. */}
-          {estimate && !isCan && (
-            <EstimatePriceIcon
-              currency={docCurrency.currency}
-              basePrice={estimate.basePrice}
-              rate={estimate.rate}
-              rateType={docCurrency.fx?.rateType}
-              date={docCurrency.fx?.rateDate ?? docCurrency.rateDate}
-            />
-          )}
+              order's rate: "Est." before the price, whose hover says what it
+              was converted from (no icon after the unit, 1 Dec 2026). Gone
+              once the price is typed by hand. */}
         </div>
       </td>
       <td className="li-fig li-end" data-label="Total" style={{ padding: "10px 8px", verticalAlign: "top", textAlign: "right", maxWidth: 0 }}>

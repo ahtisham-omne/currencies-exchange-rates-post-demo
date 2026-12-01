@@ -3719,9 +3719,9 @@ export function CreateInvoiceScreen({ onClose, onGoBack, invoiceType, selectedPO
                               {(postingDateClosed || notToday) && <AlertCircle className="w-3 h-3 shrink-0" />}
                               <span>
                                 {postingDateClosed
-                                  ? `${postingDate} falls in a closed period. Pick a date in the open period.`
+                                  ? `${formatRateDate(postingDate)} falls in a closed period. Pick a date in the open period.`
                                   : notToday
-                                    ? `Posting on ${postingDate}, not the vendor invoice date`
+                                    ? `Posting on ${formatRateDate(postingDate)}, not the vendor invoice date`
                                     : 'The date this invoice is recorded in the general ledger, the vendor invoice date by default.'}
                               </span>
                             </div>

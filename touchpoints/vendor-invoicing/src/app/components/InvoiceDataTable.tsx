@@ -1617,10 +1617,11 @@ const INVOICE_MONEY_TOOLTIP = `The invoice's own amount, in its currency. Sortin
 /** Header tooltip for the base-currency estimate beside it (Nophil item 8). */
 export const TODAY_BASE_TOOLTIP = "An estimate in your base currency at today's rate. The amount the invoice is paid at can differ.";
 
-/** An invoice amount in the base currency at today's rate, "≈ ₨…" (25 Nov
- *  2026, Nophil item 8): an estimate beside the invoice's own amount, never
- *  in place of it. A base-currency invoice shows the same amount, no ≈.
- *  Hover for the invoice's amount and the rate. */
+/** An invoice amount in the base currency at today's rate (25 Nov 2026,
+ *  Nophil item 8): an estimate beside the invoice's own amount, never in
+ *  place of it, in grey with the exchange icon; no "≈" after the icon (1 Dec
+ *  2026: the icon says it's converted). A base-currency invoice shows the
+ *  same amount, plain. Hover for the invoice's amount and the rate. */
 export function TodayBaseCell({ value, currency, searchQuery }: { value: number; currency: string; searchQuery?: string }) {
   const code = (currency || BASE_CURRENCY).toUpperCase();
   if (isBaseCurrency(code)) {
@@ -1629,24 +1630,24 @@ export function TodayBaseCell({ value, currency, searchQuery }: { value: number;
   const fx = todayFx(code);
   return (
     <BaseMoney value={value} currency={code} fx={fx} role="Invoice currency" className="text-slate-600 whitespace-nowrap">
-      ≈ {highlightAmount(formatMoney(toBase(value, fx.rate), BASE_CURRENCY), searchQuery)}
+      {highlightAmount(formatMoney(toBase(value, fx.rate), BASE_CURRENCY), searchQuery)}
     </BaseMoney>
   );
 }
 
-/** The "≈ ₨…" text the estimate cell prints, for the table search. */
-export const todayBaseText = (value: number, currency: string) =>
-  `${isBaseCurrency(currency) ? '' : '≈ '}${formatMoney(toTodayBase(currency, value), BASE_CURRENCY)}`;
+/** The text the estimate cell prints, for the table search. */
+export const todayBaseText = (value: number, currency: string) => formatMoney(toTodayBase(currency, value), BASE_CURRENCY);
 
 /** Header tooltip for the invoice list's Base Equivalent (27 Nov 2026, 6a). */
 export const INVOICE_BASE_TOOLTIP =
-  "In your base currency. A posted invoice shows its fixed amount at its own rate. One not posted yet shows ≈ an estimate at today's rate.";
+  "In your base currency. A posted invoice shows its fixed amount at its own rate. One not posted yet shows an estimate at today's rate, in grey.";
 
 /** An invoice's base equivalent (Mahreen, 27 Nov 2026, 6a): a posted
- *  invoice's fixed base amount at its own rate, no ≈; an unposted one
- *  (Pending Approval) "≈ ₨…" at today's rate; a base-currency invoice its
- *  own amount, plain. Hover for the invoice's amount and the rate. The pay
- *  queue's "Amount Due (PKR)" keeps TodayBaseCell. */
+ *  invoice's fixed base amount at its own rate; an unposted one (Pending
+ *  Approval) an estimate at today's rate, in grey; a base-currency invoice
+ *  its own amount, plain. No "≈" after the exchange icon (1 Dec 2026): the
+ *  hover gives the invoice's amount, the rate and its date. The pay queue's
+ *  "Amount Due (PKR)" keeps TodayBaseCell. */
 export function InvoiceBaseCell({ invoice, searchQuery }: { invoice: Invoice; searchQuery?: string }) {
   const code = (invoice.currency || BASE_CURRENCY).toUpperCase();
   const { base, estimate } = invoiceBaseEquivalent(invoice, invoice.amount);
@@ -1661,7 +1662,6 @@ export function InvoiceBaseCell({ invoice, searchQuery }: { invoice: Invoice; se
       role="Invoice currency"
       className={`${estimate ? 'text-slate-600' : 'text-foreground'} whitespace-nowrap`}
     >
-      {estimate ? '≈ ' : ''}
       {highlightAmount(formatMoney(base, BASE_CURRENCY), searchQuery)}
     </BaseMoney>
   );
@@ -1669,8 +1669,8 @@ export function InvoiceBaseCell({ invoice, searchQuery }: { invoice: Invoice; se
 
 /** The text the base equivalent cell prints, for the table search. */
 export const invoiceBaseText = (inv: Invoice) => {
-  const { base, estimate } = invoiceBaseEquivalent(inv, inv.amount);
-  return `${estimate ? '≈ ' : ''}${formatMoney(base, BASE_CURRENCY)}`;
+  const { base } = invoiceBaseEquivalent(inv, inv.amount);
+  return formatMoney(base, BASE_CURRENCY);
 };
 
 export const INVOICE_COLUMNS: ColumnDef<Invoice>[] = [
@@ -1923,16 +1923,15 @@ export const INVOICE_COLUMNS: ColumnDef<Invoice>[] = [
     // An invoice's amount is always its own, in its currency, never
     // converted (25 Nov 2026, Nophil item 8; the column's "Show values as"
     // choice is gone). The rate hover gives the base figure at the
-    // invoice's rate. Rows sort and range-filter on the base currency at
+    // invoice's rate (1 Dec 2026: no hover here; the converter card sits
+    // on Base equivalent, as on the POs list). Rows sort and range-filter on the base currency at
     // today's rate, so a ¥ total never outranks a $ one on its face value.
     // (Base Equivalent sorts on the figure it shows: fixed when posted.)
     getValue: (row) => toTodayBase(row.currency, row.amount),
     getSortValue: (row) => toTodayBase(row.currency, row.amount),
     searchText: (row) => `${row.amount} ${formatMoney(row.amount, row.currency)}`,
     render: (row, { searchQuery }) => (
-      <Money value={row.amount} currency={row.currency} fx={invoiceFx(row)} className="text-foreground">
-        {highlightAmount(formatMoney(row.amount, row.currency), searchQuery)}
-      </Money>
+      <span className="tabular-nums text-foreground whitespace-nowrap">{highlightAmount(formatMoney(row.amount, row.currency), searchQuery)}</span>
     ),
   },
   // The base equivalent beside the amount (25 Nov 2026, Nophil item 8;
@@ -1942,7 +1941,7 @@ export const INVOICE_COLUMNS: ColumnDef<Invoice>[] = [
   // figure it shows.
   {
     key: 'amountBase',
-    label: 'Base Equivalent',
+    label: 'Base equivalent',
     tooltip: INVOICE_BASE_TOOLTIP,
     minWidth: 140,
     defaultWidth: 170,

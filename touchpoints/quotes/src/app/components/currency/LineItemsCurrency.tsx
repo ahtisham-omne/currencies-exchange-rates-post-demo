@@ -46,7 +46,7 @@ export function PricesInChip() {
           Prices in {code}
         </span>
       </TooltipTrigger>
-      <TooltipContent side="top" className="z-[300]">{currencyChipLabel(code, 'Quote')}</TooltipContent>
+      <TooltipContent side="top" className="z-[12500]">{currencyChipLabel(code, 'Quote')}</TooltipContent>
     </Tooltip>
   );
 }

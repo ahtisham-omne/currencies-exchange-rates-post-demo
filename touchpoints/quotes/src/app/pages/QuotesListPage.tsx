@@ -149,9 +149,8 @@ const COLUMN_DEFS: (ColSelectorConfig & { minWidth: string; sortable?: boolean; 
   { key: 'quoteNumber', label: 'Quote No', minWidth: '260px', sortable: true },
   { key: 'customer', label: 'Customer Name', minWidth: '210px', sortable: true },
   /* The quote's currency (spec 4.3), right after the customer it comes
-     from. Shown by default, base included; Quote Value is in base, the
-     quote's currency on its hover, or the other way round from its
-     header menu's "Show values as". */
+     from. Shown by default, base included; Quote Value is in it, Base
+     Equivalent in the base currency (1 Dec 2026). */
   { key: 'currency', label: 'Currency', minWidth: '264px', sortable: true },
   { key: 'primaryPoC', label: 'Point of Contact', minWidth: '210px', sortable: true },
   { key: 'status', label: 'Status', minWidth: '180px', sortable: true },
@@ -162,7 +161,13 @@ const COLUMN_DEFS: (ColSelectorConfig & { minWidth: string; sortable?: boolean; 
   // items. No warehouse column — items belong to the quote, allocation to
   // a specific warehouse happens in the Sales Order.
   { key: 'items', label: 'Line Items', minWidth: '220px', sortable: true },
-  { key: 'totalValue', label: 'Quote Value', minWidth: '170px', sortable: true, align: 'right' }, // fits base amounts in the billions (₨1,234,567,890.12) without an ellipsis
+  /* Quote Value in the quote's own currency, the customer's, with the
+     exchange icon and the converter card; then its Base Equivalent at the
+     quote's rate, "≈" on a foreign quote (1 Dec 2026, as the Purchase
+     Orders list has Amount and Base Equivalent). Both sort on the base
+     figure, so mixed currencies compare. */
+  { key: 'totalValue', label: 'Quote Value', minWidth: '150px', sortable: true, align: 'right' },
+  { key: 'baseEquivalent', label: 'Base Equivalent', minWidth: '180px', sortable: true, align: 'right' }, // fits base amounts in the billions (≈ ₨1,234,567,890.12) without an ellipsis
   { key: 'deliveryLocation', label: 'Delivery Location', minWidth: '180px', sortable: true },
   { key: 'requestedDate', label: 'Requested On', minWidth: '120px', sortable: true },
   { key: 'respondBy', label: 'Respond By', minWidth: '120px', sortable: true },
@@ -193,8 +198,9 @@ const COLUMN_DEFS: (ColSelectorConfig & { minWidth: string; sortable?: boolean; 
 ];
 
 /* Money columns: their header menu offers "Show values as" base or
-   customer currency. */
-const MONEY_COLUMNS = new Set<string>(['totalValue']);
+   customer currency. None now: Quote Value is in the quote's currency and
+   Base Equivalent beside it is in base (1 Dec 2026). */
+const MONEY_COLUMNS = new Set<string>([]);
 
 /* Columns opted-out of the default listing view. Users can toggle
    them on via the column configurator (both grid + kanban). */
@@ -868,7 +874,8 @@ export function QuotesListPage() {
           case 'primaryPoC': aVal = typeof a.primaryPoC === 'string' ? a.primaryPoC : a.primaryPoC?.name || ''; bVal = typeof b.primaryPoC === 'string' ? b.primaryPoC : b.primaryPoC?.name || ''; break;
           case 'status': aVal = a.status || ''; bVal = b.status || ''; break;
           /* In base: quotes in different currencies compare at their own rates. */
-          case 'totalValue': aVal = toQuoteBase(a, a.totalValue ?? 0); bVal = toQuoteBase(b, b.totalValue ?? 0); break;
+          case 'totalValue':
+          case 'baseEquivalent': aVal = toQuoteBase(a, a.totalValue ?? 0); bVal = toQuoteBase(b, b.totalValue ?? 0); break;
           case 'currency': aVal = quoteFx(a).currency; bVal = quoteFx(b).currency; break;
           case 'items': aVal = deriveQuoteItems(a.id, a).length; bVal = deriveQuoteItems(b.id, b).length; break;
           case 'salesRep': aVal = typeof a.salesRep === 'string' ? a.salesRep : a.salesRep?.name || ''; bVal = typeof b.salesRep === 'string' ? b.salesRep : b.salesRep?.name || ''; break;
@@ -1799,15 +1806,40 @@ export function QuotesListPage() {
                                amounts, so rows compare whatever currency they're in; the
                                customer's amount (the quote's currency) and the rate on hover. */
                             case 'totalValue': {
-                              /* Base (default): in base at the quote's rate, the customer's amount on
-                                 hover. Customer currency: the quote's own amount, base on hover. */
+                              /* The quote's own amount, the customer's, never converted, plain
+                                 (1 Dec 2026): the converter card is on Base Equivalent. */
                               const qfx = quoteFx(quote);
-                              const moneyStyle = { fontSize: '13px', fontWeight: 600, color: 'var(--foreground)' };
-                              return <TableCell key={colKey} className="text-right">{columnCurrency.viewOf('totalValue') === 'customer'
-                                ? <Money value={quote.totalValue || 0} currency={qfx.currency} fx={qfx.isBase ? null : qfx} role="customer currency" className="whitespace-nowrap" style={moneyStyle} />
-                                : <BaseMoney value={quote.totalValue || 0} currency={qfx.currency} fx={qfx.isBase ? null : qfx} className="whitespace-nowrap" style={moneyStyle} />}</TableCell>;
+                              return (
+                                <TableCell key={colKey} className="text-right">
+                                  <span className="whitespace-nowrap tabular-nums" style={{ fontSize: '13px', fontWeight: 600, color: 'var(--foreground)' }}>
+                                    {formatMoney(quote.totalValue || 0, qfx.currency)}
+                                  </span>
+                                </TableCell>
+                              );
                             }
-                            case 'currency': { const code = quoteFx(quote).currency; return <TableCell key={colKey}><span className="inline-flex whitespace-nowrap max-w-full" style={{ fontSize: '13px' }}><CurrencyCodeCell code={code} title="The quote's currency. Quote Value shows base or customer currency (its column menu); hover it for the other." /></span></TableCell>; }
+                            case 'baseEquivalent': {
+                              /* In base at the quote's rate, in grey on a foreign quote (a quote is
+                                 an estimate), with the exchange icon and the converter card: PKR on
+                                 top, the base figure, the customer's amount, the quote's rate. No
+                                 "≈" after the icon (1 Dec 2026). A base-currency quote shows its
+                                 plain amount. */
+                              const qfx = quoteFx(quote);
+                              return (
+                                <TableCell key={colKey} className="text-right">
+                                  <BaseMoney
+                                    value={quote.totalValue || 0}
+                                    currency={qfx.currency}
+                                    fx={qfx.isBase ? null : qfx}
+                                    role="Customer currency"
+                                    className="whitespace-nowrap"
+                                    style={{ fontSize: '13px', fontWeight: 400, color: qfx.isBase ? 'var(--foreground)' : 'var(--muted-foreground)' }}
+                                  >
+                                    {formatMoney(toQuoteBase(quote, quote.totalValue || 0), BASE_CURRENCY)}
+                                  </BaseMoney>
+                                </TableCell>
+                              );
+                            }
+                            case 'currency': { const code = quoteFx(quote).currency; return <TableCell key={colKey}><span className="inline-flex whitespace-nowrap max-w-full" style={{ fontSize: '13px' }}><CurrencyCodeCell code={code} title="The quote's currency. Quote Value is in it; Base Equivalent is in the base currency." /></span></TableCell>; }
                             case 'deliveryLocation':
                               return (
                                 <TableCell key={colKey}>

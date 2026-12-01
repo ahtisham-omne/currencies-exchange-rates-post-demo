@@ -157,7 +157,7 @@ import {
 import { useDocCurrency, useDocMoney, useDocOtherText, useDocView } from "@/app/components/currency/docCurrencyContext";
 import { DocMoney } from "@/app/components/currency/DocCurrency";
 import { estimateBasePrice, itemBasePrice, marketPrice, type LinePriceSource } from "@/app/currency/itemPrices";
-import { EstimateChip, EstimatePriceIcon, itemPriceCaption } from "@/app/components/currency/EstimatePriceIcon";
+import { EstimateChip, itemPriceCaption } from "@/app/components/currency/EstimatePriceIcon";
 import { TotalFxHover } from "@/app/components/currency/LineItemsCurrency";
 import { BASE_CURRENCY } from "@/app/currency/currencies";
 const UNITS_OF_MEASURE = UOM_SETS.discrete;
@@ -898,15 +898,12 @@ export function CreateSOStep2({ lineItems, onLineItemsChange, hasCustomer, custo
                               and an exchange icon on a converted price, "Item's
                               USD price" under the item's own. */}
                           {priceOf(product).priceSource === 'estimate' && (
-                            <span className="inline-flex align-middle" style={{ marginRight: 4 }}><EstimateChip /></span>
+                            <span className="inline-flex align-middle" style={{ marginRight: 4 }}>
+                              <EstimateChip of={{ currency, basePrice: itemBasePrice(product), rate: orderRate, rateType: fx?.rateType, date: rateDate }} />
+                            </span>
                           )}
                           <DocMoney value={listPrice(product)} style={{ fontSize: 'var(--text-caption)', fontWeight: 'var(--font-weight-semibold)', color: 'var(--foreground)' }} />
                           <span style={{ fontSize: 'var(--text-micro)', color: 'var(--foreground)', opacity: 0.4, marginLeft: 4 }}>/ {findUomById(getPrimaryUomForProduct(product))?.name || 'EA'}</span>
-                          {priceOf(product).priceSource === 'estimate' && (
-                            <span className="inline-flex align-middle" style={{ marginLeft: 4 }}>
-                              <EstimatePriceIcon currency={currency} basePrice={itemBasePrice(product)} rate={orderRate} rateType={fx?.rateType} date={rateDate} />
-                            </span>
-                          )}
                           {priceOf(product).priceSource === 'regional' && (
                             <div style={{ fontSize: 10, color: 'var(--muted-foreground)', lineHeight: 1.3, marginTop: 2 }}>{itemPriceCaption(currency)}</div>
                           )}
@@ -1273,18 +1270,9 @@ export function CreateSOStep2({ lineItems, onLineItemsChange, hasCustomer, custo
                           {item.priceSource === 'estimate' && (() => {
                             const product = EXTENDED_CATALOG.find((p) => p.code === item.productId);
                             return (
-                              <>
-                                <EstimateChip />
-                                {product && (
-                                  <EstimatePriceIcon
-                                    currency={currency}
-                                    basePrice={estimateBasePrice(product, item.unitPrice, currency, orderRate)}
-                                    rate={orderRate}
-                                    rateType={fx?.rateType}
-                                    date={rateDate}
-                                  />
-                                )}
-                              </>
+                              <EstimateChip
+                                of={product ? { currency, basePrice: estimateBasePrice(product, item.unitPrice, currency, orderRate), rate: orderRate, rateType: fx?.rateType, date: rateDate } : null}
+                              />
                             );
                           })()}
                           Item Total

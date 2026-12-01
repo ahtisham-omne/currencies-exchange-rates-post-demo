@@ -53,7 +53,7 @@ export function PricesInChip({ noun = "Order" }: { noun?: string }) {
           Prices in {doc.currency}
         </span>
       </TooltipTrigger>
-      <TooltipContent side="top">{currencyChipLabel(doc.currency, noun)}</TooltipContent>
+      <TooltipContent side="top" className="z-[12500]">{currencyChipLabel(doc.currency, noun)}</TooltipContent>
     </Tooltip>
   );
 }
