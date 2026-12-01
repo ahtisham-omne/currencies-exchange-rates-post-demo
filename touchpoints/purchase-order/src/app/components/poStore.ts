@@ -7,7 +7,7 @@ import { getVendorContacts, CATALOG, isItemFulfillableByVendor } from "./catalog
 import { computePOPricing, lineAdjustmentsToPO, type POAdjustment, type LineOneTimeAdjustment } from "./poOrderPricing";
 import { BASE_CURRENCY, isBaseCurrency } from "@/app/currency/currencies";
 import { formatMoney, formatRate, rateSentence } from "@/app/currency/money";
-import { crossRate, localTodayIso, poFx, roundTo, stampPoRate, vendorCurrency } from "@/app/currency/poFx";
+import { crossRate, localTodayIso, poFx, poRateLabel, roundTo, stampPoRate, vendorCurrency, type PORateChange } from "@/app/currency/poFx";
 import { RATE_TYPE_LABEL, midRateOn, rateOn, type RateType } from "@/app/currency/rates";
 import { getCompanyAccount, resolvePayFrom } from "@/app/currency/companyAccounts";
 
@@ -248,6 +248,7 @@ export interface POVersionSnapshot {
   rateType?: RateType;
   rateDate?: string;
   rateEdited?: boolean;
+  rateChange?: PORateChange | null;
   settlementCurrency?: string;
   payFromAccount?: string;
 }
@@ -305,8 +306,11 @@ export interface PurchaseOrderData {
   rateType?: RateType;
   /** The day the rate is for: the PO date. */
   rateDate?: string;
-  /** A corporate rate typed on the PO instead of finance's. */
+  /** A rate typed with Change rate (2 Dec 2026). */
   rateEdited?: boolean;
+  /** Set by Change rate (2 Dec 2026): the rate was changed for this PO,
+   *  with why, who and when. The PO shows "Changed for this PO". */
+  rateChange?: PORateChange | null;
   /** "You pay": the currency the PO is settled in, the currency of its
    *  pay-from account (`payFromAccount`): the base currency unless a
    *  foreign-currency account is chosen. */
@@ -638,7 +642,7 @@ export function buildVersionSnapshot(po: PurchaseOrderData): POVersionSnapshot {
 
 /* ── The PO's currency and rate (spec 4.3) ── */
 
-type PORateFields = Pick<PurchaseOrderData, "currency" | "exchangeRate" | "rateType" | "rateDate" | "rateEdited" | "settlementCurrency" | "payFromAccount">;
+type PORateFields = Pick<PurchaseOrderData, "currency" | "exchangeRate" | "rateType" | "rateDate" | "rateEdited" | "rateChange" | "settlementCurrency" | "payFromAccount">;
 
 /** The currency fields a PO carries, as `poFx` resolves them. "You pay" is
  *  its pay-from account (the vendor's default unless set, else 1010) and
@@ -653,6 +657,7 @@ export function poRateFields(po: Parameters<typeof poFx>[0]): PORateFields {
     rateType: fx.rateType,
     rateDate: fx.rateDate,
     rateEdited: !!po.rateEdited,
+    rateChange: (po as Partial<PurchaseOrderData>).rateChange ?? null,
     settlementCurrency: account.currency,
     payFromAccount: account.id,
   };
@@ -666,6 +671,7 @@ function restoreRateFields(po: PurchaseOrderData, snapshot: POVersionSnapshot): 
   po.rateType = snapshot.rateType;
   po.rateDate = snapshot.rateDate;
   po.rateEdited = snapshot.rateEdited;
+  po.rateChange = snapshot.rateChange ?? null;
   const account = resolvePayFrom(
     snapshot.currency,
     snapshot.payFromAccount,
@@ -720,6 +726,7 @@ function applyCurrentRate(po: PurchaseOrderData, type?: RateType): Omit<POChange
   po.rateType = now.rateType;
   po.rateDate = now.rateDate;
   po.rateEdited = false;
+  po.rateChange = null;
   if (before.exchangeRate === now.exchangeRate && before.rateType === now.rateType) return null;
   return {
     type: "exchange-rate-changed",
@@ -746,8 +753,12 @@ export function describeRateChange(before: PORateFields, after: PORateFields): s
   if (from !== to) {
     return isBaseCurrency(to) ? `${from} → ${to}` : `${from} → ${to} · ${rateSentence(to, after.exchangeRate ?? 1)}`;
   }
-  const label = RATE_TYPE_LABEL[after.rateType === "corporate" ? "corporate" : "mid"];
-  return `1 ${to} = ${formatRate(before.exchangeRate ?? 1)} → ${formatRate(after.exchangeRate ?? 1)} ${BASE_CURRENCY} · ${label}`;
+  const label = poRateLabel({ rateType: after.rateType === "corporate" ? "corporate" : "mid", entered: !!after.rateEdited });
+  const files = after.rateChange?.attachments?.length ?? 0;
+  const why = after.rateChange
+    ? ` · Changed for this PO · Reason: ${after.rateChange.reason}${files ? ` · ${files} attachment${files === 1 ? "" : "s"}` : ""}`
+    : "";
+  return `1 ${to} = ${formatRate(before.exchangeRate ?? 1)} → ${formatRate(after.exchangeRate ?? 1)} ${BASE_CURRENCY} · ${label}${why}`;
 }
 
 /**
@@ -763,6 +774,9 @@ export interface POCurrencyChoice {
   rateType: RateType;
   exchangeRate: number;
   rateEdited?: boolean;
+  /** Change rate: the change and its reason, null to clear it. Unchanged
+   *  when left out; a currency change always clears it. */
+  rateChange?: PORateChange | null;
   /** "You pay": the pay-from account. Unchanged when left out, and back to
    *  1010 when the PO's new currency doesn't allow it. The settlement
    *  currency follows the account. */
@@ -791,7 +805,8 @@ export function withPOCurrency(po: PurchaseOrderData, next: POCurrencyChoice): P
   out.exchangeRate = rate;
   out.rateType = next.rateType;
   out.rateDate = before.rateDate;
-  out.rateEdited = next.rateType === "corporate" && !!next.rateEdited;
+  out.rateEdited = !!next.rateEdited;
+  out.rateChange = code !== before.currency ? null : next.rateChange === undefined ? po.rateChange ?? null : next.rateChange;
   // Paid from the account chosen, else the PO's, else the vendor's default.
   const account = next.payFromAccount
     ? resolvePayFrom(code, next.payFromAccount, null, po.vendor.name)
@@ -923,7 +938,10 @@ export function recordPOVersion(
 
   // A new version always takes today's rate (25 Nov 2026), of the picked
   // type, else of the PO's own type.
-  const rateChange = poFx(po).isBase ? null : applyCurrentRate(po, todaysRateType(payload.rateChoice ?? "locked") ?? undefined);
+  // A rate changed for this PO with Change rate stays unless today's is
+  // picked (2 Dec 2026).
+  const keepChanged = !!po.rateChange && (payload.rateChoice ?? "locked") === "locked";
+  const rateChange = poFx(po).isBase || keepChanged ? null : applyCurrentRate(po, todaysRateType(payload.rateChoice ?? "locked") ?? undefined);
   if (rateChange) {
     applyComputedTotals(po);
     payload = {

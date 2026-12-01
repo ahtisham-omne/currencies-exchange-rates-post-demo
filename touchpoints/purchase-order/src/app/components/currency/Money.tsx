@@ -64,6 +64,8 @@ export const MoneyTrigger = React.forwardRef<HTMLSpanElement, { cue: MoneyCue; c
 export type MoneyFx = Pick<PoFx, 'rate' | 'rateType' | 'rateDate' | 'source'> & {
   /** Not on a PO yet (the cart): today's rate stands in. */
   provisional?: boolean;
+  /** A rate typed with Change rate: the type reads "Entered rate". */
+  entered?: boolean;
 };
 
 /** The hover body: the currency, the amount in it, then a grey block with the
@@ -94,7 +96,7 @@ export function MoneyCard({
       <FxInset>
         <FxLine strong label={`In ${BASE_CURRENCY} (base)`} value={withCode(formatMoney(toBase(value, fx.rate), BASE_CURRENCY), BASE_CURRENCY)} />
         <FxNote>At {rateSentence(currency, fx.rate)} · {day}</FxNote>
-        <FxRateType type={fx.rateType} label={RATE_TYPE_LABEL[fx.rateType]} source={fx.source} />
+        <FxRateType type={fx.rateType} label={fx.entered ? "Entered rate" : RATE_TYPE_LABEL[fx.rateType]} source={fx.source} />
       </FxInset>
     </>
   );
@@ -128,7 +130,7 @@ export function BaseMoneyCard({
       </FxLines>
       <FxInset>
         <FxNote>At {rateSentence(currency, fx.rate)} · {day}</FxNote>
-        <FxRateType type={fx.rateType} label={RATE_TYPE_LABEL[fx.rateType]} source={fx.source} />
+        <FxRateType type={fx.rateType} label={fx.entered ? "Entered rate" : RATE_TYPE_LABEL[fx.rateType]} source={fx.source} />
       </FxInset>
     </>
   );

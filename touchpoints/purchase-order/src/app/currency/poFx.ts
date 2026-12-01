@@ -1,6 +1,6 @@
 import { BASE_CURRENCY, getCurrency, isBaseCurrency } from './currencies';
 import { currencyDecimals } from './money';
-import { DEFAULT_RATE_TYPE, RATE_PROVIDER, rateOn, toBase, type RateType } from './rates';
+import { DEFAULT_RATE_TYPE, RATE_PROVIDER, RATE_TYPE_LABEL, rateOn, toBase, type RateType } from './rates';
 
 /* ── A PO's currency and rate (spec 4.3) ──────────────────────────────
  * A PO is written in one currency: the vendor's default (spec 4.2) unless
@@ -22,7 +22,34 @@ export interface PoFx {
   /** Money.tsx's hover reads it; a PO always has its rate. */
   provisional: false;
   isBase: boolean;
+  /** Changed with Change rate (2 Dec 2026): "Changed for this PO". */
+  changed: boolean;
+  /** A rate typed with Change rate. */
+  entered: boolean;
 }
+
+/** Why a PO's rate was changed with Change rate (2 Dec 2026): the reason,
+ *  who changed it and when, and the rate it replaced. */
+export interface PORateChange {
+  reason: string;
+  by: string;
+  /** ISO date-time of the change. */
+  on: string;
+  /** The rate before the change. */
+  from: { rate: number; label: string };
+  /** Optional proof attached with the change. */
+  attachments?: { name: string; size: string; type: string }[];
+}
+
+/** The company's rate type (Company Setup): every PO starts on it. */
+export const COMPANY_RATE_TYPE: RateType = DEFAULT_RATE_TYPE;
+
+/** How far a changed rate may be from the daily market rate on the PO date
+ *  before Change rate warns, in percent either side. */
+export const PO_RATE_VARIANCE_LIMIT_PCT = 2;
+
+/** "Daily market rate", "Corporate rate" or "Entered rate". */
+export const poRateLabel = (fx: Pick<PoFx, 'rateType' | 'entered'>) => (fx.entered ? 'Entered rate' : RATE_TYPE_LABEL[fx.rateType]);
 
 export interface PoFxFields {
   currency?: string;
@@ -30,6 +57,8 @@ export interface PoFxFields {
   rateType?: RateType;
   rateDate?: string;
   rateEdited?: boolean;
+  /** Set by Change rate: the rate was changed for this PO. */
+  rateChange?: PORateChange | null;
   orderDate?: string;
   vendor?: { name?: string } | null;
 }
@@ -40,8 +69,9 @@ export const localTodayIso = () => {
 };
 
 export function rateSourceLabel(type: RateType, edited?: boolean): string {
+  if (edited) return 'Entered on this PO';
   if (type === 'mid') return RATE_PROVIDER;
-  return edited ? 'Corporate rate, changed on the PO' : 'Corporate rate';
+  return 'Corporate rate';
 }
 
 /** A PO's currency: its own, else its vendor's default. */
@@ -54,7 +84,7 @@ export function poFx(po: PoFxFields): PoFx {
   const rateType = po.rateType ?? DEFAULT_RATE_TYPE;
   const docDate = po.rateDate || po.orderDate || localTodayIso();
   if (isBaseCurrency(currency)) {
-    return { currency, rate: 1, rateType, rateDate: docDate, source: 'Base currency', provisional: false, isBase: true };
+    return { currency, rate: 1, rateType, rateDate: docDate, source: 'Base currency', provisional: false, isBase: true, changed: false, entered: false };
   }
   if (po.exchangeRate && po.exchangeRate > 0) {
     return {
@@ -65,6 +95,8 @@ export function poFx(po: PoFxFields): PoFx {
       source: rateSourceLabel(rateType, po.rateEdited),
       provisional: false,
       isBase: false,
+      changed: !!po.rateChange,
+      entered: !!po.rateEdited,
     };
   }
   // No rate stamped (a PO saved before it had one): the rate on its PO date.
@@ -78,6 +110,8 @@ export function poFx(po: PoFxFields): PoFx {
     source: rateSourceLabel(usable.type),
     provisional: false,
     isBase: false,
+    changed: false,
+    entered: false,
   };
 }
 

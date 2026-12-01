@@ -28,7 +28,8 @@ export type POPermissionId =
   | "po.cancel_archive"
   | "po.bulk_import"
   | "po.modify_pricing_rules"
-  | "po.one_time_discounts";
+  | "po.one_time_discounts"
+  | "po.change_exchange_rate";
 
 export type POPermissionGroup =
   | "Module access"
@@ -141,6 +142,20 @@ export const PO_PERMISSIONS: readonly POPermissionSpec[] = [
       "Off by default. Enabling this lets the buyer override vendor pricing on a PO outside the configured pricing rules. Commercial authority gate.",
     requires: ["po.create_edit"],
     scope: "Threshold control deferred to Layer 3 (post-Bubba).",
+    defaultOn: false,
+  },
+  /* Not in Pioneer v1.0: added for the PO's Change rate (Mahad, 2 Dec 2026,
+     Purchase orders › Currency configuration). */
+  {
+    id: "po.change_exchange_rate",
+    label: "Change a PO's exchange rate",
+    group: "Pricing",
+    grants:
+      "Shows Change rate in a PO's currency configuration: switch to the other rate type or type a rate, with a reason. The PO then shows Changed for this PO.",
+    restrict:
+      "Off by default. Finance and senior buyers who agree a rate with the vendor.",
+    requires: ["po.create_edit"],
+    scope: "Warns past ±2% from the daily market rate on the PO date.",
     defaultOn: false,
   },
 ] as const;
@@ -354,6 +369,7 @@ export const PO_PERSONAS: readonly POPersonaSpec[] = [
       "po.non_qualified_vendors": true,
       "po.modify_pricing_rules": true,
       "po.one_time_discounts": true,
+      "po.change_exchange_rate": true,
     }),
   },
   {
@@ -369,6 +385,7 @@ export const PO_PERSONAS: readonly POPersonaSpec[] = [
       "po.bulk_import": true,
       "po.modify_pricing_rules": true,
       "po.one_time_discounts": true,
+      "po.change_exchange_rate": true,
     }),
   },
 ] as const;

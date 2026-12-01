@@ -162,8 +162,11 @@ export interface Quote {
   rateType?: RateType;
   /** The day the rate is for (ISO): the quote's created date. */
   rateDate?: string;
-  /** A corporate rate typed on this quote instead of finance's. */
+  /** A rate typed with Change rate (2 Dec 2026). */
   rateEdited?: boolean;
+  /** Change rate (2 Dec 2026): the rate was changed for this quote, with
+   *  why, who and when. The quote shows "Changed for this quote". */
+  rateChange?: import("@/app/components/currency/changeRate").QuoteRateChange | null;
   /** "You receive": the currency the quote is settled in, the currency of
    *  `payToAccount`. The base currency unless set in the quote's currency
    *  configuration. */

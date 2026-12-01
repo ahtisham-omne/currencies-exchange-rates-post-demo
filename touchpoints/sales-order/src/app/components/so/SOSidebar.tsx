@@ -1245,9 +1245,14 @@ export function SOSidebar({ so, onOpenInvoicing, onMaterialEvent, pricingAPI, ad
     const accountChange = beforeFields.payToAccount !== afterFields.payToAccount
       ? `You receive: ${getCompanyAccount(beforeFields.payToAccount)?.label ?? beforeFields.payToAccount} → ${afterAccount?.label ?? afterFields.payToAccount}`
       : null;
+    // Change rate (2 Dec 2026): the log keeps the reason with the new rate.
+    const files = next.rateChange?.attachments?.length ?? 0;
+    const why = next.rateChange
+      ? ` · Changed for this order · Reason: ${next.rateChange.reason}${files ? ` · ${files} attachment${files === 1 ? "" : "s"}` : ""}`
+      : "";
     const detail = subject === "You receive"
       ? accountChange ?? `You receive: ${change}`
-      : `${change}${subject === "Exchange rate" ? ` (${afterFx.source})` : ""}${accountChange ? ` · ${accountChange}` : ""}`;
+      : `${change}${subject === "Exchange rate" ? ` (${afterFx.source})` : ""}${why}${accountChange ? ` · ${accountChange}` : ""}`;
     store.updateSO(so.id, {
       ...updates,
       activityLog: [

@@ -2,6 +2,7 @@ import { isBaseCurrency } from "@/app/currency/currencies";
 import { resolveAccount } from "@/app/currency/companyAccounts";
 import type { RateType } from "@/app/currency/rates";
 import { crossRate, roundTo, type QuoteFx } from "@/app/currency/qFx";
+import type { QuoteRateChange } from "@/app/components/currency/changeRate";
 
 /** A choice made in the quote's Currency Configuration. */
 export interface QuoteCurrencyChoice {
@@ -9,6 +10,9 @@ export interface QuoteCurrencyChoice {
   rateType: RateType;
   exchangeRate: number;
   rateEdited?: boolean;
+  /** Change rate (2 Dec 2026): the change and its reason, null to clear it.
+   *  Unchanged when left out; a currency change always clears it. */
+  rateChange?: QuoteRateChange | null;
   /** "You receive": the pay-to account (currency/companyAccounts.ts);
    *  unchanged when left out. Its currency becomes `settlementCurrency`. */
   payToAccount?: string;
@@ -24,6 +28,8 @@ export interface QuoteCurrencyFields {
   rateType: RateType;
   rateDate: string;
   rateEdited: boolean;
+  /** Change rate (2 Dec 2026): "Changed for this quote", with why. */
+  rateChange?: QuoteRateChange | null;
   /** "You receive": the base currency unless set. */
   settlementCurrency?: string;
   /** "You receive": the account paid into; 1010 unless set. */
@@ -44,7 +50,8 @@ export function withQuoteCurrency(before: QuoteFx, next: QuoteCurrencyChoice): {
     exchangeRate: rate,
     rateType: next.rateType,
     rateDate: before.rateDate,
-    rateEdited: next.rateType === "corporate" && !!next.rateEdited,
+    rateEdited: !!next.rateEdited,
+    ...(code !== before.currency ? { rateChange: null } : next.rateChange !== undefined ? { rateChange: next.rateChange } : {}),
     ...(next.settlementCurrency ? { settlementCurrency: next.settlementCurrency.toUpperCase() } : {}),
   };
   /* The account decides the settlement currency, so what reads

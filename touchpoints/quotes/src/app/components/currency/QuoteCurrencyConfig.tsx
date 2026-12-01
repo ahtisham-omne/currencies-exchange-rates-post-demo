@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Banknote, Check, ChevronDown, Landmark, Lock, RotateCcw, Settings2 } from "lucide-react";
+import { AlertTriangle, Banknote, Check, ChevronDown, Landmark, Lock, RotateCcw, Settings2 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/app/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/app/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/app/components/ui/tooltip";
@@ -20,6 +20,17 @@ import {
   type QuoteCurrencyChange,
   type QuoteCurrencyTotals,
 } from "./QuoteCurrencyFields";
+import {
+  COMPANY_RATE_TYPE,
+  OTHER_RATE_TYPE,
+  QUOTE_ACTOR,
+  RATE_VARIANCE_LIMIT_PCT,
+  docRateQuote,
+  rateLabel,
+  useCanChangeQuoteRate,
+  type QuoteRateChange,
+} from "./changeRate";
+import { RateAttachments, type RateAttachment } from "./RateAttachments";
 
 /* ── The quote's currency: Quote Summary card and Currency configuration ──
  * As the Currency Touchpoints Map draws it for quotes (24 Nov 2026), on the
@@ -94,14 +105,54 @@ const blockRateShort = (code: string, rate: number, to: string) =>
 const baseEstimateNote = (rateDate: string) =>
   rateDate.slice(0, 10) === localTodayIso() ? "Estimate at today's rate" : `Estimate at the rate of ${formatRateDate(rateDate)}`;
 
-export function RateTypeChip({ type }: { type: RateType }) {
+/** "● Daily market rate", "● Corporate rate"; a rate typed with Change rate
+ *  (2 Dec 2026) reads "● Entered rate", in slate. */
+export function RateTypeChip({ type, entered = false }: { type: RateType; entered?: boolean }) {
+  const hex = entered ? "#475569" : RATE_HEX[type];
   return (
     <span
       className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px]"
-      style={{ color: RATE_HEX[type], backgroundColor: RATE_TINT[type], fontWeight: 600 }}
+      style={{ color: hex, backgroundColor: entered ? "rgba(71,85,105,0.08)" : RATE_TINT[type], fontWeight: 600 }}
     >
-      <span className="inline-block w-1 h-1 rounded-full" style={{ backgroundColor: RATE_HEX[type] }} />
-      {RATE_TYPE_LABEL[type]}
+      <span className="inline-block w-1 h-1 rounded-full" style={{ backgroundColor: hex }} />
+      {rateLabel(type, entered)}
+    </span>
+  );
+}
+
+/** "Changed for this quote" (2 Dec 2026): the rate was changed with Change
+ *  rate. Its hover says who changed it, when, from what and why. */
+export function ChangedRateTag({ tip }: { tip?: React.ReactNode }) {
+  const tag = (
+    <span
+      className="inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] whitespace-nowrap"
+      style={{ color: "#1D4ED8", backgroundColor: "#EFF6FF", borderColor: "#BFDBFE", fontWeight: 600 }}
+    >
+      Changed for this quote
+    </span>
+  );
+  if (!tip) return tag;
+  return (
+    <Tooltip delayDuration={200}>
+      <TooltipTrigger asChild>
+        <span className="cursor-help inline-flex shrink-0">{tag}</span>
+      </TooltipTrigger>
+      <TooltipContent side="top" className="max-w-[260px] text-[11px]">
+        {tip}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+/** The Changed for this quote hover: who changed the rate, when, from what, and why. */
+export function changeTip(change: QuoteRateChange): React.ReactNode {
+  return (
+    <span className="block space-y-1">
+      <span className="block">
+        Changed by {change.by} on {formatRateDate(change.on)}, from {change.from.label.toLowerCase()} {formatRate(change.from.rate)}.
+      </span>
+      <span className="block">Reason: {change.reason}</span>
+      {!!change.attachments?.length && <span className="block">Attachments: {change.attachments.map((a) => a.name).join(", ")}</span>}
     </span>
   );
 }
@@ -114,6 +165,7 @@ export function QuoteCurrencySummary({
   payToAccount,
   settlementCurrency,
   rateEdited,
+  rateChange,
   quoteDay,
   onViewConfig,
 }: {
@@ -127,6 +179,8 @@ export function QuoteCurrencySummary({
    *  of its own (25 Nov 2026). */
   locked: boolean;
   rateEdited?: boolean;
+  /** Change rate (2 Dec 2026): "Changed for this quote". */
+  rateChange?: QuoteRateChange | null;
   /** The quote date (ISO), to tell a rate applied on a later version apart. */
   quoteDay?: string;
   onViewConfig: () => void;
@@ -166,12 +220,11 @@ export function QuoteCurrencySummary({
           ? { label: "You receive", value: `≈ ${formatMoney(baseTotal, BASE_CURRENCY)}` }
           : { label: "Base equivalent", value: `≈ ${formatMoney(baseTotal, BASE_CURRENCY)}` },
       ];
-  const rateTypeTip =
-    fx.rateType === "mid"
+  const rateTypeTip = rateEdited
+    ? `Entered on this quote (${formatRateDate(fx.rateDate)}, ${rateDayNote(fx, quoteDay)})`
+    : fx.rateType === "mid"
       ? `The daily market rate on ${formatRateDate(fx.rateDate)}, ${rateDayNote(fx, quoteDay)} · ${RATE_PROVIDER}`
-      : rateEdited
-        ? `A corporate rate entered on this quote (${formatRateDate(fx.rateDate)})`
-        : `Finance's corporate rate in effect on ${formatRateDate(fx.rateDate)}, ${rateDayNote(fx, quoteDay)}`;
+      : `Finance's corporate rate in effect on ${formatRateDate(fx.rateDate)}, ${rateDayNote(fx, quoteDay)}`;
 
   return (
     <div className="border-t border-muted pt-3 mt-3 space-y-2" style={{ fontFamily: FONT }}>
@@ -220,13 +273,14 @@ export function QuoteCurrencySummary({
                   <Tooltip delayDuration={200}>
                     <TooltipTrigger asChild>
                       <span className="cursor-help shrink-0">
-                        <RateTypeChip type={fx.rateType} />
+                        <RateTypeChip type={fx.rateType} entered={!!rateEdited} />
                       </span>
                     </TooltipTrigger>
                     <TooltipContent side="top" className="max-w-[240px] text-[11px]">
                       {rateTypeTip}
                     </TooltipContent>
                   </Tooltip>
+                  {rateChange && <ChangedRateTag tip={changeTip(rateChange)} />}
                 </p>
               </div>
             </div>
@@ -288,22 +342,22 @@ function AmountRow({ text, picker }: { text: string; picker: React.ReactNode }) 
  *  or from when a corporate rate is in effect. For the quote's rate, its
  *  rate date; a date after today's read has today's. */
 export function rateAsOfLine(type: RateType, date: string, effectiveDate?: string | null, entered?: boolean): string {
+  if (entered) return `Entered on this quote · effective from ${formatRateDate(date)}`;
   if (type === "mid") {
     const day = date.slice(0, 10);
     return `Read on ${formatRateDate(day > RATES_READ_ON ? RATES_READ_ON : day)}`;
   }
-  if (entered) return `Entered on this quote · effective from ${formatRateDate(date)}`;
   return `Effective from ${formatRateDate(effectiveDate ?? date)}`;
 }
 
 /** "● Daily market rate · Open Exchange Rates", the rate both ways, and the
  *  day it was read (rateAsOfLine). */
-function RateCard({ from, to, rate, type, source, day }: { from: string; to?: string; rate: number; type: RateType; source: string; day: string }) {
+function RateCard({ from, to, rate, type, entered = false, source, day }: { from: string; to?: string; rate: number; type: RateType; entered?: boolean; source: string; day: string }) {
   return (
     <div className="rounded-lg border border-slate-200 bg-white px-3 py-2.5">
       <div className="flex items-center gap-1.5 text-[11px]">
-        <span className="inline-block w-1.5 h-1.5 rounded-full" style={{ backgroundColor: RATE_HEX[type] }} />
-        <span style={{ color: RATE_HEX[type], fontWeight: 600 }}>{RATE_TYPE_LABEL[type]}</span>
+        <span className="inline-block w-1.5 h-1.5 rounded-full" style={{ backgroundColor: entered ? "#475569" : RATE_HEX[type] }} />
+        <span style={{ color: entered ? "#475569" : RATE_HEX[type], fontWeight: 600 }}>{rateLabel(type, entered)}</span>
         <span className="text-slate-500">· {linkProvider(source)}</span>
       </div>
       <div className="mt-1.5 text-[12px] text-slate-700 tabular-nums leading-5" style={{ fontWeight: 500 }}>
@@ -423,6 +477,75 @@ function AccountPicker({
   );
 }
 
+/* ── Change rate (Mahad, 2 Dec 2026, as Purchase Orders has it) ── */
+type RateChoice = "company" | "other" | "entered";
+
+function ChangeRateMenu({
+  currency,
+  rateDate,
+  choice,
+  onPick,
+}: {
+  currency: string;
+  rateDate: string;
+  choice: RateChoice;
+  onPick: (c: RateChoice) => void;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const company = docRateQuote(currency, rateDate, COMPANY_RATE_TYPE);
+  const other = docRateQuote(currency, rateDate, OTHER_RATE_TYPE);
+  const options: { id: RateChoice; label: string; rate: number | null; disabled?: boolean }[] = [
+    { id: "company", label: `${RATE_TYPE_LABEL[COMPANY_RATE_TYPE]} (company rate)`, rate: company.rate },
+    { id: "other", label: RATE_TYPE_LABEL[OTHER_RATE_TYPE], rate: other.rate, disabled: other.rate == null },
+    { id: "entered", label: "Enter rate", rate: null },
+  ];
+  return (
+    <Popover modal open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="ml-auto inline-flex items-center gap-1 text-[11.5px] text-primary hover:underline underline-offset-2 cursor-pointer shrink-0"
+          style={{ fontWeight: 600 }}
+        >
+          Change rate
+          <ChevronDown className="w-3 h-3" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-[360px] p-1 rounded-lg z-[200]" style={{ fontFamily: FONT }}>
+        <div role="listbox" aria-label="Change rate">
+          {options.map((o) => {
+            const selected = o.id === choice;
+            return (
+              <button
+                key={o.id}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                disabled={o.disabled}
+                onClick={() => {
+                  setOpen(false);
+                  onPick(o.id);
+                }}
+                className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-md text-left text-[12px] transition-colors ${
+                  o.disabled ? "opacity-50 cursor-not-allowed" : selected ? "bg-primary/[0.06] text-primary cursor-pointer" : "hover:bg-slate-50 text-foreground cursor-pointer"
+                }`}
+              >
+                <span className="flex-1 min-w-0 truncate" style={{ fontWeight: selected ? 600 : 500 }}>{o.label}</span>
+                {o.id !== "entered" && (
+                  <span className="shrink-0 text-[11px] text-slate-500 tabular-nums">
+                    {o.rate != null ? blockRateShort(currency, o.rate, BASE_CURRENCY) : "Not set"}
+                  </span>
+                )}
+                {selected && <Check className="w-3.5 h-3.5 shrink-0" />}
+              </button>
+            );
+          })}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export function QuoteCurrencyConfigDialog({
   fx,
   customerName,
@@ -431,6 +554,7 @@ export function QuoteCurrencyConfigDialog({
   payToAccount,
   settlementCurrency,
   rateEdited: savedRateEdited,
+  rateChange: savedRateChange,
   quoteDay,
   open,
   onOpenChange,
@@ -447,6 +571,8 @@ export function QuoteCurrencyConfigDialog({
   payToAccount?: string;
   settlementCurrency?: string;
   rateEdited?: boolean;
+  /** Change rate (2 Dec 2026): the quote's saved change, if any. */
+  rateChange?: QuoteRateChange | null;
   quoteDay?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -464,8 +590,14 @@ export function QuoteCurrencyConfigDialog({
 
   const [currency, setCurrency] = React.useState(fx.currency);
   const [accountId, setAccountId] = React.useState(savedAccount);
+  const canChangeRate = useCanChangeQuoteRate();
+  const savedEntered = !!savedRateEdited && !fx.isBase;
   const [type, setType] = React.useState<RateType>(fx.rateType);
-  const [rateText, setRateText] = React.useState<string | null>(null);
+  // Change rate: a typed rate, why the rate changed, and optional proof.
+  const [entered, setEntered] = React.useState(savedEntered);
+  const [rateText, setRateText] = React.useState<string | null>(savedEntered ? String(fx.rate) : null);
+  const [reason, setReason] = React.useState("");
+  const [attachments, setAttachments] = React.useState<RateAttachment[]>([]);
   const [confirming, setConfirming] = React.useState(false);
 
   React.useEffect(() => {
@@ -473,30 +605,29 @@ export function QuoteCurrencyConfigDialog({
     setCurrency(fx.currency);
     setAccountId(savedAccount);
     setType(fx.rateType);
-    setRateText(null);
+    setEntered(savedEntered);
+    setRateText(savedEntered ? String(fx.rate) : null);
+    setReason("");
+    setAttachments([]);
     setConfirming(false);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const corpQuote = rateOn(currency, fx.rateDate, "corporate");
+  const corpQuote = docRateQuote(currency, fx.rateDate, "corporate");
   const midQuote = rateOn(currency, fx.rateDate, "mid");
   const foreign = !isBaseCurrency(currency);
   const sameCurrency = currency === fx.currency;
   // The rate the draft would use: the quote's own while nothing about it changes.
   const quotedRate = !foreign
     ? 1
-    : sameCurrency && type === fx.rateType
+    : sameCurrency && type === fx.rateType && !savedEntered
       ? fx.rate
       : type === "corporate"
         ? corpQuote.rate ?? midQuote.rate ?? 1
         : midQuote.rate ?? 1;
   const typedRate = rateText != null && Number(rateText) > 0 ? Number(rateText) : null;
-  const rate = type === "corporate" && typedRate != null ? typedRate : quotedRate;
-  const rateEdited =
-    type === "corporate" &&
-    (typedRate != null
-      ? typedRate !== corpQuote.rate
-      : corpQuote.rate == null || (sameCurrency && !!savedRateEdited && type === fx.rateType));
-  const rateChanged = foreign && (type !== fx.rateType || Math.abs(rate - fx.rate) > 1e-9);
+  const rate = !foreign ? 1 : entered ? typedRate ?? fx.rate : quotedRate;
+  const rateEdited = foreign && entered;
+  const rateChanged = foreign && (type !== fx.rateType || entered !== savedEntered || Math.abs(rate - fx.rate) > 1e-9);
 
   /* Any account can take the draft currency (25 Nov 2026); a currency
      change keeps the one picked. */
@@ -519,6 +650,26 @@ export function QuoteCurrencyConfigDialog({
 
   const dirty = currency !== fx.currency || account.id !== savedAccount || rateChanged;
 
+  // Change rate against what the quote has: anything but the company rate is
+  // a change for this quote, which needs a reason and warns past the limit.
+  const rateDirty = rateChanged && sameCurrency && !cross;
+  const changedDraft = rateDirty ? entered || type !== COMPANY_RATE_TYPE : !!savedRateChange;
+  const needsReason = rateDirty && changedDraft;
+  const variance = foreign && changedDraft && midQuote.rate ? ((rate - midQuote.rate) / midQuote.rate) * 100 : null;
+  const pastLimit = variance != null && Math.abs(variance) > RATE_VARIANCE_LIMIT_PCT + 1e-9;
+  const choice: RateChoice = entered ? "entered" : type === COMPANY_RATE_TYPE ? "company" : "other";
+  const pickChoice = (c: RateChoice) => {
+    if (c === "entered") {
+      setEntered(true);
+      setRateText((t) => t ?? String(rate));
+      return;
+    }
+    setEntered(false);
+    setRateText(null);
+    setType(c === "company" ? COMPANY_RATE_TYPE : OTHER_RATE_TYPE);
+  };
+  const canSave = dirty && (!needsReason || reason.trim() !== "") && (!entered || typedRate != null);
+
   const finish = (next: QuoteCurrencyChoice, subject: string) => {
     onChange({ next, subject });
     onOpenChange(false);
@@ -529,12 +680,24 @@ export function QuoteCurrencyConfigDialog({
       onOpenChange(false);
       return;
     }
+    if (!canSave) return;
     if (currency !== fx.currency) {
       setConfirming(true);
       return;
     }
+    const rateChange: QuoteRateChange | null | undefined = !rateDirty
+      ? undefined
+      : changedDraft
+        ? {
+            reason: reason.trim(),
+            by: QUOTE_ACTOR,
+            on: new Date().toISOString(),
+            from: { rate: fx.rate, label: rateLabel(fx.rateType, savedEntered) },
+            ...(attachments.length ? { attachments: attachments.map(({ name, size, type: t }) => ({ name, size, type: t })) } : {}),
+          }
+        : null;
     finish(
-      { currency, rateType: type, exchangeRate: rate, rateEdited, payToAccount: account.id },
+      { currency, rateType: type, exchangeRate: rate, rateEdited, payToAccount: account.id, rateChange },
       rateChanged ? "Exchange rate" : "You receive",
     );
   };
@@ -542,19 +705,21 @@ export function QuoteCurrencyConfigDialog({
   const reset = () => {
     setCurrency(customerDefault);
     setAccountId(resolveAccount(customerDefault).id);
-    setType("mid");
+    setType(COMPANY_RATE_TYPE);
+    setEntered(false);
     setRateText(null);
+    setReason("");
+    setAttachments([]);
   };
 
   const readOnly = !canEdit;
-  const source =
-    type === "mid"
+  const source = rateEdited
+    ? "Entered on this quote"
+    : type === "mid"
       ? RATE_PROVIDER
       : corpQuote.rate == null
         ? `No corporate rate set for ${currency}. Finance sets one in Currency & Exchange Rates.`
-        : rateEdited
-          ? "Entered on this quote"
-          : corpQuote.source.replace(/^Set by/, "set by");
+        : corpQuote.source.replace(/^Set by/, "set by");
 
   return (
     <>
@@ -595,7 +760,10 @@ export function QuoteCurrencyConfigDialog({
                     value={currency}
                     onPick={(c) => {
                       setCurrency(c);
+                      setEntered(false);
                       setRateText(null);
+                      setReason("");
+                      setAttachments([]);
                     }}
                     disabled={readOnly}
                     customerDefault={customerDefault}
@@ -633,7 +801,16 @@ export function QuoteCurrencyConfigDialog({
               <section className="space-y-1.5">
                 <div className="flex items-center gap-2">
                   <p className="text-[12px] text-slate-700" style={{ fontWeight: 600 }}>Exchange rate</p>
-                  {readOnly ? (
+                  {!cross && changedDraft && <ChangedRateTag tip={!rateDirty && savedRateChange ? changeTip(savedRateChange) : undefined} />}
+                  {!cross ? (
+                    /* Change rate, only for a role with the permission (2 Dec
+                       2026); everyone else sees the rate type. */
+                    !readOnly && canChangeRate && sameCurrency ? (
+                      <ChangeRateMenu currency={currency} rateDate={fx.rateDate} choice={choice} onPick={pickChoice} />
+                    ) : (
+                      <span className="ml-auto"><RateTypeChip type={type} entered={entered} /></span>
+                    )
+                  ) : readOnly ? (
                     <span className="ml-auto"><RateTypeChip type={type} /></span>
                   ) : (
                     <RateTypeToggle
@@ -651,8 +828,9 @@ export function QuoteCurrencyConfigDialog({
                       difference. Nothing for the base currency. */}
                   <CompareRatesLink currency={cross ? cross.from : currency} to={cross ? cross.to : undefined} selected={type} />
                 </div>
-                {/* No typed corporate rate (1 Dec 2026): corporate rates are set only in
-                    Currency & Exchange Rates; the document uses the one in effect. */}
+                {/* Corporate rates are set only in Currency & Exchange Rates (1 Dec
+                    2026). A rate typed with Change rate (2 Dec 2026) is this quote's
+                    own, never a corporate rate. */}
                 {cross ? (
                   /* Into a third currency's account (1 Dec 2026): the rate you
                      receive across, USD to CAD, of the chosen type, today's. */
@@ -665,7 +843,44 @@ export function QuoteCurrencyConfigDialog({
                     day={type === "mid" ? rateAsOfLine("mid", localTodayIso()) : "From today's corporate rates, or the daily market rate where none is set"}
                   />
                 ) : (
-                  <RateCard from={currency} rate={rate} type={type} source={source} day={rateAsOfLine(type, fx.rateDate, corpQuote.effectiveDate, rateEdited)} />
+                  <>
+                    <RateCard from={currency} rate={rate} type={type} entered={entered} source={source} day={rateAsOfLine(type, fx.rateDate, corpQuote.effectiveDate, rateEdited)} />
+                    {entered && !readOnly && canChangeRate && (
+                      <label className="flex items-center gap-2 text-[12px] text-slate-600">
+                        <span className="shrink-0 tabular-nums">1 {currency} = {moneyPrefix(BASE_CURRENCY)}</span>
+                        <input
+                          inputMode="decimal"
+                          value={rateText ?? ""}
+                          onChange={(e) => setRateText(e.target.value.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1"))}
+                          aria-label={`Rate, ${BASE_CURRENCY} per 1 ${currency}`}
+                          className="h-8 w-[140px] px-2.5 rounded-md border border-border bg-white text-[12.5px] tabular-nums outline-none focus:border-primary focus:ring-1 focus:ring-primary/20"
+                        />
+                      </label>
+                    )}
+                    {pastLimit && variance != null && (
+                      <p className="flex items-start gap-1.5 text-[11px] text-amber-800 leading-relaxed">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
+                        This rate is {Math.abs(variance).toFixed(2)}% {variance > 0 ? "higher" : "lower"} than the daily market rate for {formatRateDate(fx.rateDate)}.
+                      </p>
+                    )}
+                    {needsReason && (
+                      <label className="block">
+                        <span className="block text-[11px] text-slate-600 mb-1" style={{ fontWeight: 600 }}>
+                          Reason <span className="text-red-500">*</span>
+                        </span>
+                        <textarea
+                          value={reason}
+                          onChange={(e) => setReason(e.target.value)}
+                          placeholder="Enter a reason..."
+                          rows={2}
+                          className="w-full px-2.5 py-1.5 rounded-md border border-border bg-white text-[12px] outline-none resize-none focus:border-primary focus:ring-1 focus:ring-primary/20"
+                        />
+                      </label>
+                    )}
+                    {/* Switched to the other rate type or a rate typed: optional
+                        proof, as Partners attaches files (2 Dec 2026). */}
+                    {needsReason && <RateAttachments files={attachments} onChange={setAttachments} />}
+                  </>
                 )}
               </section>
             )}
@@ -694,7 +909,7 @@ export function QuoteCurrencyConfigDialog({
                 <button
                   type="button"
                   onClick={save}
-                  disabled={!dirty}
+                  disabled={!canSave}
                   className="inline-flex h-9 items-center rounded-lg px-4 text-[12.5px] font-semibold text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                   style={{ backgroundColor: "#0A77FF" }}
                 >

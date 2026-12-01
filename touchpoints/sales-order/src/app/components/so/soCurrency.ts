@@ -5,6 +5,7 @@ import { rateOn, type RateType } from "@/app/currency/rates";
 import { crossRate, localTodayIso, roundTo, soFx, type SoFxFields } from "@/app/currency/soFx";
 import { getCompanyAccount, resolveReceiveAccount, type CompanyAccount } from "@/app/currency/companyAccounts";
 import { customerGroupOf, followsMarketPrice, repriceFromItem, type PricedItem } from "@/app/currency/itemPrices";
+import type { SORateChange } from "@/app/components/currency/changeRate";
 
 /** A choice made in the order's currency configuration. */
 export interface SOCurrencyChoice {
@@ -12,6 +13,9 @@ export interface SOCurrencyChoice {
   rateType: RateType;
   exchangeRate: number;
   rateEdited?: boolean;
+  /** Change rate (2 Dec 2026): the change and its reason, null to clear it.
+   *  Unchanged when left out; a currency change always clears it. */
+  rateChange?: SORateChange | null;
   /** "You receive" as a bare currency (an older choice); unchanged when left out. */
   settlementCurrency?: string;
   /** "You receive": the pay-to account (currency/companyAccounts.ts). Its
@@ -68,7 +72,8 @@ export function withSOCurrency(
     exchangeRate: rate,
     rateType: next.rateType,
     rateDate: before.rateDate,
-    rateEdited: next.rateType === "corporate" && !!next.rateEdited,
+    rateEdited: !!next.rateEdited,
+    ...(code !== before.currency ? { rateChange: null } : next.rateChange !== undefined ? { rateChange: next.rateChange } : {}),
     ...(account && { payToAccount: account.id, settlementCurrency: account.currency }),
   };
   if (code === before.currency) return { updates: rateFields, factor: 1 };
@@ -163,7 +168,7 @@ export function withCurrentRate(so: SalesOrder, type?: RateType): { updates: Par
   const before = soRateFields(so);
   if (isBaseCurrency(before.currency)) return null;
   const now = currentRateFor(so, type);
-  const updates = { exchangeRate: now.exchangeRate, rateType: now.rateType, rateDate: now.rateDate, rateEdited: false };
+  const updates = { exchangeRate: now.exchangeRate, rateType: now.rateType, rateDate: now.rateDate, rateEdited: false, rateChange: null };
   const same = before.exchangeRate === now.exchangeRate && before.rateType === now.rateType;
   return {
     updates,

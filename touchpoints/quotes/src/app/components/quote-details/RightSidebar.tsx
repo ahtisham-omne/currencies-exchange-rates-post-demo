@@ -599,6 +599,8 @@ interface RightSidebarProps {
   /* ── Currency and exchange rate (spec 4.3), see QuoteCurrencyConfig ── */
   quoteFxInfo?: QuoteFx;
   currencyRateEdited?: boolean;
+  /** Change rate (2 Dec 2026): "Changed for this quote". */
+  currencyRateChange?: import('@/app/components/currency/changeRate').QuoteRateChange | null;
   /** The quote has left Draft: its rate is locked. */
   currencyLocked?: boolean;
   /** "You receive": the base currency unless set. */
@@ -648,6 +650,7 @@ export function RightSidebar({
   onClearAllLineFreightCosts,
   quoteFxInfo,
   currencyRateEdited,
+  currencyRateChange,
   currencyLocked,
   currencySettlement,
   currencyPayToAccount,
@@ -1681,6 +1684,7 @@ export function RightSidebar({
               settlementCurrency={currencySettlement}
               locked={!!currencyLocked}
               rateEdited={currencyRateEdited}
+              rateChange={currencyRateChange}
               quoteDay={currencyQuoteDay}
               onViewConfig={onViewCurrencyConfig}
             />

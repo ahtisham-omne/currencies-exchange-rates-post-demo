@@ -37,15 +37,42 @@ export const blockRateShort = (code: string, rate: number, to: string = BASE_CUR
     Math.abs(rate) >= 1 ? rate.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : formatRate(rate)
   }`;
 
-export function RateTypeChip({ type }: { type: RateType }) {
+/** "● Daily market rate", "● Corporate rate"; a rate entered with Change
+ *  rate (2 Dec 2026) reads "● Entered rate", in slate. */
+export function RateTypeChip({ type, entered = false }: { type: RateType; entered?: boolean }) {
+  const hex = entered ? "#475569" : RATE_HEX[type];
   return (
     <span
       className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px]"
-      style={{ color: RATE_HEX[type], backgroundColor: RATE_TINT[type], fontWeight: 600 }}
+      style={{ color: hex, backgroundColor: entered ? "rgba(71,85,105,0.08)" : RATE_TINT[type], fontWeight: 600 }}
     >
-      <span className="inline-block w-1 h-1 rounded-full" style={{ backgroundColor: RATE_HEX[type] }} />
-      {RATE_TYPE_LABEL[type]}
+      <span className="inline-block w-1 h-1 rounded-full" style={{ backgroundColor: hex }} />
+      {entered ? "Entered rate" : RATE_TYPE_LABEL[type]}
     </span>
+  );
+}
+
+/** "Changed for this PO" (2 Dec 2026): the rate was changed with Change rate.
+ *  Its hover says who changed it, when, from what and why. */
+export function ChangedRateTag({ tip }: { tip?: React.ReactNode }) {
+  const tag = (
+    <span
+      className="inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] whitespace-nowrap"
+      style={{ color: "#1D4ED8", backgroundColor: "#EFF6FF", borderColor: "#BFDBFE", fontWeight: 600 }}
+    >
+      Changed for this PO
+    </span>
+  );
+  if (!tip) return tag;
+  return (
+    <Tooltip delayDuration={200}>
+      <TooltipTrigger asChild>
+        <span className="cursor-help inline-flex shrink-0">{tag}</span>
+      </TooltipTrigger>
+      <TooltipContent side="top" className="max-w-[260px] text-[11px]">
+        {tip}
+      </TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -93,6 +120,8 @@ export const currencyNameWithCode = (code: string) => {
 export function CurrencyBlock({
   isBase,
   rateType,
+  rateEntered = false,
+  rateTag,
   rateTypeTip,
   lock,
   rows,
@@ -104,6 +133,10 @@ export function CurrencyBlock({
   /** A base-currency document: no conversion to show. */
   isBase: boolean;
   rateType?: RateType;
+  /** A rate entered by hand: the chip reads "Entered rate". */
+  rateEntered?: boolean;
+  /** After the rate type: "Changed for this PO". */
+  rateTag?: React.ReactNode;
   rateTypeTip?: React.ReactNode;
   /** Shown on a foreign-currency document. */
   lock?: { locked: boolean; title: string } | null;
@@ -180,7 +213,7 @@ export function CurrencyBlock({
                     <Tooltip delayDuration={200}>
                       <TooltipTrigger asChild>
                         <span className="cursor-help shrink-0">
-                          <RateTypeChip type={rateType} />
+                          <RateTypeChip type={rateType} entered={rateEntered} />
                         </span>
                       </TooltipTrigger>
                       <TooltipContent side="top" className="max-w-[240px] text-[11px]">
@@ -188,8 +221,9 @@ export function CurrencyBlock({
                       </TooltipContent>
                     </Tooltip>
                   ) : (
-                    <span className="shrink-0"><RateTypeChip type={rateType} /></span>
+                    <span className="shrink-0"><RateTypeChip type={rateType} entered={rateEntered} /></span>
                   ))}
+                {rateTag}
               </p>
               {rate.qualifier && <p className="text-slate-400 text-right" style={{ fontSize: 10 }}>{rate.qualifier}</p>}
               </div>

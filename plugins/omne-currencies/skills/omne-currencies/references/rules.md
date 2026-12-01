@@ -318,6 +318,28 @@ during the day.
   company uses corporate rates (Eli, 8 Apr 2026, spec Part 3.5). A journal
   entry types a rate only on the company's manual setting, which has no
   rate feed; the bank's own rate on a payment is not a corporate rate (R20).
+- Change rate on a PO (Mahad, 2 Dec 2026), in its Currency configuration.
+  Every PO starts with the company's rate. A user with the permission
+  "Change a PO's exchange rate" (PO permissions; Senior Buyer and Procurement
+  Manager) sees "Change rate" in place of the rate type switch, and can
+  change the rate on that one PO in two ways: switch to the other rate type
+  ("Daily market rate (company rate)" · "Corporate rate", each with its rate)
+  or "Enter rate". A PO dated before finance set any corporate rate takes
+  the one in effect today, with its "Effective from" date. Either needs a "Reason" (placeholder "Enter a reason...") and offers "Attachments" (optional), in Partners' attachments pattern.
+  Past ±2% from the PO date's daily market rate it warns: "This rate is 2.68%
+  higher than the daily market rate for Sep 15, 2024." The PO shows "Changed
+  for this PO" in Currency configuration and on the Order Summary's Exchange
+  rate row (a typed rate reads "Entered rate"); the tag's hover says who
+  changed it, when, from what and why, and the version history keeps the
+  reason. Picking the company rate again undoes it. A typed rate is the PO's
+  own, never a corporate rate. Everyone else sees the rate type, read-only.
+- Quotes and sales orders have the same Change rate (2 Dec 2026), in their
+  Currency configuration while Draft: the permission "Change a quote's
+  exchange rate" / "Change a sales order's exchange rate" (neither module has
+  a permissions panel yet, so it is on), the same dropdown, Reason,
+  Attachments (optional) and warning, and the tags "Changed for this quote"
+  and "Changed for this order", on the summary's Exchange rate row too. A
+  changed rate stays when a new version is made unless today's is picked.
 
 **R14. Each document takes its rate on the day it posts.** Eli, 26 Nov 2026,
 as GAAP has it: someone getting to an entry late doesn't get today's rate.

@@ -85,7 +85,7 @@ import { useQuoteVersionFx } from '@/app/components/currency/versionMoney';
 import { formatMoney, formatRate } from '@/app/currency/money';
 import { BASE_CURRENCY, currencyLabel } from '@/app/currency/currencies';
 import { resolveAccount } from '@/app/currency/companyAccounts';
-import type { RateType } from '@/app/currency/rates';
+import { RATE_TYPE_LABEL, type RateType } from '@/app/currency/rates';
 import { currentRateFor, designAmountFactor, isoDay, quoteFx, roundTo, ruleAmountFactor } from '@/app/currency/qFx';
 import { quoteConversionEntry, recordQuoteConversion } from '../data/quoteToSalesOrder';
 import { scaleAdjustments, scaleQuoteLine, withQuoteCurrency, type QuoteCurrencyChoice, type QuoteCurrencyFields } from '../components/quote-details/quoteCurrency';
@@ -184,7 +184,7 @@ export function QuoteDetails({ quoteId: propQuoteId, onBack }: QuoteDetailsProps
   const [fxFields, setFxFields] = useState<Partial<QuoteCurrencyFields>>(() => ({
     currency: quote?.currency, exchangeRate: quote?.exchangeRate, rateType: quote?.rateType,
     rateDate: quote?.rateDate, rateEdited: quote?.rateEdited, settlementCurrency: quote?.settlementCurrency,
-    payToAccount: quote?.payToAccount,
+    payToAccount: quote?.payToAccount, rateChange: quote?.rateChange ?? null,
   }));
   const fx = quoteFx({ ...fxFields, createdDate: quote?.createdDate, customer: quote?.customer });
   /* The quote date. The design's USD figures convert on it, also once a
@@ -348,7 +348,7 @@ export function QuoteDetails({ quoteId: propQuoteId, onBack }: QuoteDetailsProps
      currency, so what the customer pays doesn't move; only what the quote
      is worth in base does. The record follows, so the listing agrees. */
   const restampRate = (next: { exchangeRate: number; rateType: RateType; rateDate: string; rateEdited?: boolean }) => {
-    const fields = { currency: fx.currency, exchangeRate: next.exchangeRate, rateType: next.rateType, rateDate: next.rateDate, rateEdited: !!next.rateEdited };
+    const fields = { currency: fx.currency, exchangeRate: next.exchangeRate, rateType: next.rateType, rateDate: next.rateDate, rateEdited: !!next.rateEdited, rateChange: null };
     setFxFields((prev) => ({ ...prev, ...fields }));
     if (rawQuote) Object.assign(rawQuote, fields);
   };
@@ -361,6 +361,9 @@ export function QuoteDetails({ quoteId: propQuoteId, onBack }: QuoteDetailsProps
     const own = rateStamp;
     const onRecord = fromVersion != null && viewKey ? getVersionRate(viewKey, fromVersion) : undefined;
     const locked = onRecord && onRecord.currency === fx.currency ? onRecord : own;
+    // A rate changed for this quote with Change rate stays unless today's
+    // is picked (2 Dec 2026).
+    if (fromVersion == null && fxFields.rateChange && choice === 'locked') return;
     // A new or restored version always takes today's rate (25 Nov 2026), of
     // the picked type, else of the version's own type.
     restampRate({ ...currentRateFor(locked, todaysRateType(choice) ?? locked.rateType), rateEdited: false });
@@ -870,7 +873,12 @@ export function QuoteDetails({ quoteId: propQuoteId, onBack }: QuoteDetailsProps
       return;
     }
     const rateText = (c: string, r: number) => (c === BASE_CURRENCY ? c : `${c} · 1 ${c} = ${formatRate(r)} ${BASE_CURRENCY}`);
-    handleMaterialChange(subject === 'Currency' ? 'currency' : 'exchangeRate', subject, rateText(fx.currency, fx.rate), rateText(code, fields.exchangeRate));
+    // Change rate (2 Dec 2026): the history keeps the reason with the new rate.
+    const files = next.rateChange?.attachments?.length ?? 0;
+    const why = next.rateChange
+      ? ` · ${next.rateEdited ? 'Entered rate' : RATE_TYPE_LABEL[next.rateType]} · Changed for this quote · Reason: ${next.rateChange.reason}${files ? ` · ${files} attachment${files === 1 ? '' : 's'}` : ''}`
+      : '';
+    handleMaterialChange(subject === 'Currency' ? 'currency' : 'exchangeRate', subject, rateText(fx.currency, fx.rate), rateText(code, fields.exchangeRate) + why);
     toast.success(subject === 'Currency' ? `Quote converted to ${code}` : 'Exchange rate updated', { position: 'top-right' });
   }, [fx, fxFields.payToAccount, fxFields.settlementCurrency, rawQuote, designFactor, adjustmentsAPI, propQuoteId, handleMaterialChange]);
 
@@ -2380,6 +2388,7 @@ export function QuoteDetails({ quoteId: propQuoteId, onBack }: QuoteDetailsProps
                 subtotal={liveSubtotal}
                 quoteFxInfo={fx}
                 currencyRateEdited={!!fxFields.rateEdited}
+                currencyRateChange={fxFields.rateChange}
                 currencyLocked={quoteStatus !== 'draft'}
                 currencySettlement={fxFields.settlementCurrency}
                 currencyPayToAccount={fxFields.payToAccount}
@@ -2838,6 +2847,7 @@ export function QuoteDetails({ quoteId: propQuoteId, onBack }: QuoteDetailsProps
         payToAccount={fxFields.payToAccount}
         settlementCurrency={fxFields.settlementCurrency}
         rateEdited={!!fxFields.rateEdited}
+        rateChange={fxFields.rateChange}
         quoteDay={quoteDay}
         open={currencyConfigOpen}
         onOpenChange={setCurrencyConfigOpen}

@@ -2620,7 +2620,10 @@ export function SOStoreProvider({ children }: { children: ReactNode }) {
       );
       /* The new version always takes today's rate (25 Nov 2026), of the
          picked type, else of the order's own type. */
-      const today = withCurrentRate(so, todaysRateType(rateChoice) ?? undefined);
+      // A rate changed for this order with Change rate stays unless today's
+      // is picked (2 Dec 2026).
+      const keepChanged = !!so.rateChange && (rateChoice ?? "locked") === "locked";
+      const today = keepChanged ? null : withCurrentRate(so, todaysRateType(rateChoice) ?? undefined);
       const next = today ? { ...so, ...today.updates } : so;
       const newVersion: SOVersion = stampVersionRate({ number: newVersionNum, label: "Latest", date: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) }, next, true);
       return {

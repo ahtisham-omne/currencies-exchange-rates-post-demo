@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Banknote, Check, ChevronDown, Landmark, Lock, LockOpen, RotateCcw, Settings2 } from "lucide-react";
+import { AlertTriangle, Banknote, Check, ChevronDown, Landmark, Lock, LockOpen, RotateCcw, Settings2 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
@@ -16,10 +16,24 @@ import {
   type CompanyAccount,
 } from "@/app/currency/companyAccounts";
 import { formatMoney, formatRate, formatRateDate, moneyPrefix, rateSentence } from "@/app/currency/money";
-import { PAY_FROM_ESTIMATE_NOTE, localTodayIso, payFromCross, poFx, vendorCurrency, type PayFromCross, type PoFx } from "@/app/currency/poFx";
+import {
+  COMPANY_RATE_TYPE,
+  PAY_FROM_ESTIMATE_NOTE,
+  PO_RATE_VARIANCE_LIMIT_PCT,
+  localTodayIso,
+  payFromCross,
+  poFx,
+  poRateLabel,
+  vendorCurrency,
+  type PORateChange,
+  type PayFromCross,
+  type PoFx,
+} from "@/app/currency/poFx";
 import { RATES_READ_ON, RATE_PROVIDER, RATE_TYPE_LABEL, rateOn, toBase, type RateType } from "@/app/currency/rates";
 import { CurrencyPill } from "./CurrencyChip";
-import { CurrencyBlock, LockChip, RateTypeChip, blockRateShort, blockRateText, withCode, type CurrencyBlockRow } from "./CurrencyBlock";
+import { ChangedRateTag, CurrencyBlock, LockChip, RateTypeChip, blockRateShort, blockRateText, withCode, type CurrencyBlockRow } from "./CurrencyBlock";
+import { useCan } from "../poPermissions";
+import { RateAttachments, type RateAttachment } from "./RateAttachments";
 import { CompareRatesLink } from "./CompareRates";
 import { linkProvider } from "./ProviderLink";
 import { CurrencyPicker, POCurrencyConfirmDialog, RateTypeToggle, type POCurrencyChange } from "./POCurrencyFields";
@@ -118,6 +132,20 @@ function crossRows(fx: PoFx, total: number, base: number, account: CompanyAccoun
  *  after it (1 Dec 2026). */
 const approxValue = (amount: number, code: string) => <span className="truncate">≈ {formatMoney(amount, code)}</span>;
 
+/** The Changed for this PO hover: who changed the rate, when, from what,
+ *  and why (2 Dec 2026). */
+export function changeTip(change: PORateChange): React.ReactNode {
+  return (
+    <span className="block space-y-1">
+      <span className="block">
+        Changed by {change.by} on {formatRateDate(change.on)}, from {change.from.label.toLowerCase()} {formatRate(change.from.rate)}.
+      </span>
+      <span className="block">Reason: {change.reason}</span>
+      {!!change.attachments?.length && <span className="block">Attachments: {change.attachments.map((a) => a.name).join(", ")}</span>}
+    </span>
+  );
+}
+
 export function POCurrencySummary({ po, total, onViewConfig }: { po: PurchaseOrderData; total: number; onViewConfig: () => void }) {
   const fx = poFx(po);
   const account = resolvePayFrom(fx.currency, po.payFromAccount, po.settlementCurrency, po.vendor.name);
@@ -129,12 +157,11 @@ export function POCurrencySummary({ po, total, onViewConfig }: { po: PurchaseOrd
   const cross = payFromCross(fx, account.currency, total);
 
   // The PO's own rate (same-currency and base-currency accounts): the PO date's.
-  const poRateTip =
-    fx.rateType === "mid"
+  const poRateTip = fx.entered
+    ? `Entered on this PO (${formatRateDate(fx.rateDate)}, the PO date)`
+    : fx.rateType === "mid"
       ? `The ${RATE_TYPE_LABEL.mid.toLowerCase()} on ${formatRateDate(fx.rateDate)}, the PO date · ${RATE_PROVIDER}`
-      : po.rateEdited
-        ? `A corporate rate entered on this PO (${formatRateDate(fx.rateDate)})`
-        : `Finance's corporate rate in effect on ${formatRateDate(fx.rateDate)}, the PO date`;
+      : `Finance's corporate rate in effect on ${formatRateDate(fx.rateDate)}, the PO date`;
 
   // Currency information (25 Nov 2026): what the vendor receives, the
   // account you pay from (1 Dec 2026: "1010 · JPMorgan Operating · PKR"),
@@ -157,6 +184,8 @@ export function POCurrencySummary({ po, total, onViewConfig }: { po: PurchaseOrd
       <CurrencyBlock
         isBase={fx.isBase && !cross}
         rateType={cross ? undefined : fx.rateType}
+        rateEntered={fx.entered}
+        rateTag={!cross && fx.changed && po.rateChange ? <ChangedRateTag tip={changeTip(po.rateChange)} /> : null}
         rate={cross ? null : { code: fx.currency, rate: fx.rate }}
         rateTypeTip={poRateTip}
         lock={{ locked, title: poLockTitle(po, locked) }}
@@ -314,9 +343,9 @@ function PayFromPicker({
  *  from when a corporate rate is in effect. A rate is read once a day and
  *  fixed for that date, so no time of day (Eli's ruling, 26 Nov 2026). */
 export function rateAsOfLine(type: RateType, date: string, effectiveDate?: string | null, entered?: boolean): string {
+  if (entered) return `Entered on this PO · effective from ${formatRateDate(date)}`;
   // A day still to come has today's read until its own.
   if (type === "mid") return `Read on ${formatRateDate(date.slice(0, 10) > RATES_READ_ON ? RATES_READ_ON : date)}`;
-  if (entered) return `Entered on this PO · effective from ${formatRateDate(date)}`;
   return `Effective from ${formatRateDate(effectiveDate ?? date)}`;
 }
 
@@ -325,6 +354,7 @@ function RateCard({
   to,
   rate,
   type,
+  entered = false,
   asOf,
   source,
 }: {
@@ -334,6 +364,8 @@ function RateCard({
   to?: string;
   rate: number;
   type: RateType;
+  /** A rate typed with Change rate: "Entered rate", in slate. */
+  entered?: boolean;
   /** The line under the rate (rateAsOfLine). */
   asOf: string;
   source: string;
@@ -341,8 +373,8 @@ function RateCard({
   return (
     <div className="rounded-lg border border-slate-200 bg-white px-3 py-2.5">
       <div className="flex items-center gap-1.5 text-[11px]">
-        <span className="inline-block w-1.5 h-1.5 rounded-full" style={{ backgroundColor: RATE_HEX[type] }} />
-        <span style={{ color: RATE_HEX[type], fontWeight: 600 }}>{RATE_TYPE_LABEL[type]}</span>
+        <span className="inline-block w-1.5 h-1.5 rounded-full" style={{ backgroundColor: entered ? "#475569" : RATE_HEX[type] }} />
+        <span style={{ color: entered ? "#475569" : RATE_HEX[type], fontWeight: 600 }}>{entered ? "Entered rate" : RATE_TYPE_LABEL[type]}</span>
         <span className="text-slate-500">· {linkProvider(source)}</span>
       </div>
       <div className="mt-1.5 text-[12px] text-slate-700 tabular-nums leading-5" style={{ fontWeight: 500 }}>
@@ -365,6 +397,91 @@ function RateCard({
   );
 }
 
+/* ── Change rate (Mahad, 2 Dec 2026) ───────────────────────────────────
+ * Every PO starts with the company's rate type. A user with the permission
+ * "Change a PO's exchange rate" can change it on one PO: switch to the other
+ * rate type, or type a rate. Either needs a reason, warns past ±2% from the
+ * PO date's daily market rate, and the PO shows "Changed for this PO". Picking
+ * the company rate again undoes it. */
+
+type RateChoice = "company" | "other" | "entered";
+
+const OTHER_RATE_TYPE: RateType = COMPANY_RATE_TYPE === "mid" ? "corporate" : "mid";
+
+/** A rate of a type on the PO date. A corporate rate the PO date has none
+ *  of (one dated before finance set any) is the one in effect today, so
+ *  Change rate can always switch to it (2 Dec 2026). */
+function poRateQuote(currency: string, rateDate: string, type: RateType) {
+  const quote = rateOn(currency, rateDate, type);
+  return type === "corporate" && quote.rate == null ? rateOn(currency, localTodayIso(), "corporate") : quote;
+}
+
+function ChangeRateMenu({
+  currency,
+  rateDate,
+  choice,
+  onPick,
+}: {
+  currency: string;
+  rateDate: string;
+  choice: RateChoice;
+  onPick: (c: RateChoice) => void;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const company = poRateQuote(currency, rateDate, COMPANY_RATE_TYPE);
+  const other = poRateQuote(currency, rateDate, OTHER_RATE_TYPE);
+  const options: { id: RateChoice; label: string; rate: number | null; disabled?: boolean }[] = [
+    { id: "company", label: `${RATE_TYPE_LABEL[COMPANY_RATE_TYPE]} (company rate)`, rate: company.rate },
+    { id: "other", label: RATE_TYPE_LABEL[OTHER_RATE_TYPE], rate: other.rate, disabled: other.rate == null },
+    { id: "entered", label: "Enter rate", rate: null },
+  ];
+  return (
+    <Popover modal open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="ml-auto inline-flex items-center gap-1 text-[11.5px] text-primary hover:underline underline-offset-2 cursor-pointer shrink-0"
+          style={{ fontWeight: 600 }}
+        >
+          Change rate
+          <ChevronDown className="w-3 h-3" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-[360px] p-1 rounded-lg z-[200]" style={{ fontFamily: FONT }}>
+        <div role="listbox" aria-label="Change rate">
+          {options.map((o) => {
+            const selected = o.id === choice;
+            return (
+              <button
+                key={o.id}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                disabled={o.disabled}
+                onClick={() => {
+                  setOpen(false);
+                  onPick(o.id);
+                }}
+                className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-md text-left text-[12px] transition-colors ${
+                  o.disabled ? "opacity-50 cursor-not-allowed" : selected ? "bg-primary/[0.06] text-primary cursor-pointer" : "hover:bg-slate-50 text-foreground cursor-pointer"
+                }`}
+              >
+                <span className="flex-1 min-w-0 truncate" style={{ fontWeight: selected ? 600 : 500 }}>{o.label}</span>
+                {o.id !== "entered" && (
+                  <span className="shrink-0 text-[11px] text-slate-500 tabular-nums">
+                    {o.rate != null ? blockRateShort(currency, o.rate) : "Not set"}
+                  </span>
+                )}
+                {selected && <Check className="w-3.5 h-3.5 shrink-0" />}
+              </button>
+            );
+          })}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export function POCurrencyConfigDialog({
   po,
   open,
@@ -384,11 +501,17 @@ export function POCurrencyConfigDialog({
   // The configuration locks once the PO is confirmed; the exchange rate
   // shows no lock of its own anywhere (25 Nov 2026).
   const locked = isPORateLocked(po);
+  const canChangeRate = useCan("po.change_exchange_rate");
 
   const [currency, setCurrency] = React.useState(fx.currency);
   const [accountId, setAccountId] = React.useState(savedAccount);
   const [type, setType] = React.useState<RateType>(fx.rateType);
-  const [rateText, setRateText] = React.useState<string | null>(null);
+  // Change rate: a typed rate, and why the rate changed.
+  const [entered, setEntered] = React.useState(fx.entered);
+  const [rateText, setRateText] = React.useState<string | null>(fx.entered ? String(fx.rate) : null);
+  const [reason, setReason] = React.useState("");
+  // Optional proof for the change (Partners' attachments pattern).
+  const [attachments, setAttachments] = React.useState<RateAttachment[]>([]);
   const [confirming, setConfirming] = React.useState(false);
 
   React.useEffect(() => {
@@ -396,25 +519,28 @@ export function POCurrencyConfigDialog({
     setCurrency(fx.currency);
     setAccountId(savedAccount);
     setType(fx.rateType);
-    setRateText(null);
+    setEntered(fx.entered);
+    setRateText(fx.entered ? String(fx.rate) : null);
+    setReason("");
+    setAttachments([]);
     setConfirming(false);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const corpQuote = rateOn(currency, fx.rateDate, "corporate");
+  const corpQuote = poRateQuote(currency, fx.rateDate, "corporate");
   const midQuote = rateOn(currency, fx.rateDate, "mid");
   const foreign = !isBaseCurrency(currency);
   const sameCurrency = currency === fx.currency;
   // The rate the draft would use: the PO's own while nothing about it changes.
   const quotedRate = !foreign
     ? 1
-    : sameCurrency && type === fx.rateType
+    : sameCurrency && type === fx.rateType && !fx.entered
       ? fx.rate
       : type === "corporate"
         ? corpQuote.rate ?? midQuote.rate ?? 1
         : midQuote.rate ?? 1;
   const typedRate = rateText != null && Number(rateText) > 0 ? Number(rateText) : null;
-  const rate = type === "corporate" && typedRate != null ? typedRate : quotedRate;
-  const rateEdited = type === "corporate" && (typedRate != null ? typedRate !== corpQuote.rate : sameCurrency && !!po.rateEdited && type === fx.rateType);
+  const rate = !foreign ? 1 : entered ? typedRate ?? fx.rate : quotedRate;
+  const rateEdited = foreign && entered;
 
   // Preview totals in the draft currency.
   const previewPo = sameCurrency ? po : withPOCurrency(po, { currency, rateType: type, exchangeRate: rate });
@@ -430,7 +556,29 @@ export function POCurrencyConfigDialog({
     rateOn(account.currency, localTodayIso(), "corporate").rate != null;
 
   const dirty =
-    currency !== fx.currency || account.id !== savedAccount || (foreign && (type !== fx.rateType || Math.abs(rate - fx.rate) > 1e-9));
+    currency !== fx.currency ||
+    account.id !== savedAccount ||
+    (foreign && (type !== fx.rateType || entered !== fx.entered || Math.abs(rate - fx.rate) > 1e-9));
+
+  // Change rate against what the PO has: anything but the company rate is a
+  // change for this PO, which needs a reason and warns past the limit.
+  const rateDirty = foreign && sameCurrency && !cross && (type !== fx.rateType || entered !== fx.entered || Math.abs(rate - fx.rate) > 1e-9);
+  const changedDraft = rateDirty ? entered || type !== COMPANY_RATE_TYPE : fx.changed;
+  const needsReason = rateDirty && changedDraft;
+  const variance = foreign && changedDraft && midQuote.rate ? ((rate - midQuote.rate) / midQuote.rate) * 100 : null;
+  const pastLimit = variance != null && Math.abs(variance) > PO_RATE_VARIANCE_LIMIT_PCT + 1e-9;
+  const choice: RateChoice = entered ? "entered" : type === COMPANY_RATE_TYPE ? "company" : "other";
+  const pickChoice = (c: RateChoice) => {
+    if (c === "entered") {
+      setEntered(true);
+      setRateText((t) => t ?? String(rate));
+      return;
+    }
+    setEntered(false);
+    setRateText(null);
+    setType(c === "company" ? COMPANY_RATE_TYPE : OTHER_RATE_TYPE);
+  };
+  const canSave = dirty && (!needsReason || reason.trim() !== "") && (!entered || typedRate != null);
 
   const finish = (next: POCurrencyChoice, subject: string) => {
     onChange({ next, subject });
@@ -444,13 +592,25 @@ export function POCurrencyConfigDialog({
       onOpenChange(false);
       return;
     }
+    if (!canSave) return;
     if (currency !== fx.currency) {
       setConfirming(true);
       return;
     }
-    const rateChanged = foreign && (type !== fx.rateType || Math.abs(rate - fx.rate) > 1e-9);
+    const rateChanged = foreign && (type !== fx.rateType || entered !== fx.entered || Math.abs(rate - fx.rate) > 1e-9);
+    const rateChange: PORateChange | null | undefined = !rateDirty
+      ? undefined
+      : changedDraft
+        ? {
+            reason: reason.trim(),
+            by: po.createdBy,
+            on: new Date().toISOString(),
+            from: { rate: fx.rate, label: poRateLabel(fx) },
+            ...(attachments.length ? { attachments: attachments.map(({ name, size, type }) => ({ name, size, type })) } : {}),
+          }
+        : null;
     finish(
-      { currency, rateType: type, exchangeRate: rate, rateEdited, payFromAccount: account.id },
+      { currency, rateType: type, exchangeRate: rate, rateEdited, payFromAccount: account.id, rateChange },
       rateChanged ? "Exchange rate" : "You pay",
     );
   };
@@ -459,8 +619,11 @@ export function POCurrencyConfigDialog({
     setCurrency(vendorDefault);
     // The vendor's default account (27 Nov 2026), else 1010.
     setAccountId(vendorPayFrom(po.vendor.name).id);
-    setType("mid");
+    setType(COMPANY_RATE_TYPE);
+    setEntered(false);
     setRateText(null);
+    setReason("");
+    setAttachments([]);
   };
 
   return (
@@ -503,7 +666,10 @@ export function POCurrencyConfigDialog({
                     value={currency}
                     onPick={(c) => {
                       setCurrency(c);
+                      setEntered(false);
                       setRateText(null);
+                      setReason("");
+                      setAttachments([]);
                     }}
                     disabled={readOnly}
                     vendorDefault={vendorDefault}
@@ -542,7 +708,16 @@ export function POCurrencyConfigDialog({
               <section className="space-y-1.5">
                 <div className="flex items-center gap-2">
                   <p className="text-[12px] text-slate-700" style={{ fontWeight: 600 }}>Exchange rate</p>
-                  {readOnly ? (
+                  {!cross && changedDraft && <ChangedRateTag tip={!rateDirty && po.rateChange ? changeTip(po.rateChange) : undefined} />}
+                  {!cross ? (
+                    /* Change rate, only for a role with the permission (2 Dec
+                       2026); everyone else sees the rate type. */
+                    !readOnly && canChangeRate && sameCurrency ? (
+                      <ChangeRateMenu currency={currency} rateDate={fx.rateDate} choice={choice} onPick={pickChoice} />
+                    ) : (
+                      <span className="ml-auto"><RateTypeChip type={type} entered={entered} /></span>
+                    )
+                  ) : readOnly ? (
                     <span className="ml-auto"><RateTypeChip type={type} /></span>
                   ) : (
                     <RateTypeToggle
@@ -558,8 +733,9 @@ export function POCurrencyConfigDialog({
                       for a third currency's account, the pair you pay across (1 Dec 2026). */}
                   <CompareRatesLink currency={cross ? cross.from : currency} to={cross ? cross.to : undefined} selected={type} />
                 </div>
-                {/* No typed corporate rate (1 Dec 2026): corporate rates are set only in
-                    Currency & Exchange Rates; the document uses the one in effect. */}
+                {/* Corporate rates are set only in Currency & Exchange Rates (1 Dec
+                    2026). A rate typed with Change rate (2 Dec 2026) is this PO's own,
+                    never a corporate rate. */}
                 {cross ? (
                   /* Paid from a third currency's account (1 Dec 2026): the rate
                      you pay across, USD to CAD, of the chosen type, today's. */
@@ -572,21 +748,59 @@ export function POCurrencyConfigDialog({
                     source={type === "mid" ? RATE_PROVIDER : "set by your company"}
                   />
                 ) : (
+                <>
                 <RateCard
                   from={currency}
                   rate={rate}
                   type={type}
+                  entered={entered}
                   asOf={rateAsOfLine(type, fx.rateDate, corpQuote.effectiveDate, rateEdited)}
                   source={
-                    type === "mid"
-                      ? RATE_PROVIDER
-                      : rateEdited
-                        ? "Entered on this PO"
+                    rateEdited
+                      ? "Entered on this PO"
+                      : type === "mid"
+                        ? RATE_PROVIDER
                         : corpQuote.rate != null
                           ? corpQuote.source.replace(/^Set by/, "set by")
                           : `No corporate rate set for ${currency}. Finance sets one in Currency & Exchange Rates.`
                   }
                 />
+                {entered && !readOnly && canChangeRate && (
+                  <label className="flex items-center gap-2 text-[12px] text-slate-600">
+                    <span className="shrink-0 tabular-nums">1 {currency} = {moneyPrefix(BASE_CURRENCY)}</span>
+                    <input
+                      inputMode="decimal"
+                      value={rateText ?? ""}
+                      onChange={(e) => setRateText(e.target.value.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1"))}
+                      aria-label={`Rate, ${BASE_CURRENCY} per 1 ${currency}`}
+                      className="h-8 w-[140px] px-2.5 rounded-md border border-border bg-white text-[12.5px] tabular-nums outline-none focus:border-primary focus:ring-1 focus:ring-primary/20"
+                    />
+                  </label>
+                )}
+                {pastLimit && variance != null && (
+                  <p className="flex items-start gap-1.5 text-[11px] text-amber-800 leading-relaxed">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
+                    This rate is {Math.abs(variance).toFixed(2)}% {variance > 0 ? "higher" : "lower"} than the daily market rate for {formatRateDate(fx.rateDate)}.
+                  </p>
+                )}
+                {needsReason && (
+                  <label className="block">
+                    <span className="block text-[11px] text-slate-600 mb-1" style={{ fontWeight: 600 }}>
+                      Reason <span className="text-red-500">*</span>
+                    </span>
+                    <textarea
+                      value={reason}
+                      onChange={(e) => setReason(e.target.value)}
+                      placeholder="Enter a reason..."
+                      rows={2}
+                      className="w-full px-2.5 py-1.5 rounded-md border border-border bg-white text-[12px] outline-none resize-none focus:border-primary focus:ring-1 focus:ring-primary/20"
+                    />
+                  </label>
+                )}
+                {/* Switched to the other rate type or a rate typed: optional
+                    proof, as Partners attaches files (2 Dec 2026). */}
+                {needsReason && <RateAttachments files={attachments} onChange={setAttachments} />}
+                </>
                 )}
               </section>
             )}
@@ -615,7 +829,7 @@ export function POCurrencyConfigDialog({
                 <button
                   type="button"
                   onClick={save}
-                  disabled={!dirty}
+                  disabled={!canSave}
                   className="inline-flex h-9 items-center rounded-lg px-4 text-[12.5px] font-semibold text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                   style={{ backgroundColor: "#0A77FF" }}
                 >

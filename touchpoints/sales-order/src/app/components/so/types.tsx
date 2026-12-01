@@ -213,8 +213,11 @@ export interface SalesOrder {
   rateType?: RateType;
   /** The day the rate is for (ISO): the order date. */
   rateDate?: string;
-  /** A corporate rate typed on this order instead of finance's. */
+  /** A rate typed with Change rate (2 Dec 2026). */
   rateEdited?: boolean;
+  /** Change rate (2 Dec 2026): the rate was changed for this order, with
+   *  why, who and when. The order shows "Changed for this order". */
+  rateChange?: import("@/app/components/currency/changeRate").SORateChange | null;
   /** "You receive": the currency the order is settled in, the pay-to
    *  account's (`payToAccount`). The base currency unless set in the
    *  order's currency configuration. */

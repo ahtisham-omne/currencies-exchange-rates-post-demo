@@ -148,16 +148,19 @@ export function useDocFx(): PoFx | null {
             source: fx.source,
             provisional: false,
             isBase: isBaseCurrency(currency),
+            changed: !!(fx as { changed?: boolean }).changed,
+            entered: !!(fx as { entered?: boolean }).entered,
           }
         : null,
     [currency, fx],
   );
 }
 
-/* "Daily market rate" · "Corporate rate" · "Corporate rate, changed on the PO". */
+/* "Daily market rate" · "Corporate rate" · "Entered rate", then "Changed
+   for this PO" when Change rate changed it (2 Dec 2026). */
 export function rateTypeText(fx: PoFx): string {
-  if (fx.rateType === "mid") return RATE_TYPE_LABEL.mid;
-  return fx.source === rateSourceLabel("corporate", true) ? `${RATE_TYPE_LABEL.corporate}, changed on the PO` : RATE_TYPE_LABEL.corporate;
+  const label = fx.entered ? "Entered rate" : RATE_TYPE_LABEL[fx.rateType];
+  return fx.changed ? `${label} · Changed for this PO` : label;
 }
 
 /* "1 USD = 274.3045 PKR · Daily market rate · Feb 20, 2026", or "No conversion"
