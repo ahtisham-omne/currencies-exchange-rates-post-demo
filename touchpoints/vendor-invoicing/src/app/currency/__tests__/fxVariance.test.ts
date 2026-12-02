@@ -38,33 +38,24 @@ describe('FX Variance at invoice', () => {
     expect(line(posted.credits, '5215')).toBe(34646);
   });
 
-  /* 2 Dec 2026: receiving books all the goods at its rate; the prepaid part
-   * clears at the prepayment's rate, so it makes a variance of its own. */
-  it('a prepayment clears at its locked rate: Not prepaid and Prepaid variances', () => {
+  it('a prepayment keeps its locked rate; only the unpaid rest makes a variance', () => {
     const prepayments = [PREPAID];
     const v = fxVarianceOf({ currency: 'GBP', invoiceRate: INVOICE_RATE, invoiceDate: '2025-10-16', receipts: [RECEIVED], prepayments })!;
     const posted = postInvoiceGl(gl(5000), { currency: 'GBP', rate: INVOICE_RATE, variance: v, prepayments });
-    // Not prepaid: 5,000 at 344.1448 − at 340.6802, a gain.
-    expect(v.restAmount).toBe(17323);
-    // Prepaid: 5,000 at 344.1448 − at 344.9548, a loss.
-    expect(v.prepaidAmount).toBe(-4050);
-    expect(v.amount).toBe(13273);
-    expect(line(posted.debits, '2100')).toBe(3441448);
+    expect(line(posted.debits, '2100')).toBe(3445498);
     expect(line(posted.credits, '1205')).toBe(1724774);
     expect(line(posted.credits, '2000')).toBe(1703401);
-    expect(line(posted.credits, '5215')).toBe(13273);
+    expect(line(posted.credits, '5215')).toBe(17323);
   });
 
-  it('a prepayment covering the whole invoice: only the prepaid part varies, nothing on A/P', () => {
+  it('a prepayment covering the whole invoice leaves no variance and nothing on A/P', () => {
     const prepayments = [{ ...PREPAID, amount: 10000 }];
     const v = fxVarianceOf({ currency: 'GBP', invoiceRate: INVOICE_RATE, invoiceDate: '2025-10-16', receipts: [RECEIVED], prepayments })!;
     const posted = postInvoiceGl(gl(10000), { currency: 'GBP', rate: INVOICE_RATE, variance: v, prepayments });
-    expect(v.restAmount).toBe(0);
-    expect(v.prepaidAmount).toBe(-8100);
+    expect(v.amount).toBe(0);
+    expect(posted.credits.find((r) => r.role === 'fxVariance')).toBeUndefined();
     expect(posted.credits.find((r) => r.role === 'payable')).toBeUndefined();
-    expect(line(posted.debits, '2100')).toBe(3441448);
-    expect(line(posted.debits, '5215')).toBe(8100);
-    expect(line(posted.credits, '1205')).toBe(3449548);
+    expect(line(posted.debits, '2100')).toBe(line(posted.credits, '1205'));
   });
 
   it('a price difference goes to Purchase Price Variance at the invoice rate, apart from the rate difference', () => {
@@ -81,7 +72,7 @@ describe('FX Variance at invoice', () => {
     const plain = mockInvoices.find((i) => i.invoiceNumber === 'INV-000217')!;
     const prepaid = mockInvoices.find((i) => i.invoiceNumber === 'INV-000218')!;
     expect(invoiceFxVariance(plain)?.amount).toBe(34646);
-    expect(invoiceFxVariance(prepaid)?.amount).toBe(13273);
+    expect(invoiceFxVariance(prepaid)?.amount).toBe(17323);
     expect(prepaid.outstandingBalance).toBe(5000);
     expect(prepaid.glEntries?.find((e) => e.accountCode === '1205')?.credit).toBe(1724774);
   });

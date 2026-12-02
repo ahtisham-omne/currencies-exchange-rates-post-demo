@@ -98,19 +98,16 @@ export const signedBase = signedVariance;
 export const invoiceRateName = (dateLabel?: string) =>
   dateLabel === 'posting date' ? 'posting-date rate' : dateLabel === 'receiving date' ? 'receiving-date rate' : dateLabel === 'PO date' ? 'PO-date rate' : dateLabel ? `${dateLabel} rate` : 'invoice rate';
 
-/** "Receiving rate 278.5200 → posting-date rate 279.5200", and the
- *  prepayment's rate when part was prepaid (2 Dec 2026). */
+/** "Receiving rate 278.5200 → posting-date rate 279.5200" */
 export function varianceRatesText(v: FxVariance, dateLabel?: string): string {
-  const rates = Array.from(new Set(v.received.map((r) => r.rate))).sort((a, b) => a - b);
+  const rates = Array.from(new Set(v.rest.map((r) => r.rate))).sort((a, b) => a - b);
   const from =
-    rates.length === 1
-      ? `Receiving rate ${formatRate(rates[0])}`
-      : `Receiving rates ${formatRate(rates[0])} to ${formatRate(rates[rates.length - 1])}`;
-  const to = [
-    v.restForeign > 0.004 ? `${invoiceRateName(dateLabel)} ${formatRate(v.invoiceRate)}` : null,
-    v.prepaidGoods.length > 0 ? `prepaid rate ${v.prepaidGoods.map((p) => formatRate(p.rate)).join(', ')}` : null,
-  ].filter(Boolean);
-  return `${from} → ${to.join(' · ')}`;
+    rates.length === 0
+      ? 'Prepaid rate'
+      : rates.length === 1
+        ? `Receiving rate ${formatRate(rates[0])}`
+        : `Receiving rates ${formatRate(rates[0])} to ${formatRate(rates[rates.length - 1])}`;
+  return `${from} → ${invoiceRateName(dateLabel)} ${formatRate(v.invoiceRate)}`;
 }
 
 /* ── The currency block (invoice) ──────────────────────────────────── */
@@ -758,11 +755,12 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
 
   // Receiving's side of the variance (Mahreen, 27 Nov 2026, 6c): one row per
   // receipt with its date, number, rate and amount in base (2 Dec 2026),
-  // oldest first. A receipt's lines are one row.
+  // oldest first. A receipt's lines are one row. The part not prepaid only:
+  // the prepaid part is left out of the FX variance (Mahad, 2 Dec 2026).
   const receiptRows = React.useMemo(() => {
     if (!variance) return [];
     const groups = new Map<string, { grn?: string; date: string; rate: number; base: number }>();
-    for (const l of variance.received) {
+    for (const l of variance.rest) {
       const key = `${l.grnNumber ?? ''}|${l.date}|${l.rate}`;
       const g = groups.get(key) ?? { grn: l.grnNumber, date: l.date, rate: l.rate, base: 0 };
       g.base += l.base;
@@ -779,20 +777,9 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
   }, [open]);
   const receiptsBase = receiptRows.reduce((s, r) => s + r.base, 0);
   const receiptRates = receiptRows.map((r) => r.rate);
-  const hasPrepaid = !!variance && variance.prepaidGoods.length > 0;
-  // "Includes the prepaid part, which uses the prepayment's rate. A negative
-  // amount means this invoice costs more in your base currency. Posts when
-  // the invoice posts." (2 Dec 2026: Mahreen's sentence on the sign is back
-  // with the sign, now the "This invoice costs more…" line is gone.)
-  const varianceHelper = variance
-    ? [
-        hasPrepaid ? "Includes the prepaid part, which uses the prepayment's rate." : null,
-        'A negative amount means this invoice costs more in your base currency.',
-        posted ? 'Posted with the invoice.' : 'Posts when the invoice posts.',
-      ]
-        .filter(Boolean)
-        .join(' ')
-    : '';
+  // No helper under the table (Mahad, 2 Dec 2026): it read "On $9,920.00,
+  // the part not prepaid. A negative amount means this invoice costs more in
+  // your base currency. Posts when the invoice posts."
   const receiptRow = (g: (typeof receiptRows)[number], i: number, nested = false) => (
     <tr key={`${g.grn ?? ''}-${g.date}-${g.rate}`} className={i > 0 || nested ? 'border-t border-[#F1F5F9]' : undefined} style={nested ? { backgroundColor: '#FCFDFE' } : undefined}>
       <td className={`py-2 align-top ${nested ? 'pl-8 pr-3' : 'px-3'}`}>
@@ -1036,10 +1023,15 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
               {/* Both rates and the posting date, so the sign explains itself
                   (Mahreen, 27 Nov 2026, 6c; Eli's ruling, 26 Nov 2026), in
                   Partners' table pattern (PaymentTermCurrencyTable): what
-                  receiving booked, receipt by receipt; what clears it, the
-                  prepayment at its rate and the rest at the invoice's; then
-                  the variance, split Not prepaid · Prepaid when part was
-                  prepaid (2 Dec 2026). */}
+                  receiving booked for the part not prepaid, receipt by
+                  receipt; what the invoice posts for it; then the variance.
+                  The prepaid part is applied at its locked rate and makes no
+                  variance (the split was taken out on 2 Dec 2026). */}
+              {variance.restForeign <= 0.004 ? (
+                <p className="text-[11px] text-slate-500 leading-relaxed">
+                  The prepayment covers all the goods at the rate it was paid at, so there's no FX variance.
+                </p>
+              ) : (
               <div className="space-y-1.5 text-[12px] tabular-nums">
                 <div className="rounded-xl border border-[#E8ECF1] bg-white overflow-hidden">
                   <table className="w-full border-collapse">
@@ -1092,20 +1084,8 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
                       ) : (
                         receiptRows.map((g, i) => receiptRow(g, i))
                       )}
-                      {variance.prepaidGoods.map((p, i) => (
-                        <tr key={`${p.invoiceNumber}-${i}`} className={i === 0 ? 'border-t border-[#E8ECF1]' : 'border-t border-[#F1F5F9]'}>
-                          <td className="px-3 py-2 align-top">
-                            <p className="text-[12px] text-slate-700" style={{ fontWeight: 500 }}>
-                              Prepaid{p.rateDate ? ` · ${formatRateDate(p.rateDate)}` : ''}
-                            </p>
-                            <p className="text-[10.5px] text-slate-400">{p.invoiceNumber}</p>
-                          </td>
-                          <td className="px-3 py-2 text-[12px] text-slate-700 tabular-nums align-top whitespace-nowrap">1 {currency} = {shortBaseRate(p.rate)}</td>
-                          <td className="px-3 py-2 text-[12px] text-slate-700 tabular-nums text-right align-top whitespace-nowrap">{formatMoney(p.base, BASE_CURRENCY)}</td>
-                        </tr>
-                      ))}
                       {variance.restForeign > 0.004 && (
-                        <tr className={hasPrepaid ? 'border-t border-[#F1F5F9]' : 'border-t border-[#E8ECF1]'}>
+                        <tr className="border-t border-[#E8ECF1]">
                           <td className="px-3 py-2 text-[12px] text-slate-700" style={{ fontWeight: 500 }}>
                             Invoiced · {dateLabel ? `${dateLabel.charAt(0).toUpperCase()}${dateLabel.slice(1)} ` : ''}{formatRateDate(draftDate)}
                           </td>
@@ -1115,21 +1095,7 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
                       )}
                     </tbody>
                     <tfoot>
-                      {/* Not prepaid · Prepaid, signed so they add up to the
-                          total (2 Dec 2026). */}
-                      {hasPrepaid &&
-                        ([
-                          ['Not prepaid', variance.restAmount],
-                          ['Prepaid', variance.prepaidAmount],
-                        ] as const).map(([label, amount], i) => (
-                          <tr key={label} className={`bg-[#FAFBFC] ${i === 0 ? 'border-t border-[#E8ECF1]' : ''}`}>
-                            <td colSpan={2} className="px-3 pt-2 pb-0.5 text-[12px] text-slate-600">{label}</td>
-                            <td className="px-3 pt-2 pb-0.5 text-[12px] tabular-nums text-right whitespace-nowrap" style={{ fontWeight: 500, color: varianceHex(amount) }}>
-                              {signedVariance(amount)}
-                            </td>
-                          </tr>
-                        ))}
-                      <tr className={`bg-[#FAFBFC] border-t ${hasPrepaid ? 'border-[#EEF2F6]' : 'border-[#E8ECF1]'}`}>
+                      <tr className="bg-[#FAFBFC] border-t border-[#E8ECF1]">
                         <td colSpan={2} className="px-3 py-2 text-[12px] text-slate-800" style={{ fontWeight: 600 }}>FX variance</td>
                         {/* Signed again (2 Dec 2026): the line that said which
                             way ("This invoice costs more…") was removed. */}
@@ -1140,8 +1106,8 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
                     </tfoot>
                   </table>
                 </div>
-                <p className="text-[11px] text-slate-500 leading-relaxed" style={{ fontVariantNumeric: 'normal' }}>{varianceHelper}</p>
               </div>
+              )}
             </Section>
           )}
         </div>

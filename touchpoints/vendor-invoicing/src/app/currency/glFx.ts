@@ -56,13 +56,13 @@ const COVERABLE = new Set(['charge', 'priceVariance', 'qtyVariance', 'inventory'
 
 /**
  * The invoice journal in base, with receiving's values and the FX Variance:
- *  - Dr AP Accrual (received, not invoiced) at what receiving booked: all
- *    of it at each receiving date's rate (`variance.receivedBase`).
+ *  - Dr AP Accrual (received, not invoiced) at what receiving booked: the
+ *    prepaid part at each prepayment's locked rate, the rest at each
+ *    receiving date's rate (`variance.receivedBase`).
  *  - Cr Advance Payments for the applied prepayments, each at its locked rate.
  *  - Cr Accounts Payable for the unpaid rest at the invoice rate.
- *  - Cr FX Variance (gain) or Dr FX Variance (loss) for the rate difference:
- *    the unpaid rest against the invoice rate plus the prepaid part against
- *    its prepayment's rate (2 Dec 2026), described with the rates and dates.
+ *  - Cr FX Variance (gain) or Dr FX Variance (loss) for the rate difference
+ *    on the unpaid rest, described with both rates and both dates.
  *  - Price and quantity variances, freight and charges at the invoice rate.
  * Without receivings (or in the base currency) it is glInBase plus the
  * prepayment's locked rate.

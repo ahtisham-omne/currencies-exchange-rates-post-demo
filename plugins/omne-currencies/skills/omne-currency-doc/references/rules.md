@@ -608,17 +608,17 @@ costs more in your base currency. Posts when the invoice posts." Dates read "Nov
 Since 2 Dec 2026 the two sides are a table in Partners' table pattern
 (PaymentTermCurrencyTable): columns Booked · Rate · In PKR; one row per
 receipt ("Received · Nov 29, 2026", the receipt number under it, its rate
-and its amount in PKR), never one per line item; more than 3 fold into
-"{count} receipts" (the date span under it, the rate range, the sum) that
-opens the list; a "Prepaid · <paid date>" row per prepayment at its rate;
-the Invoiced row for the part not prepaid; and the footer. Receiving books
-all the goods at the receiving rate, so the prepaid part has a variance too
-(receiving rate against the prepayment's): where part was prepaid the footer
-splits it, "Not prepaid +₨17,323.00", "Prepaid −₨4,050.00" (signed, so they
-add up), then "FX variance ₨13,273.00", and the helper reads "Includes the
-prepaid part, which uses the prepayment's rate. Posts when the invoice
-posts." The journal debits AP Accrual at the receiving rate for all of it
-and FX Variance takes both parts. Demo receipts are dated a few days before
+and its amount in PKR), the part not prepaid, never one per line item; more
+than 3 fold into "{count} receipts" (the date span under it, the rate range,
+the sum) that opens the list; the Invoiced row; and "FX variance" as the
+footer, signed. No helper under the table (Mahad, 2 Dec 2026; it read "On
+£5,000.00, the part not prepaid. A negative amount means this invoice costs
+more in your base currency. Posts when the invoice posts."). The prepaid part is applied at its locked rate
+and makes no variance; a prepayment covering all the goods leaves none
+("The prepayment covers all the goods at the rate it was paid at, so
+there's no FX variance."). A Prepaid row and a "Not prepaid · Prepaid"
+split, with the prepaid part varying against the receiving rate, were
+built and taken out again on 2 Dec 2026 at Mahad's request. Demo receipts are dated a few days before
 today (PO 1003's on Nov 20, 23, 26 and 29 for a Dec 2 invoice), and the
 module's daily rates move day to day from the 10 Apr 2026 read up to
 today's, so a recent receipt has its own rate.
