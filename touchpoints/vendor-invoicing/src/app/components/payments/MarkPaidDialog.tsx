@@ -4,7 +4,6 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/app/com
 import {
   BankRateBreakdown,
   BankRateField,
-  OurRateField,
   addBankRateFigures,
   bankRateFigures,
   parseRateInput,
@@ -16,7 +15,12 @@ import { PAY_FROM_ACCOUNTS } from '@/app/data/mockPayments';
 import { formatMoney } from '@/app/currency/money';
 import { settledCurrencyOf } from '@/app/currency/paymentFx';
 import { bankRatePairOf, estimatedRateOf, needsBankRate, paymentAccountCurrencyOf, paymentLedger } from '@/app/currency/paymentLedger';
-import { accountDayRateOn, dayRateOn } from '@/app/currency/paymentRules';
+import { accountDayRateOn, bankRateNeedsReview, dayRateOn } from '@/app/currency/paymentRules';
+import { useApSettings } from '@/app/hooks/useApSettings';
+import { RateAttachments, type RateAttachment } from '@/app/components/currency/RateAttachments';
+
+/** Proof of the bank's rate, per currency pair (2 Dec 2026). */
+export type RateProof = { name: string; size: string; type: string }[];
 
 /* ── Mark as paid, with the rate the bank used (25 Nov 2026, Nophil item 9)
  * Opens only when a scheduled payment goes out from an account in another
@@ -31,7 +35,10 @@ import { accountDayRateOn, dayRateOn } from '@/app/currency/paymentRules';
  * rate per currency pair (USD to PKR, USD to CAD…). Same-currency payments
  * never open this: they're marked paid straight away, as before. The
  * confirm-modal family (ReleaseHoldDialog): emerald hero, title, one line,
- * full-width CTAs. */
+ * full-width CTAs.
+ * Since 2 Dec 2026 (Vendor payments 12–22): one field, "Bank's rate", filled
+ * in with the estimate, no "Our rate" beside it; optional proof such as the
+ * bank advice; then the currency gain or loss. */
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -96,16 +103,26 @@ export function MarkPaidDialog({
   invoices?: Invoice[];
   /** The bank's rate per currency pair (bankRatePairOf), in the account's
    *  currency per one unit. A pair left at its estimate is absent: each
-   *  payment keeps its own estimate, confirmed as the bank's rate. */
-  onConfirm: (rates: Record<string, number>) => void;
+   *  payment keeps its own estimate, confirmed as the bank's rate. Proof,
+   *  where attached, per pair too. */
+  onConfirm: (rates: Record<string, number>, proofs: Record<string, RateProof>) => void;
 }) {
   const groups = useMemo(() => pairGroupsOf(payments), [payments]);
+  // Past Settings' allowed difference from the daily market rate: a warning.
+  const allowedPct = useApSettings().allowedDifferencePct;
   const [typed, setTyped] = useState<Record<string, string>>({});
+  const [proof, setProof] = useState<Record<string, RateAttachment[]>>({});
   // Fresh every time it opens: each field starts at its estimate.
   useEffect(() => {
-    if (open) setTyped(Object.fromEntries(groups.map((g) => [g.key, rateInputText(g.estimateRate)])));
+    if (open) {
+      setTyped(Object.fromEntries(groups.map((g) => [g.key, rateInputText(g.estimateRate)])));
+      setProof({});
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+  // A settled invoice had a prepayment applied: its part keeps that rate.
+  const prepaidOf = (g: PairGroup) =>
+    g.payments.some((p) => (p.appliedInvoices ?? []).some((a) => (invoices.find((i) => i.invoiceNumber === a.invoiceNumber)?.appliedPrepayments ?? []).length > 0));
 
   const textOf = (g: PairGroup) => typed[g.key] ?? rateInputText(g.estimateRate);
   const rateOf = (g: PairGroup) => parseRateInput(textOf(g));
@@ -171,16 +188,7 @@ export function MarkPaidDialog({
             const pairName = groups.length > 1 ? `, ${g.currency} to ${g.accountCurrency}` : '';
             return (
               <div key={g.key} className="space-y-3">
-                <OurRateField
-                  variant="dialog"
-                  label={`Our rate${pairName}`}
-                  currency={g.currency}
-                  accountCurrency={g.accountCurrency}
-                  rate={g.ourRate}
-                  paymentDate={g.paymentDate}
-                  amount={g.amount}
-                />
-                <div className="space-y-2">
+                <div className="space-y-3">
                   <BankRateField
                     variant="dialog"
                     label={`Bank's rate${pairName}`}
@@ -189,8 +197,18 @@ export function MarkPaidDialog({
                     value={textOf(g)}
                     onChange={(text) => setTyped((prev) => ({ ...prev, [g.key]: text }))}
                     ourRate={g.ourRate}
+                    check={bankRateNeedsReview(rateOf(g), g.ourRate, allowedPct) ? 'review' : 'ok'}
+                    allowedPct={allowedPct}
+                    paymentDate={g.paymentDate}
+                    filledWith="the estimate"
                   />
-                  <BankRateBreakdown currency={g.currency} accountCurrency={g.accountCurrency} figures={figuresOf(g)} />
+                  <RateAttachments
+                    title="Attach proof"
+                    hint="Such as the bank advice."
+                    files={proof[g.key] ?? []}
+                    onChange={(files) => setProof((prev) => ({ ...prev, [g.key]: files }))}
+                  />
+                  <BankRateBreakdown currency={g.currency} accountCurrency={g.accountCurrency} figures={figuresOf(g)} prepaidNote={prepaidOf(g)} />
                   {g.accountLabel && <p className="text-[10.5px] text-slate-400 truncate">From {g.accountLabel}</p>}
                 </div>
               </div>
@@ -208,7 +226,12 @@ export function MarkPaidDialog({
                 const r = rateOf(g);
                 if (r != null && editedOf(g)) rates[g.key] = r;
               });
-              onConfirm(rates);
+              const proofs: Record<string, RateProof> = {};
+              groups.forEach((g) => {
+                const files = proof[g.key] ?? [];
+                if (files.length) proofs[g.key] = files.map(({ name, size, type }) => ({ name, size, type }));
+              });
+              onConfirm(rates, proofs);
             }}
             className="w-full h-11 text-[14px] rounded-xl border-0 cursor-pointer transition-opacity hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
             style={{ fontWeight: 600, backgroundColor: '#047857', color: '#fff' }}

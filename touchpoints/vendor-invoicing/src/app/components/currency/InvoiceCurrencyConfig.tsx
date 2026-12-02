@@ -1,9 +1,11 @@
 import * as React from 'react';
-import { AlertCircle, Lock, Pencil, RotateCcw, Settings2 } from 'lucide-react';
+import { AlertCircle, AlertTriangle, Check, ChevronDown, ChevronRight, Lock, Pencil, RotateCcw, Settings2 } from 'lucide-react';
+import { Popover, PopoverContent, PopoverTrigger } from '@/app/components/ui/popover';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/app/components/ui/dialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/app/components/ui/tooltip';
 import { BASE_CURRENCY, getCurrency, isBaseCurrency } from '@/app/currency/currencies';
-import { formatMoney, formatRate, formatRateDate, moneyPrefix, rateSentence } from '@/app/currency/money';
+import { formatMoney, formatRate, formatRateDate, formatRateShort, moneyPrefix, rateSentence } from '@/app/currency/money';
+import { localTodayIso } from '@/app/lib/dueBucket';
 import { RATES_READ_ON, RATE_PROVIDER, RATE_TYPE_LABEL, corporateRateOn, rateOn, toBase, type RateQuote, type RateType } from '@/app/currency/rates';
 import { fxVarianceOf, gainLossOf, type FxVariance, type LockedPrepayment, type ReceiptValue } from '@/app/currency/fxVariance';
 import { eligiblePayFromId, payFromAccountsFor } from '@/app/currency/payFrom';
@@ -15,7 +17,11 @@ import type { PayFromAccount } from '@/app/data/mockPayments';
 import { CurrencyFlag } from './CurrencyChip';
 import { linkProvider } from './ProviderLink';
 import { CurrencyPicker, PoRateCompare, RateTypeToggle, type CurrencySource } from './InvoiceCurrencyFields';
+import { COMPANY_RATE_TYPE, INVOICE_ACTOR, OTHER_RATE_TYPE, docRateQuote, rateLabel, type InvoiceRateChange } from './changeRate';
+import { RateAttachments, type RateAttachment } from './RateAttachments';
+import { accountDayRateOn } from '@/app/currency/paymentRules';
 import {
+  ChangedRateTag,
   CurrencyBlock,
   INVOICE_FX_VARIANCE_TITLE,
   RateTypeChip,
@@ -56,12 +62,15 @@ const RATE_HEX: Record<RateType, string> = { mid: '#7C3AED', corporate: '#B45309
 /** "₨355.4200" */
 export const baseRate = (rate: number) => `${moneyPrefix(BASE_CURRENCY).trim()}${formatRate(rate)}`;
 
-/** A posting date whose rate isn't read yet (a future day): today's rate
- *  stands in as an estimate until that day's is read (1 Dec 2026; not
- *  decided, for Eli: also whether a future posting date is allowed). */
-export const rateNotReadYet = (isoDay?: string | null) => !!isoDay && isoDay.slice(0, 10) > RATES_READ_ON;
+/** A posting date whose rate isn't read yet (a future day). Since 2 Dec 2026
+ *  a new or edited invoice takes an entered rate for it, today's until the
+ *  user changes it (futureRateWarning); a saved one without an entered rate
+ *  shows today's as an estimate (futureRateNote). Still open for Eli:
+ *  whether a future posting date is allowed at all. */
+export const rateNotReadYet = (isoDay?: string | null) => !!isoDay && isoDay.slice(0, 10) > localTodayIso();
 export const futureRateNote = (isoDay: string) =>
   `The rate for ${formatRateDate(isoDay)} isn't available yet. Showing today's rate as an estimate.`;
+export const futureRateWarning = (isoDay: string) => `The rate for ${formatRateDate(isoDay)} isn't available yet. Enter the rate to use.`;
 
 /** [Gain] / [Loss] beside an FX variance. */
 export function GainLossTag({ amount }: { amount: number }) {
@@ -89,16 +98,19 @@ export const signedBase = signedVariance;
 export const invoiceRateName = (dateLabel?: string) =>
   dateLabel === 'posting date' ? 'posting-date rate' : dateLabel === 'receiving date' ? 'receiving-date rate' : dateLabel === 'PO date' ? 'PO-date rate' : dateLabel ? `${dateLabel} rate` : 'invoice rate';
 
-/** "Receiving rate 278.5200 → posting-date rate 279.5200" */
+/** "Receiving rate 278.5200 → posting-date rate 279.5200", and the
+ *  prepayment's rate when part was prepaid (2 Dec 2026). */
 export function varianceRatesText(v: FxVariance, dateLabel?: string): string {
-  const rates = Array.from(new Set(v.rest.map((r) => r.rate))).sort((a, b) => a - b);
+  const rates = Array.from(new Set(v.received.map((r) => r.rate))).sort((a, b) => a - b);
   const from =
-    rates.length === 0
-      ? 'Prepaid rate'
-      : rates.length === 1
-        ? `Receiving rate ${formatRate(rates[0])}`
-        : `Receiving rates ${formatRate(rates[0])} to ${formatRate(rates[rates.length - 1])}`;
-  return `${from} → ${invoiceRateName(dateLabel)} ${formatRate(v.invoiceRate)}`;
+    rates.length === 1
+      ? `Receiving rate ${formatRate(rates[0])}`
+      : `Receiving rates ${formatRate(rates[0])} to ${formatRate(rates[rates.length - 1])}`;
+  const to = [
+    v.restForeign > 0.004 ? `${invoiceRateName(dateLabel)} ${formatRate(v.invoiceRate)}` : null,
+    v.prepaidGoods.length > 0 ? `prepaid rate ${v.prepaidGoods.map((p) => formatRate(p.rate)).join(', ')}` : null,
+  ].filter(Boolean);
+  return `${from} → ${to.join(' · ')}`;
 }
 
 /* ── The currency block (invoice) ──────────────────────────────────── */
@@ -123,6 +135,8 @@ export interface InvoiceCurrencyBlockProps {
   rateMissing?: boolean;
   /** The rate changed on the invoice from the rate table. */
   rateEdited?: boolean;
+  /** Change rate (2 Dec 2026): "Changed for this invoice". */
+  rateChange?: InvoiceRateChange | null;
   /** The rate difference on received goods, at this rate. */
   variance?: FxVariance | null;
   /** The invoice has posted. The block shows no lock (25 Nov 2026). */
@@ -138,6 +152,87 @@ export interface InvoiceCurrencyBlockProps {
   className?: string;
 }
 
+/** The Changed for this invoice hover: who changed the rate, when, from
+ *  what, and why (2 Dec 2026). */
+export function changeTip(change: InvoiceRateChange): React.ReactNode {
+  return (
+    <span className="block space-y-1">
+      <span className="block">
+        Changed by {change.by} on {formatRateDate(change.on)}, from {change.from.label.toLowerCase()} {formatRate(change.from.rate)}.
+      </span>
+      <span className="block">Reason: {change.reason}</span>
+      {!!change.attachments?.length && <span className="block">Attachments: {change.attachments.map((a) => a.name).join(', ')}</span>}
+    </span>
+  );
+}
+
+/* ── Change rate (Mahad, 2 Dec 2026, as Purchase Orders has it) ── */
+type RateChoice = 'company' | 'other' | 'entered';
+
+function ChangeRateMenu({
+  currency,
+  rateDate,
+  choice,
+  onPick,
+}: {
+  currency: string;
+  rateDate: string;
+  choice: RateChoice;
+  onPick: (c: RateChoice) => void;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const company = docRateQuote(currency, rateDate, COMPANY_RATE_TYPE);
+  const other = docRateQuote(currency, rateDate, OTHER_RATE_TYPE);
+  const options: { id: RateChoice; label: string; rate: number | null; disabled?: boolean }[] = [
+    { id: 'company', label: `${RATE_TYPE_LABEL[COMPANY_RATE_TYPE]} (company rate)`, rate: company.rate },
+    { id: 'other', label: RATE_TYPE_LABEL[OTHER_RATE_TYPE], rate: other.rate, disabled: other.rate == null },
+    { id: 'entered', label: 'Enter rate', rate: null },
+  ];
+  return (
+    <Popover modal open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="inline-flex items-center gap-1 text-[11.5px] text-primary hover:underline underline-offset-2 cursor-pointer shrink-0"
+          style={{ fontWeight: 600 }}
+        >
+          Change rate
+          <ChevronDown className="w-3 h-3" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-[360px] p-1 rounded-lg z-[300]">
+        <div role="listbox" aria-label="Change rate">
+          {options.map((o) => {
+            const selected = o.id === choice;
+            return (
+              <button
+                key={o.id}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                disabled={o.disabled}
+                onClick={() => {
+                  setOpen(false);
+                  onPick(o.id);
+                }}
+                className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-md text-left text-[12px] transition-colors ${
+                  o.disabled ? 'opacity-50 cursor-not-allowed' : selected ? 'bg-primary/[0.06] text-primary cursor-pointer' : 'hover:bg-slate-50 text-foreground cursor-pointer'
+                }`}
+              >
+                <span className="flex-1 min-w-0 truncate" style={{ fontWeight: selected ? 600 : 500 }}>{o.label}</span>
+                {o.id !== 'entered' && (
+                  <span className="shrink-0 text-[11px] text-slate-500 tabular-nums">{o.rate != null ? `1 ${currency} = ${shortBaseRate(o.rate)}` : 'Not set'}</span>
+                )}
+                {selected && <Check className="w-3.5 h-3.5 shrink-0" />}
+              </button>
+            );
+          })}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 /** Vendor invoiced / [Prepaid] / You pay in / Base equivalent / [FX variance] / Exchange rate. */
 export function InvoiceCurrencyBlock({
   currency,
@@ -151,6 +246,7 @@ export function InvoiceCurrencyBlock({
   pending,
   rateMissing,
   rateEdited,
+  rateChange,
   variance,
   payFrom,
   vendorInvoiceNumber,
@@ -165,7 +261,8 @@ export function InvoiceCurrencyBlock({
   const payInBase = isBaseCurrency(payFrom.currency);
   // Currency information (25 Nov 2026): what the vendor invoiced, the
   // currency you pay in (the pay-from account's, the account on hover), and
-  // the base equivalent, always shown.
+  // what you pay (2 Dec 2026, as Purchase Orders has it; it was the base
+  // equivalent).
   // What the vendor billed is fixed; only the base amount moves (Mahreen,
   // 27 Nov 2026, 6b). The create screen leaves these off.
   const rows: CurrencyBlockRow[] = [
@@ -182,13 +279,24 @@ export function InvoiceCurrencyBlock({
     code: payInBase ? BASE_CURRENCY : payFrom.currency.toUpperCase(),
     title: `From ${payFrom.label} (${payFrom.currency})${pending ? ", at today's rate until it's paid" : ''}`,
   });
-  rows.push({ label: 'Base equivalent', code: BASE_CURRENCY, amount: restBase, ...(baseNote && !pending ? { note: baseNote } : {}) });
+  // "You pay", as Purchase Orders has it (2 Dec 2026; it replaced "Base
+  // equivalent"): from a base account, the rest in base, "≈ ₨47,278.77",
+  // an estimate until it's paid at the bank's rate; from an account in the
+  // invoice's currency, the rest itself; from a third currency, the rest at
+  // today's direct rate, "≈ C$13,935.00".
+  const payCode = payFrom.currency.toUpperCase();
+  if (payInBase) {
+    rows.push({ label: 'You pay', code: BASE_CURRENCY, amount: restBase, approx: true, ...(baseNote && !pending ? { note: baseNote } : {}) });
+  } else if (payCode === code) {
+    rows.push({ label: 'You pay', code, amount: rest });
+  } else {
+    rows.push({ label: 'You pay', code: payCode, amount: r2(rest * accountDayRateOn(code, payCode, localTodayIso())), approx: true });
+  }
   const corporate = rateType === 'corporate' && rateDate ? corporateRateOn(code, rateDate) : undefined;
-  const rateTip =
-    rateType === 'mid'
+  const rateTip = rateEdited
+    ? `Entered on this invoice (${formatRateDate(rateDate)}, the ${dateLabel ?? 'posting date'})`
+    : rateType === 'mid'
       ? `The daily market rate on ${formatRateDate(rateDate)}, the ${dateLabel ?? 'posting date'} · ${RATE_PROVIDER}`
-      : rateEdited
-        ? `A corporate rate entered on this invoice (${formatRateDate(rateDate)})`
         : corporate
           ? `Corporate rate · Set by ${corporate.setBy} · In effect since ${formatRateDate(corporate.effectiveDate)}`
           : `Corporate rate on ${formatRateDate(rateDate)}, the ${dateLabel ?? 'posting date'}`;
@@ -198,6 +306,8 @@ export function InvoiceCurrencyBlock({
       currency={code}
       rateType={pending ? null : rateType}
       rateTip={rateTip}
+      rateEntered={!!rateEdited}
+      rateTag={!pending && rateChange ? <ChangedRateTag tip={changeTip(rateChange)} /> : null}
       rows={rows}
       variance={variance ? { amount: variance.amount, title: varianceRatesText(variance, dateLabel), tip: INVOICE_FX_VARIANCE_TITLE } : null}
       rate={
@@ -205,7 +315,7 @@ export function InvoiceCurrencyBlock({
           ? { rate: null, pendingText: 'Set when paid' }
           : rateMissing
             ? { rate: null, pendingText: 'No corporate rate for this date' }
-            : { rate, qualifier: rateNotReadYet(rateDate) ? futureRateNote(rateDate!) : qualifier ?? dateLabel }
+            : { rate, qualifier: rateNotReadYet(rateDate) && !rateEdited ? futureRateNote(rateDate!) : qualifier ?? dateLabel }
       }
       onViewConfig={onViewConfig}
     />
@@ -312,8 +422,8 @@ export function RateCard({
       </div>
       <div className="mt-1.5 flex items-start justify-between gap-3">
         <div className="text-[12px] text-slate-700 tabular-nums leading-5" style={{ fontWeight: 500 }}>
-          <div>1 {from} = {formatRate(rate)} {BASE_CURRENCY}</div>
-          <div className="text-slate-500" style={{ fontWeight: 400 }}>1 {BASE_CURRENCY} = {formatRate(1 / rate)} {from}</div>
+          <div>1 {from} = {shortBaseRate(rate)}</div>
+          <div className="text-slate-500" style={{ fontWeight: 400 }}>1 {BASE_CURRENCY} = {moneyPrefix(from).trim()}{formatRateShort(1 / rate)}</div>
         </div>
         {amount != null && amount > 0 && (
           <div className="text-right text-[11px] tabular-nums leading-5">
@@ -409,9 +519,12 @@ export interface InvoiceCurrencyConfigDialogProps {
   vendorInvoiceDate?: string;
   /** Read-only: open the invoice's edit screen, where currency and rate change. */
   onEdit?: () => void;
+  /** Change rate (2 Dec 2026): the invoice's change, if any. */
+  rateChange?: InvoiceRateChange | null;
   /** Editable: write the choice back to the form. `rateChanged` is false
-   *  when only the account changed (an edited invoice then keeps its rate). */
-  onSave?: (next: InvoiceCurrencyChoice & { rateChanged: boolean }) => void;
+   *  when only the account changed (an edited invoice then keeps its rate).
+   *  `rateChange`: Change rate's, null to clear it, undefined to keep it. */
+  onSave?: (next: InvoiceCurrencyChoice & { rateChanged: boolean; rateChange?: InvoiceRateChange | null }) => void;
 }
 
 export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogProps) {
@@ -438,6 +551,7 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
     vendorInvoiceDate,
     onEdit,
     onSave,
+    rateChange: savedChange = null,
   } = props;
 
   const [currency, setCurrency] = React.useState(value.currency);
@@ -446,6 +560,9 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
   const [accountId, setAccountId] = React.useState(value.payFromAccount);
   // An edited invoice keeps its rate until the user takes the day's instead.
   const [releaseHeld, setReleaseHeld] = React.useState(false);
+  // Change rate: why the rate changed, and optional proof.
+  const [reason, setReason] = React.useState('');
+  const [attachments, setAttachments] = React.useState<RateAttachment[]>([]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -454,14 +571,27 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
     setTyped(value.typedRate);
     setAccountId(value.payFromAccount);
     setReleaseHeld(false);
+    setReason('');
+    setAttachments([]);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const foreign = !isBaseCurrency(currency);
   const currencyChanged = currency !== value.currency;
   const sameRateChoice = !currencyChanged && rateType === value.rateType && (typed ?? null) === (value.typedRate ?? null);
   const useHeld = !readOnly && !!heldRate && sameRateChoice && !releaseHeld;
+  // A posting date after today (2 Dec 2026): its rate isn't read yet, so the
+  // rate field opens with today's rate, as an entered rate the user keeps or
+  // changes. It's not a Change rate: no reason, no "Changed" tag, and anyone
+  // editing the invoice can enter it. Still open for Eli: whether a future
+  // posting date is allowed at all.
+  const futureDay = !readOnly && foreign && !pending && !useHeld && rateNotReadYet(rateDay);
+  /** Today's rate of the company's type: a future day's quote is today's. */
+  const todaysRateText = (code: string) => {
+    const r = docRateQuote(code, rateDay, COMPANY_RATE_TYPE).rate;
+    return r != null ? String(r) : '';
+  };
   // The rate the draft would carry, exactly as the form works it out.
-  const quote: RateQuote = rateOn(currency, rateDay, rateType);
+  const quote: RateQuote = docRateQuote(currency, rateDay, rateType);
   const typedNum = typed != null && typed.trim() !== '' ? Number(typed) : null;
   const draftRate: number | null = readOnly && savedRate
     ? savedRate.rate
@@ -478,10 +608,7 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
     ? !!savedRate?.edited
     : useHeld
       ? !!heldRate?.edited
-      : rateType === 'corporate' && typedNum != null && typedNum !== quote.rate;
-  const overLimit =
-    !readOnly && !useHeld && foreign && edited && canEditRate && limitPct != null && quote.rate != null && typedNum != null &&
-    Math.abs(rateChangePct(typedNum, quote.rate)) > limitPct + 1e-9;
+      : futureDay || (rateType === 'corporate' && typedNum != null && typedNum !== quote.rate);
   const missing = !readOnly && foreign && !pending && draftRate == null;
   // No corporate rate on the day, and this role can't type one.
   const blockedNoRate = !readOnly && !useHeld && foreign && !pending && rateType === 'corporate' && !canEditRate && quote.rate == null;
@@ -514,7 +641,39 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
   const accountChanged = effectiveAccountId !== value.payFromAccount;
   const rateChanged = !sameRateChoice || (releaseHeld && !!heldRate);
   const dirty = !readOnly && (rateChanged || accountChanged);
-  const canSave = dirty && !missing && !overLimit && !blockedNoRate;
+
+  // Change rate against what the invoice has: anything but the company rate
+  // is a change for this invoice, which needs a reason and warns past the
+  // role's limit from the day's daily market rate.
+  const entered = rateType === 'corporate' && typed != null;
+  const rateDirty = !readOnly && !pending && foreign && rateChanged && !currencyChanged;
+  const changedDraft = futureDay ? false : rateDirty ? entered || rateType !== COMPANY_RATE_TYPE : !!savedChange;
+  const needsReason = rateDirty && changedDraft;
+  const midOnDay = foreign ? rateOn(currency, draftDate, 'mid').rate : null;
+  // A future day's daily market rate is today's, so this also checks an
+  // entered rate for a future posting date against today's.
+  const variancePct = (changedDraft || futureDay) && draftRate != null && midOnDay ? ((draftRate - midOnDay) / midOnDay) * 100 : null;
+  const pastLimit = variancePct != null && limitPct != null && Math.abs(variancePct) > limitPct + 1e-9;
+  const choice: RateChoice = entered ? 'entered' : rateType === COMPANY_RATE_TYPE ? 'company' : 'other';
+  const pickChoice = (c: RateChoice) => {
+    setReleaseHeld(true);
+    if (c === 'entered') {
+      setRateType('corporate');
+      setTyped((t) => t ?? (draftRate != null ? String(draftRate) : ''));
+      return;
+    }
+    setRateType(c === 'company' ? COMPANY_RATE_TYPE : OTHER_RATE_TYPE);
+    setTyped(null);
+  };
+  const typedOk = !entered || (typedNum != null && typedNum > 0);
+  // The rate the invoice had before the change: its kept rate, its typed one, or the day's.
+  const fromRate =
+    heldRate?.rate ??
+    (value.rateType === 'corporate' && value.typedRate != null && Number(value.typedRate) > 0
+      ? Number(value.typedRate)
+      : docRateQuote(value.currency, rateDay, value.rateType).rate) ??
+    0;
+  const canSave = dirty && !missing && !blockedNoRate && typedOk && (!needsReason || reason.trim() !== '');
 
   const save = () => {
     if (readOnly || !dirty) {
@@ -528,6 +687,19 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
       typedRate: rateType === 'corporate' ? typed : null,
       payFromAccount: effectiveAccountId,
       rateChanged,
+      rateChange: currencyChanged
+        ? null
+        : !rateDirty
+          ? undefined
+          : changedDraft
+            ? {
+                reason: reason.trim(),
+                by: INVOICE_ACTOR,
+                on: new Date().toISOString(),
+                from: { rate: fromRate, label: rateLabel(value.rateType, value.rateType === 'corporate' && value.typedRate != null) },
+                ...(attachments.length ? { attachments: attachments.map(({ name, size, type }) => ({ name, size, type })) } : {}),
+              }
+            : null,
     });
     onOpenChange(false);
   };
@@ -535,10 +707,12 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
   const reset = () => {
     const def = source.kind === 'po' ? source.currency ?? value.currency : vendorDefault;
     setCurrency(def);
-    setRateType('mid');
+    setRateType(COMPANY_RATE_TYPE);
     setTyped(null);
     setAccountId(eligiblePayFromId(null, def));
     setReleaseHeld(true);
+    setReason('');
+    setAttachments([]);
   };
 
   // "Daily market rate · Open Exchange Rates", "Corporate rate · Set by
@@ -582,21 +756,53 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
   // "Rate on posting date: …"; 27 Nov 2026: no time of day).
   const rateDateLine = rateAsOfLine(draftType, draftDate, rateOn(currency, draftDate, 'corporate').effectiveDate, edited);
 
-  // Receiving's side of the variance, one line per receipt (Mahreen,
-  // 27 Nov 2026, 6c), oldest first.
-  const receivedLines = variance ? [...variance.rest].sort((a, b) => a.date.localeCompare(b.date)) : [];
-  // "On AED 9,920.00, the part not prepaid. The posting date is the vendor's
-  // invoice date. A negative amount means this invoice costs more in your
-  // base currency. Posts when the invoice posts." (Mahreen's helper, in the
-  // invoice's own figures.)
-  // "On AED 9,920.00, the part not prepaid. Posts when the invoice posts."
-  // (1 Dec 2026: the sign's meaning is the line above it now.)
+  // Receiving's side of the variance (Mahreen, 27 Nov 2026, 6c): one row per
+  // receipt with its date, number, rate and amount in base (2 Dec 2026),
+  // oldest first. A receipt's lines are one row.
+  const receiptRows = React.useMemo(() => {
+    if (!variance) return [];
+    const groups = new Map<string, { grn?: string; date: string; rate: number; base: number }>();
+    for (const l of variance.received) {
+      const key = `${l.grnNumber ?? ''}|${l.date}|${l.rate}`;
+      const g = groups.get(key) ?? { grn: l.grnNumber, date: l.date, rate: l.rate, base: 0 };
+      g.base += l.base;
+      groups.set(key, g);
+    }
+    return [...groups.values()].sort((a, b) => a.date.localeCompare(b.date) || (a.grn ?? '').localeCompare(b.grn ?? ''));
+  }, [variance]);
+  // More than 3 receipts fold into "{count} receipts", which opens the list.
+  const RECEIPTS_SHOWN = 3;
+  const receiptsFold = receiptRows.length > RECEIPTS_SHOWN;
+  const [receiptsOpen, setReceiptsOpen] = React.useState(false);
+  React.useEffect(() => {
+    if (open) setReceiptsOpen(false);
+  }, [open]);
+  const receiptsBase = receiptRows.reduce((s, r) => s + r.base, 0);
+  const receiptRates = receiptRows.map((r) => r.rate);
+  const hasPrepaid = !!variance && variance.prepaidGoods.length > 0;
+  // "Includes the prepaid part, which uses the prepayment's rate. A negative
+  // amount means this invoice costs more in your base currency. Posts when
+  // the invoice posts." (2 Dec 2026: Mahreen's sentence on the sign is back
+  // with the sign, now the "This invoice costs more…" line is gone.)
   const varianceHelper = variance
     ? [
-        `On ${formatMoney(variance.restForeign, currency)}${variance.prepaidGoods.length > 0 ? ', the part not prepaid' : ''}.`,
+        hasPrepaid ? "Includes the prepaid part, which uses the prepayment's rate." : null,
+        'A negative amount means this invoice costs more in your base currency.',
         posted ? 'Posted with the invoice.' : 'Posts when the invoice posts.',
-      ].join(' ')
+      ]
+        .filter(Boolean)
+        .join(' ')
     : '';
+  const receiptRow = (g: (typeof receiptRows)[number], i: number, nested = false) => (
+    <tr key={`${g.grn ?? ''}-${g.date}-${g.rate}`} className={i > 0 || nested ? 'border-t border-[#F1F5F9]' : undefined} style={nested ? { backgroundColor: '#FCFDFE' } : undefined}>
+      <td className={`py-2 align-top ${nested ? 'pl-8 pr-3' : 'px-3'}`}>
+        <p className="text-[12px] text-slate-700" style={{ fontWeight: 500 }}>Received · {formatRateDate(g.date)}</p>
+        {g.grn && <p className="text-[10.5px] text-slate-400">{g.grn}</p>}
+      </td>
+      <td className="px-3 py-2 text-[12px] text-slate-700 tabular-nums align-top whitespace-nowrap">1 {currency} = {shortBaseRate(g.rate)}</td>
+      <td className="px-3 py-2 text-[12px] text-slate-700 tabular-nums text-right align-top whitespace-nowrap">{formatMoney(g.base, BASE_CURRENCY)}</td>
+    </tr>
+  );
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -635,7 +841,10 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
                     value={currency}
                     onChange={(c) => {
                       setCurrency(c);
-                      setTyped(null);
+                      if (rateNotReadYet(rateDay) && !pending && !isBaseCurrency(c)) {
+                        setRateType('corporate');
+                        setTyped(todaysRateText(c));
+                      } else setTyped(null);
                     }}
                     ariaLabel="Vendor invoiced currency"
                     className="!mt-0 !h-10"
@@ -683,12 +892,9 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
             />
           </Section>
 
-          <Section label="Base equivalent">
-            {/* "≈" only before it posts (1 Dec 2026): a posted invoice's base
-                amount is fixed at its own rate. */}
-            <AmountBox text={`${foreign && !posted ? '≈ ' : ''}${formatMoney(restBase, BASE_CURRENCY)} ${BASE_CURRENCY}`} />
-            {foreign && pending && <p className="text-[11px] text-slate-500 leading-relaxed">At today's rate, until the pre-invoice is paid.</p>}
-          </Section>
+          {/* No Base equivalent here (2 Dec 2026, as Purchase Orders has it):
+              the base amount shows in the invoice's Currency information and
+              on the invoices list. */}
 
           {foreign && (
             <Section
@@ -697,16 +903,14 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
                 /* Daily market rate | Corporate rate, then Compare rates, the
                    same as POs (1 Dec 2026; it replaced the rate info hover). */
                 <span className="inline-flex items-center gap-1">
-                  {readOnly || pending ? (
-                    !pending && <RateTypeChip type={draftType} />
+                  {!pending && changedDraft && <ChangedRateTag tip={!rateDirty && savedChange ? changeTip(savedChange) : undefined} />}
+                  {/* Change rate, only for a role allowed to change an
+                      invoice's rate (2 Dec 2026); everyone else sees the
+                      rate type. */}
+                  {readOnly || pending || !canEditRate || currencyChanged || futureDay ? (
+                    !pending && <RateTypeChip type={draftType} entered={readOnly ? !!savedRate?.edited : entered} />
                   ) : (
-                    <RateTypeToggle
-                      value={rateType}
-                      onChange={(t) => {
-                        setRateType(t);
-                        setTyped(null);
-                      }}
-                    />
+                    <ChangeRateMenu currency={currency} rateDate={rateDay} choice={choice} onPick={pickChoice} />
                   )}
                   <CompareRatesLink currency={currency} selected={draftType} />
                 </span>
@@ -719,29 +923,30 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
                 </p>
               ) : (
                 <>
-                  {/* No typed corporate rate (1 Dec 2026): corporate rates are set only in
-                    Currency & Exchange Rates; the document uses the one in effect. */}
+                  {/* Corporate rates are set only in Currency & Exchange Rates (1 Dec
+                    2026). A rate typed with Change rate (2 Dec 2026) is this invoice's
+                    own, never a corporate rate. */}
                   {/* The rate card (POCurrencyConfig's): type and source, the
                       rate and its inverse, then the date line. No lock on the
                       rate (25 Nov 2026). */}
                   <div className="rounded-lg border border-slate-200 bg-white px-3 py-2.5">
                     <div className="flex items-center gap-1.5 text-[11px] min-w-0">
-                      <span className="inline-block w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: RATE_HEX[draftType] }} />
-                      <span className="shrink-0" style={{ color: RATE_HEX[draftType], fontWeight: 600 }}>{RATE_TYPE_LABEL[draftType]}</span>
+                      <span className="inline-block w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: edited ? '#475569' : RATE_HEX[draftType] }} />
+                      <span className="shrink-0" style={{ color: edited ? '#475569' : RATE_HEX[draftType], fontWeight: 600 }}>{rateLabel(draftType, edited)}</span>
                       <span className="text-slate-500 min-w-0">· {linkProvider(rateSource)}</span>
                     </div>
                     <div className="mt-1.5 text-[12px] text-slate-700 tabular-nums leading-5" style={{ fontWeight: 500 }}>
                       {draftRate != null ? (
                         <>
-                          <div>1 {currency} = {formatRate(draftRate)} {BASE_CURRENCY}</div>
-                          <div className="text-slate-500" style={{ fontWeight: 400 }}>1 {BASE_CURRENCY} = {formatRate(1 / draftRate)} {currency}</div>
+                          <div>1 {currency} = {shortBaseRate(draftRate)}</div>
+                          <div className="text-slate-500" style={{ fontWeight: 400 }}>1 {BASE_CURRENCY} = {moneyPrefix(currency).trim()}{formatRateShort(1 / draftRate)}</div>
                         </>
                       ) : (
                         <div className="text-slate-400" style={{ fontWeight: 400 }}>No rate yet</div>
                       )}
                     </div>
                     <div className="mt-1.5 flex items-center gap-1.5 flex-wrap text-[10.5px] text-slate-400 tabular-nums">
-                      <span>{rateNotReadYet(draftDate) ? futureRateNote(draftDate) : rateDateLine}</span>
+                      <span>{rateNotReadYet(draftDate) && !edited ? futureRateNote(draftDate) : rateDateLine}</span>
                       {poCompare && draftRate != null && (
                         <>
                           <span>·</span>
@@ -750,6 +955,10 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
                       )}
                     </div>
                   </div>
+                  {/* Change rate (2 Dec 2026): what a changed rate touches. */}
+                  {changedDraft && (
+                    <p className="text-[11px] text-slate-500 leading-relaxed">Used on this invoice only. Your company's rates don't change.</p>
+                  )}
                   {keptFromEarlier && heldRate && (
                     <p className="text-[11px] text-slate-500 leading-relaxed">
                       The invoice keeps its rate from {formatRateDate(heldRate.rateDate)}.{' '}
@@ -763,12 +972,52 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
                       </button>
                     </p>
                   )}
-                  {(overLimit || blockedNoRate || missing) && (
+                  {futureDay && (
+                    <p className="flex items-start gap-1.5 text-[11px] text-amber-800 leading-relaxed">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
+                      {futureRateWarning(rateDay)}
+                    </p>
+                  )}
+                  {entered && !readOnly && (futureDay || (canEditRate && !currencyChanged)) && (
+                    <label className="flex items-center gap-2 text-[12px] text-slate-600">
+                      <span className="shrink-0 tabular-nums">1 {currency} = {moneyPrefix(BASE_CURRENCY)}</span>
+                      <input
+                        inputMode="decimal"
+                        value={typed ?? ''}
+                        onChange={(e) => setTyped(e.target.value.replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1'))}
+                        aria-label={`Rate, ${BASE_CURRENCY} per 1 ${currency}`}
+                        className="h-8 w-[140px] px-2.5 rounded-md border border-border bg-white text-[12.5px] tabular-nums outline-none focus:border-primary focus:ring-1 focus:ring-primary/20"
+                      />
+                    </label>
+                  )}
+                  {pastLimit && variancePct != null && (
+                    <p className="flex items-start gap-1.5 text-[11px] text-amber-800 leading-relaxed">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
+                      This rate is {Math.abs(variancePct).toFixed(2)}% {variancePct > 0 ? 'higher' : 'lower'} than{' '}
+                      {futureDay ? "today's daily market rate" : `the daily market rate for ${formatRateDate(draftDate)}`}.
+                    </p>
+                  )}
+                  {needsReason && (
+                    <label className="block">
+                      <span className="block text-[11px] text-slate-600 mb-1" style={{ fontWeight: 600 }}>
+                        Reason <span className="text-red-500">*</span>
+                      </span>
+                      <textarea
+                        value={reason}
+                        onChange={(e) => setReason(e.target.value)}
+                        placeholder="Enter a reason..."
+                        rows={2}
+                        className="w-full px-2.5 py-1.5 rounded-md border border-border bg-white text-[12px] outline-none resize-none focus:border-primary focus:ring-1 focus:ring-primary/20"
+                      />
+                    </label>
+                  )}
+                  {/* Switched to the other rate type or a rate typed: optional
+                      proof, as Partners attaches files (2 Dec 2026). */}
+                  {needsReason && <RateAttachments files={attachments} onChange={setAttachments} />}
+                  {(blockedNoRate || (missing && !entered)) && (
                     <p className="flex items-center gap-1 text-[11px] text-red-500" style={{ fontWeight: 500 }}>
                       <AlertCircle className="w-3 h-3 shrink-0" />
-                      {overLimit && limitPct != null
-                        ? `More than ±${limitPct}% from the corporate rate, your limit.`
-                        : blockedNoRate || (rateType === 'corporate' && quote.rate == null)
+                      {blockedNoRate || (rateType === 'corporate' && quote.rate == null)
                           ? // Corporate rates are set only in Currency & Exchange Rates (1 Dec 2026).
                             `No corporate rate for ${currency} on ${formatRateDate(draftDate)}. Finance sets corporate rates in Currency & Exchange Rates; use the daily market rate.`
                           : 'No rate for this date.'}
@@ -784,61 +1033,131 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
               Touchpoints Map, Receiving 4). */}
           {variance && (
             <Section label="FX variance">
-              <div className="rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-[12px] tabular-nums">
-                {variance.restForeign > 0.004 ? (
-                  /* Both rates and the posting date, so the sign explains
-                     itself (Mahreen, 27 Nov 2026, 6c; Eli's ruling, 26 Nov
-                     2026): what receiving booked, what the bill posts at,
-                     then the signed variance (+ gain green, − loss red). */
-                  <div className="space-y-1.5">
-                    {receivedLines.map((l, i) => (
-                      <div key={`${l.date}-${i}`} className="flex items-center justify-between gap-3">
-                        <span className="text-slate-500 min-w-0 truncate">Received · {formatRateDate(l.date)}</span>
-                        <span className="text-slate-700 shrink-0">1 {currency} = {shortBaseRate(l.rate)} · {formatMoney(l.base, BASE_CURRENCY)}</span>
-                      </div>
-                    ))}
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-slate-500 min-w-0 truncate">
-                        Invoiced · {dateLabel ? `${dateLabel.charAt(0).toUpperCase()}${dateLabel.slice(1)} ` : ''}{formatRateDate(draftDate)}
-                      </span>
-                      <span className="text-slate-700 shrink-0">1 {currency} = {shortBaseRate(variance.invoiceRate)} · {formatMoney(variance.restAtInvoice, BASE_CURRENCY)}</span>
-                    </div>
-                    <div className="pt-1.5 border-t border-[#EEF2F6] flex items-center justify-between gap-3">
-                      <span className="text-slate-800" style={{ fontWeight: 600 }}>FX variance</span>
-                      {/* No sign (1 Dec 2026): the line under it says which way. */}
-                      <span className="shrink-0" style={{ fontWeight: 700, color: varianceHex(variance.amount) }}>{formatMoney(Math.abs(variance.amount), BASE_CURRENCY)}</span>
-                    </div>
-                    {gainLossOf(variance.amount) !== 'none' && (
-                      <p className="text-[11px] leading-relaxed" style={{ color: varianceHex(variance.amount), fontVariantNumeric: 'normal' }}>
-                        This invoice costs {variance.amount < 0 ? 'more' : 'less'} in your base currency than when it was received.
-                      </p>
-                    )}
-                    <p className="text-[11px] text-slate-500 leading-relaxed" style={{ fontVariantNumeric: 'normal' }}>{varianceHelper}</p>
-                  </div>
-                ) : (
-                  <p className="text-[11px] text-slate-500 leading-relaxed">
-                    The prepayment covers all the goods at the rate it was paid at, so there's no FX variance.
-                  </p>
-                )}
+              {/* Both rates and the posting date, so the sign explains itself
+                  (Mahreen, 27 Nov 2026, 6c; Eli's ruling, 26 Nov 2026), in
+                  Partners' table pattern (PaymentTermCurrencyTable): what
+                  receiving booked, receipt by receipt; what clears it, the
+                  prepayment at its rate and the rest at the invoice's; then
+                  the variance, split Not prepaid · Prepaid when part was
+                  prepaid (2 Dec 2026). */}
+              <div className="space-y-1.5 text-[12px] tabular-nums">
+                <div className="rounded-xl border border-[#E8ECF1] bg-white overflow-hidden">
+                  <table className="w-full border-collapse">
+                    <thead>
+                      <tr className="bg-[#FAFBFC] border-b border-[#E8ECF1]">
+                        <th className="px-3 py-2 text-[11px] text-slate-500 text-left" style={{ fontWeight: 600 }}>Booked</th>
+                        <th className="px-3 py-2 text-[11px] text-slate-500 text-left" style={{ fontWeight: 600 }}>Rate</th>
+                        <th className="px-3 py-2 text-[11px] text-slate-500 text-right" style={{ fontWeight: 600 }}>In {BASE_CURRENCY}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {receiptsFold ? (
+                        <>
+                          <tr>
+                            <td className="px-3 py-2 align-top">
+                              <button
+                                type="button"
+                                onClick={() => setReceiptsOpen((o) => !o)}
+                                aria-expanded={receiptsOpen}
+                                className="group inline-flex items-start gap-1.5 text-left cursor-pointer"
+                              >
+                                <ChevronRight
+                                  className={`w-3.5 h-3.5 mt-px shrink-0 text-slate-400 transition-transform group-hover:text-slate-600 ${receiptsOpen ? 'rotate-90' : ''}`}
+                                />
+                                <span>
+                                  <span className="block text-[12px] text-primary group-hover:underline underline-offset-2" style={{ fontWeight: 600 }}>
+                                    {receiptRows.length} receipts
+                                  </span>
+                                  <span className="block text-[10.5px] text-slate-400">
+                                    {formatRateDate(receiptRows[0].date)} to {formatRateDate(receiptRows[receiptRows.length - 1].date)}
+                                  </span>
+                                </span>
+                              </button>
+                            </td>
+                            <td className="px-3 py-2 text-[12px] text-slate-700 tabular-nums align-top whitespace-nowrap">
+                              {Math.min(...receiptRates) === Math.max(...receiptRates) ? (
+                                <>1 {currency} = {shortBaseRate(receiptRates[0])}</>
+                              ) : (
+                                <>
+                                  1 {currency} = {shortBaseRate(Math.min(...receiptRates))} to {shortBaseRate(Math.max(...receiptRates))}
+                                </>
+                              )}
+                            </td>
+                            <td className="px-3 py-2 text-[12px] text-slate-700 tabular-nums text-right align-top whitespace-nowrap">
+                              {formatMoney(receiptsBase, BASE_CURRENCY)}
+                            </td>
+                          </tr>
+                          {receiptsOpen && receiptRows.map((g, i) => receiptRow(g, i, true))}
+                        </>
+                      ) : (
+                        receiptRows.map((g, i) => receiptRow(g, i))
+                      )}
+                      {variance.prepaidGoods.map((p, i) => (
+                        <tr key={`${p.invoiceNumber}-${i}`} className={i === 0 ? 'border-t border-[#E8ECF1]' : 'border-t border-[#F1F5F9]'}>
+                          <td className="px-3 py-2 align-top">
+                            <p className="text-[12px] text-slate-700" style={{ fontWeight: 500 }}>
+                              Prepaid{p.rateDate ? ` · ${formatRateDate(p.rateDate)}` : ''}
+                            </p>
+                            <p className="text-[10.5px] text-slate-400">{p.invoiceNumber}</p>
+                          </td>
+                          <td className="px-3 py-2 text-[12px] text-slate-700 tabular-nums align-top whitespace-nowrap">1 {currency} = {shortBaseRate(p.rate)}</td>
+                          <td className="px-3 py-2 text-[12px] text-slate-700 tabular-nums text-right align-top whitespace-nowrap">{formatMoney(p.base, BASE_CURRENCY)}</td>
+                        </tr>
+                      ))}
+                      {variance.restForeign > 0.004 && (
+                        <tr className={hasPrepaid ? 'border-t border-[#F1F5F9]' : 'border-t border-[#E8ECF1]'}>
+                          <td className="px-3 py-2 text-[12px] text-slate-700" style={{ fontWeight: 500 }}>
+                            Invoiced · {dateLabel ? `${dateLabel.charAt(0).toUpperCase()}${dateLabel.slice(1)} ` : ''}{formatRateDate(draftDate)}
+                          </td>
+                          <td className="px-3 py-2 text-[12px] text-slate-700 tabular-nums whitespace-nowrap">1 {currency} = {shortBaseRate(variance.invoiceRate)}</td>
+                          <td className="px-3 py-2 text-[12px] text-slate-700 tabular-nums text-right whitespace-nowrap">{formatMoney(variance.restAtInvoice, BASE_CURRENCY)}</td>
+                        </tr>
+                      )}
+                    </tbody>
+                    <tfoot>
+                      {/* Not prepaid · Prepaid, signed so they add up to the
+                          total (2 Dec 2026). */}
+                      {hasPrepaid &&
+                        ([
+                          ['Not prepaid', variance.restAmount],
+                          ['Prepaid', variance.prepaidAmount],
+                        ] as const).map(([label, amount], i) => (
+                          <tr key={label} className={`bg-[#FAFBFC] ${i === 0 ? 'border-t border-[#E8ECF1]' : ''}`}>
+                            <td colSpan={2} className="px-3 pt-2 pb-0.5 text-[12px] text-slate-600">{label}</td>
+                            <td className="px-3 pt-2 pb-0.5 text-[12px] tabular-nums text-right whitespace-nowrap" style={{ fontWeight: 500, color: varianceHex(amount) }}>
+                              {signedVariance(amount)}
+                            </td>
+                          </tr>
+                        ))}
+                      <tr className={`bg-[#FAFBFC] border-t ${hasPrepaid ? 'border-[#EEF2F6]' : 'border-[#E8ECF1]'}`}>
+                        <td colSpan={2} className="px-3 py-2 text-[12px] text-slate-800" style={{ fontWeight: 600 }}>FX variance</td>
+                        {/* Signed again (2 Dec 2026): the line that said which
+                            way ("This invoice costs more…") was removed. */}
+                        <td className="px-3 py-2 text-[12px] tabular-nums text-right whitespace-nowrap" style={{ fontWeight: 700, color: varianceHex(variance.amount) }}>
+                          {signedVariance(variance.amount)}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+                <p className="text-[11px] text-slate-500 leading-relaxed" style={{ fontVariantNumeric: 'normal' }}>{varianceHelper}</p>
               </div>
             </Section>
           )}
         </div>
 
         <div className="flex items-center justify-between gap-2 border-t border-[#EEF2F6] bg-white px-5 py-3">
-          {readOnly ? (
-            <span />
-          ) : (
-            <button
-              type="button"
-              onClick={reset}
-              className="inline-flex items-center gap-1.5 text-[11.5px] text-slate-500 hover:text-slate-800 cursor-pointer"
-              style={{ fontWeight: 500 }}
-            >
-              <RotateCcw className="w-3 h-3" />
-              Reset
-            </button>
-          )}
+          {/* Reset as Purchase Orders has it: always there, off when read-only. */}
+          <button
+            type="button"
+            onClick={reset}
+            disabled={readOnly}
+            className="inline-flex items-center gap-1.5 text-[11.5px] text-slate-500 hover:text-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            style={{ fontWeight: 500 }}
+          >
+            <RotateCcw className="w-3 h-3" />
+            Reset
+          </button>
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -867,7 +1186,7 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
               <button
                 type="button"
                 onClick={save}
-                disabled={dirty && !canSave}
+                disabled={!canSave}
                 className="inline-flex h-9 items-center rounded-lg px-4 text-[12.5px] font-semibold text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 style={{ backgroundColor: '#0A77FF' }}
               >

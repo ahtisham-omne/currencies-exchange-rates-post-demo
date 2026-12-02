@@ -1392,11 +1392,11 @@ export default function PurchaseOrdersListing({ initialTopTab }: PurchaseOrdersL
           </span>
         );
       case "baseEquivalent": {
-        const foreign = !isBaseCurrency(item.currency ?? BASE_CURRENCY);
         return (
           <span
             className="block whitespace-nowrap text-right tabular-nums"
-            style={{ ...s.cellText, color: foreign ? "hsl(var(--muted-foreground))" : "rgb(30, 41, 59)" }}
+            // Black, foreign or not (Mahad, 2 Dec 2026: no grey on converted amounts).
+            style={{ ...s.cellText, color: "rgb(30, 41, 59)" }}
           >
             <BaseMoney value={item.amount ?? 0} currency={item.currency} fx={item.fx} dateLabel="PO date" role="Vendor currency">
               {formatMoney(item.baseAmount ?? 0, BASE_CURRENCY)}

@@ -518,8 +518,15 @@ export interface RMAGLRates {
   /** PKR per one unit on the receiving day (each receipt's, blended). */
   receivingRate: number;
   /** PKR per one unit the vendor settles at: today's of the configured type
-   *  while the return is open, the settlement day's once settled. */
+   *  while the return is open, the settlement day's once settled. Since
+   *  2 Dec 2026 the ship date's: the rate the return is booked at. */
   settleRate: number;
+  /** A bill not paid yet: the part of what comes back that clears it, and
+   *  its rate (2 Dec 2026). Absent: none. */
+  billShare?: number;
+  billRate?: number;
+  /** Each refund that landed, at the bank's rate. */
+  refunds?: { id: string; amount: number; date: string; rate: number; fx: number }[];
 }
 
 /** The FX variance on what the vendor settles, split between the payable (the
@@ -542,16 +549,22 @@ export function rmaFxVariance(parts: RMASettlementParts, base: RMASettlementBase
   return fxVarianceSplit(parts, base, settleRate).total;
 }
 
+/** The cash the vendor owes back. */
+const cashDue = (parts: RMASettlementParts) => parts.settlesCash;
+
 /** Ordered journal entries for a return, in PKR. Empty while the return is a
  *  draft, since nothing is committed to post yet.
  *
- *  1 · Goods ship back: 1255 ← 1200 Inventory, at the receiving rate.
+ *  1 · Goods ship back: 1255 ← 1200 Inventory, at the receiving rate (the
+ *      cost they came in at).
  *  2 · Vendor settles: clears 1255 at the receiving rate, against the payable
- *      (credit note) and the refund receivable, with agreed charges and any
- *      short-payment loss beside them.
- *      Vendor refunds cash: the receivable clears into the bank.
- *  3 · FX variance: what was settled, at the settlement rate less the
- *      receiving rate, to FX Gain (+) or FX Loss (−).
+ *      (a bill not paid yet, at the bill's rate) and the refund receivable or
+ *      vendor credit (at the ship date's rate, the rate the return is booked
+ *      at), with agreed charges (a restocking fee, at the return's rate) and
+ *      any short-payment loss beside them. The gap is the currency gain or
+ *      loss, in the same entry (2 Dec 2026; it was a step of its own).
+ *      Vendor refunds cash: each refund lands at the bank's rate and clears
+ *      the receivable at the booked rate; the gap is its gain or loss.
  *  4 · Accrual reversed: 2150 AP Accrual at the receiving rate, no FX.
  *  Then a replacement or a write-off where the return ends that way. */
 export function buildRMAGLEntries(rma: RMA, rates: RMAGLRates): GLEntry[] {
@@ -602,32 +615,52 @@ export function buildRMAGLEntries(rma: RMA, rates: RMAGLRates): GLEntry[] {
   }
 
   // ── 2 · Vendor settles ──────────────────────────────────────────────
+  // Foreign: the payable for a bill not paid yet drops at the bill's rate;
+  // the refund receivable, a credit on paid goods and a restocking fee at
+  // the booked rate (the ship date's); 1255 clears at the receiving rate; the
+  // gap is the currency gain or loss (2 Dec 2026).
+  const booked = foreign ? rates.settleRate : 1;
+  const billRate = foreign ? rates.billRate ?? r : 1;
+  const billShare = foreign ? Math.min(parts.settlesCredit, rates.billShare ?? parts.settlesCredit) : parts.settlesCredit;
+  const creditOther = round2(parts.settlesCredit - billShare);
   const invoiced = round2(parts.settles + parts.charges + parts.loss);
   if (invoiced > 0.004) {
     const postings: GLPosting[] = [];
-    if (base.settlesCredit > 0.004)
-      postings.push({ account: GL_ACCOUNTS.apTrade, debit: base.settlesCredit, doc: parts.settlesCredit });
-    if (base.settlesCash > 0.004)
-      postings.push({ account: GL_ACCOUNTS.vendorCredits, debit: base.settlesCash, doc: parts.settlesCash });
-    if (base.charges > 0.004) postings.push({ account: GL_ACCOUNTS.vendorCharges, debit: base.charges, doc: parts.charges });
-    if (base.loss > 0.004) postings.push({ account: GL_ACCOUNTS.settlementLoss, debit: base.loss, doc: parts.loss });
     const cleared = round2(base.settlesCredit + base.settlesCash + base.charges + base.loss);
+    const apDebit = foreign ? round2(toBase(billShare, billRate) + toBase(creditOther, booked)) : base.settlesCredit;
+    const cashDebit = foreign ? toBase(parts.settlesCash, booked) : base.settlesCash;
+    const chargesDebit = foreign ? toBase(parts.charges, booked) : base.charges;
+    if (apDebit > 0.004) postings.push({ account: GL_ACCOUNTS.apTrade, debit: apDebit, doc: parts.settlesCredit });
+    if (cashDebit > 0.004) postings.push({ account: GL_ACCOUNTS.vendorCredits, debit: cashDebit, doc: parts.settlesCash });
+    if (chargesDebit > 0.004) postings.push({ account: GL_ACCOUNTS.vendorCharges, debit: chargesDebit, doc: parts.charges });
+    if (base.loss > 0.004) postings.push({ account: GL_ACCOUNTS.settlementLoss, debit: base.loss, doc: parts.loss });
     postings.push({ account: GL_ACCOUNTS.inventoryAtVendor, credit: cleared, doc: invoiced });
+    const gap = round2(apDebit + cashDebit + chargesDebit + base.loss - cleared);
+    if (Math.abs(gap) >= 0.005) {
+      // Owed more in base than the stock cost: a gain (credit); less: a loss.
+      postings.push(gap > 0 ? { account: GL_ACCOUNTS.fxGain, credit: gap } : { account: GL_ACCOUNTS.fxLoss, debit: -gap });
+    }
     const said: string[] = [`Clears 1255${atReceiving}.`];
     if (parts.settlesCredit > 0.004 && parts.settlesCash > 0.004)
       said.push('The credit note lowers the payable, and the paid share is owed back as a refund.');
     else if (parts.settlesCredit > 0.004)
       said.push(
         parts.takesCreditOnPaid && parts.paid > 0.004
-          ? 'A credit note lowers the payable; what was already paid sits on the vendor account for a future invoice.'
+          ? `A credit note lowers the payable; what was already paid sits on the vendor account for a future invoice${foreign ? `, in ${code}. When it's used, any rate gap goes to currency gain or loss` : ''}.`
           : 'A credit note lowers the payable. No cash moves.',
       );
     else if (parts.settlesCash > 0.004) said.push('The invoice was already paid, so the credit is owed back as a refund.');
-    if (parts.charges > 0.004) said.push(`${formatMoney(parts.charges, code)} is kept back as agreed vendor charges.`);
+    if (foreign && billShare > 0.004) said.push(`The bill not paid yet drops by ${formatMoney(billShare, code)} at its rate, ${rateSentence(code, billRate)}.`);
+    if (foreign && round2(parts.settles - billShare) > 0.004)
+      said.push(`${formatMoney(round2(parts.settles - billShare), code)} is booked at the ship date's rate, ${rateSentence(code, booked)}.`);
+    if (parts.charges > 0.004)
+      said.push(`${formatMoney(parts.charges, code)} is kept back as agreed vendor charges${foreign ? ', at the return\'s rate' : ''}.`);
     if (parts.loss > 0.004)
       said.push(
         `They settled ${formatMoney(parts.settlesCash, code)} of ${formatMoney(round2(parts.settlesCash + parts.loss), code)} in cash, so the gap is a loss.`,
       );
+    if (Math.abs(gap) >= 0.005)
+      said.push(`It comes to ${formatMoney(Math.abs(gap), BASE_CURRENCY)} ${gap > 0 ? 'more' : 'less'} than the stock cost: a currency ${gap > 0 ? 'gain' : 'loss'}.`);
     entries.push({
       id: 'settle',
       title: `Vendor settles ${formatMoney(parts.settles, code)}`,
@@ -638,44 +671,44 @@ export function buildRMAGLEntries(rma: RMA, rates: RMAGLRates): GLEntry[] {
     });
   }
 
-  if (base.settlesCash > 0.004) {
-    entries.push({
-      id: 'refund',
-      title: 'Vendor refunds cash',
-      trigger: `Posts when the refund lands and clears the receivable${foreign ? ', at the receiving rate it was booked at' : ''}.`,
-      posted: refunded,
-      ...(refunded && rma.cashRefundedDate ? { date: rma.cashRefundedDate } : {}),
-      postings: [
-        { account: payFromAccount(rma), debit: base.settlesCash, doc: parts.settlesCash },
-        { account: GL_ACCOUNTS.vendorCredits, credit: base.settlesCash, doc: parts.settlesCash },
-      ],
-    });
-  }
-
-  // ── 3 · FX variance ─────────────────────────────────────────────────
-  if (foreign && parts.settles > 0.004) {
-    const fx = fxVarianceSplit(parts, base, rates.settleRate);
-    if (Math.abs(fx.total) >= 0.005) {
-      const gain = fx.total > 0;
-      const bank = payFromAccount(rma);
-      const sides: GLPosting[] = [];
-      const side = (account: GLAccount, amount: number) => {
-        if (Math.abs(amount) < 0.005) return;
-        sides.push(amount > 0 ? { account, debit: amount } : { account, credit: -amount });
-      };
-      side(GL_ACCOUNTS.apTrade, fx.onCredit);
-      side(bank, fx.onCash);
-      const postings: GLPosting[] = gain
-        ? [...sides, { account: GL_ACCOUNTS.fxGain, credit: fx.total }]
-        : [{ account: GL_ACCOUNTS.fxLoss, debit: -fx.total }, ...sides];
+  if (cashDue(parts) > 0.004) {
+    // Each refund at the bank's rate, against the receivable booked at the
+    // ship date's (2 Dec 2026): part refunds each have their own gain or loss.
+    const landed = foreign ? rates.refunds ?? [] : [];
+    const bank = payFromAccount(rma);
+    if (landed.length > 0) {
+      landed.forEach((refund, i) => {
+        const cash = toBase(refund.amount, refund.rate);
+        const clears = toBase(refund.amount, booked);
+        const gap = round2(cash - clears);
+        const postings: GLPosting[] = [
+          { account: bank, debit: cash, doc: refund.amount },
+          { account: GL_ACCOUNTS.vendorCredits, credit: clears, doc: refund.amount },
+        ];
+        if (Math.abs(gap) >= 0.005) postings.push(gap > 0 ? { account: GL_ACCOUNTS.fxGain, credit: gap } : { account: GL_ACCOUNTS.fxLoss, debit: -gap });
+        entries.push({
+          id: `refund-${refund.id}`,
+          title: landed.length > 1 ? `Vendor refunds ${formatMoney(refund.amount, code)} (${i + 1} of ${landed.length})` : 'Vendor refunds cash',
+          trigger: `Lands at the bank's rate, ${rateSentence(code, refund.rate)}, and clears the receivable at the ship date's, ${rateSentence(code, booked)}${
+            Math.abs(gap) >= 0.005 ? `: a currency ${gap > 0 ? 'gain' : 'loss'} of ${formatMoney(Math.abs(gap), BASE_CURRENCY)}` : ''
+          }.`,
+          posted: true,
+          date: refund.date,
+          postings,
+        });
+      });
+    } else {
+      const due = foreign ? toBase(parts.settlesCash, booked) : base.settlesCash;
       entries.push({
-        id: 'fx-variance',
-        baseOnly: true,
-        title: `FX variance · ${gain ? GL_ACCOUNTS.fxGain.name : GL_ACCOUNTS.fxLoss.name}`,
-        trigger: `${formatMoney(parts.settles, code)} settled at ${rateSentence(code, rates.settleRate)} against the receiving rate, ${rateSentence(code, r)}: ${formatMoney(Math.abs(fx.total), BASE_CURRENCY)} ${gain ? 'more' : 'less'} than booked, to ${gain ? GL_ACCOUNTS.fxGain.name : GL_ACCOUNTS.fxLoss.name}.`,
-        posted: settled,
-        ...(settled && rma.settledDate ? { date: rma.settledDate } : {}),
-        postings,
+        id: 'refund',
+        title: 'Vendor refunds cash',
+        trigger: `Posts when the refund lands and clears the receivable${foreign ? ", at the bank's rate against the ship date's; the gap is a currency gain or loss" : ''}.`,
+        posted: refunded,
+        ...(refunded && rma.cashRefundedDate ? { date: rma.cashRefundedDate } : {}),
+        postings: [
+          { account: bank, debit: due, doc: parts.settlesCash },
+          { account: GL_ACCOUNTS.vendorCredits, credit: due, doc: parts.settlesCash },
+        ],
       });
     }
   }

@@ -141,8 +141,11 @@ export function CompareRatesModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
+      {/* Opened from a currency configuration dialog (z-[210]), so its dim
+          and card sit above that dialog (2 Dec 2026). */}
       <DialogContent
-        className="p-0 gap-0 border-0 sm:max-w-[580px] w-[580px] !rounded-2xl overflow-hidden"
+        overlayClassName="z-[290]"
+        className="p-0 gap-0 border-0 sm:max-w-[580px] w-[580px] !rounded-2xl overflow-hidden z-[300]"
         onOpenAutoFocus={(e) => e.preventDefault()}
         onClick={stop}
         onPointerDown={stop}

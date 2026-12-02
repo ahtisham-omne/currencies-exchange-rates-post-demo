@@ -14,7 +14,7 @@ import { MoneyTrigger } from './Money';
  * The Line Items' "Show in: Customer Currency | Receive-in Currency" switch,
  * as Purchase Orders' PayInMoney: when the account the customer pays into is
  * in a third currency (a USD quote paid into the CAD account), each amount is
- * an estimate at today's direct rate (receiveCross): "≈ C$1,234.56", with the
+ * an estimate at today's direct rate (receiveCross): "C$1,234.56", with the
  * exchange icon, and on hover the quote's amount, the rate and the estimate
  * note. `children` replaces the figure (a whole-number copy of it). */
 export function PayInMoney({
@@ -48,8 +48,9 @@ export function PayInMoney({
   return (
     <HoverCard openDelay={200} closeDelay={80}>
       <HoverCardTrigger asChild>
+        {/* No "≈" after the exchange icon (Mahad, 2 Dec 2026). */}
         <MoneyTrigger className={className} style={style}>
-          ≈ {figure}
+          {figure}
         </MoneyTrigger>
       </HoverCardTrigger>
       <HoverCardContent

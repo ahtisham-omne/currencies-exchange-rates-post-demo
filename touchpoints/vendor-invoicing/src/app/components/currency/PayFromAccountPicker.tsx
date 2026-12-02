@@ -4,7 +4,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/app/components/ui/pop
 import type { PayFromAccount } from '@/app/data/mockPayments';
 import { formatMoney } from '@/app/currency/money';
 import { isBaseCurrency } from '@/app/currency/currencies';
-import { CurrencyFlag } from './CurrencyChip';
+import { CurrencyPill } from './CurrencyChip';
 import { AddBankAccountRow } from '@/app/components/payments/AddBankAccountRow';
 
 /* ── Pay-from account picker (Currency Touchpoints Map, 24 Nov 2026) ────
@@ -13,7 +13,26 @@ import { AddBankAccountRow } from '@/app/components/payments/AddBankAccountRow';
  * passes the accounts to list, in order (the document's currency first,
  * 27 Nov 2026, Mahreen 7d), and "Add a bank account" closes the list. Each
  * row is flag, label and code, with the balance in the account's currency.
- * Read-only shows it locked. */
+ * Read-only shows it locked.
+ * Drawn as Purchase Orders' PayFromPicker (Mahad, 2 Dec 2026): the account's
+ * icon, its label and a currency pill; each row the label, the pill, and
+ * the bank (or "Cash on hand") under it, with the balance.
+ * Record Payment's Pay From uses it too (2 Dec 2026, Vendor payments 8), the
+ * vendor's own account tagged "Vendor default" (`defaultId`). */
+
+/** "Vendor default", beside the vendor's own account. */
+function VendorDefaultTag() {
+  return (
+    <span
+      className="inline-flex items-center px-1.5 py-px rounded border text-[10px] shrink-0 whitespace-nowrap"
+      style={{ fontWeight: 600, color: '#475569', backgroundColor: '#F8FAFC', borderColor: '#E2E8F0' }}
+    >
+      Vendor default
+    </span>
+  );
+}
+
+const PICKER = 'h-10 w-full rounded-md px-2.5 flex items-center gap-1.5 text-[12px]';
 
 const iconFor = (a: Pick<PayFromAccount, 'type'>) => (a.type === 'cash' ? Banknote : a.type === 'card' ? Wallet : Landmark);
 
@@ -24,6 +43,7 @@ export function PayFromAccountPicker({
   readOnly = false,
   documentCurrency,
   ariaLabel = 'Pay from account',
+  defaultId,
 }: {
   value: string;
   /** The eligible accounts, in order. */
@@ -33,31 +53,31 @@ export function PayFromAccountPicker({
   /** The document's currency, to say which accounts convert. */
   documentCurrency: string;
   ariaLabel?: string;
+  /** The vendor's own account, tagged "Vendor default". */
+  defaultId?: string;
 }) {
   const [open, setOpen] = React.useState(false);
   const current = accounts.find((a) => a.id === value);
+  const CurrentIcon = current ? iconFor(current) : Landmark;
   const face = (
-    <span className="flex items-center gap-2 min-w-0">
+    <span className="flex items-center gap-1.5 min-w-0">
       {current ? (
         <>
-          <CurrencyFlag code={current.currency} size={16} />
-          <span className="truncate text-[12.5px]" style={{ fontWeight: 500 }}>{current.label}</span>
-          <span className="text-[11px] text-slate-500 shrink-0" style={{ fontWeight: 600 }}>· {current.currency}</span>
+          <CurrentIcon className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          <span className="truncate text-slate-700" style={{ fontWeight: 500 }}>{current.label}</span>
+          <CurrencyPill code={current.currency} party="Account" />
+          {current.id === defaultId && <VendorDefaultTag />}
         </>
       ) : (
-        <span className="text-slate-400 text-[12.5px]">Select account</span>
+        <span className="text-slate-400">Select account</span>
       )}
     </span>
   );
   if (readOnly) {
     return (
-      <div
-        className="h-10 w-full rounded-lg text-sm px-3 flex items-center justify-between gap-2 border border-slate-200 bg-slate-50 cursor-not-allowed"
-        aria-label={ariaLabel}
-        aria-readonly="true"
-      >
+      <div className={`${PICKER} border border-slate-200 bg-slate-50 cursor-not-allowed`} aria-label={ariaLabel} aria-readonly="true">
         {face}
-        <Lock className="w-3.5 h-3.5 text-slate-300 shrink-0" />
+        <Lock className="w-3 h-3 text-slate-300 shrink-0 ml-auto" />
       </div>
     );
   }
@@ -69,16 +89,15 @@ export function PayFromAccountPicker({
         <button
           type="button"
           aria-label={ariaLabel}
-          className="h-10 w-full rounded-lg text-sm px-3 flex items-center justify-between gap-2 bg-white border border-border hover:border-primary/45 focus:border-primary focus:ring-1 focus:ring-primary/20 outline-none cursor-pointer transition-colors"
+          className={`${PICKER} bg-white border border-border hover:border-primary/45 focus:border-primary focus:ring-1 focus:ring-primary/20 outline-none justify-between cursor-pointer transition-colors`}
         >
           {face}
-          <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+          <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[340px] p-1 rounded-lg z-[300]">
-        <div className="max-h-[280px] overflow-y-auto" role="listbox" aria-label={ariaLabel}>
+      <PopoverContent align="start" className="w-[var(--radix-popover-trigger-width)] min-w-[320px] p-0 rounded-lg z-[300]">
+        <div className="max-h-[280px] overflow-y-auto py-1" role="listbox" aria-label={ariaLabel}>
           {accounts.map((a) => {
-            const Icon = iconFor(a);
             const selected = a.id === value;
             const same = a.currency.toUpperCase() === documentCurrency.toUpperCase();
             return (
@@ -91,28 +110,29 @@ export function PayFromAccountPicker({
                   onChange?.(a.id);
                   setOpen(false);
                 }}
-                className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-left cursor-pointer transition-colors ${selected ? 'bg-primary/[0.06]' : 'hover:bg-slate-50'}`}
+                className={`w-full flex items-center gap-2 px-3 py-1.5 text-left text-[12px] cursor-pointer transition-colors ${
+                  selected ? 'bg-primary/[0.06] text-primary' : 'hover:bg-slate-50 text-foreground'
+                }`}
               >
-                <span className="w-6 h-6 rounded-md bg-slate-50 text-slate-500 flex items-center justify-center shrink-0">
-                  <Icon className="w-3.5 h-3.5" />
-                </span>
-                <span className="min-w-0 flex-1">
+                <span className="flex-1 min-w-0">
                   <span className="flex items-center gap-1.5 min-w-0">
-                    <CurrencyFlag code={a.currency} size={13} />
-                    <span className={`text-[12px] truncate ${selected ? 'text-primary' : 'text-foreground'}`} style={{ fontWeight: 600 }}>{a.label}</span>
-                    <span className="text-[10.5px] text-slate-500 shrink-0" style={{ fontWeight: 600 }}>{a.currency}</span>
+                    <span className="truncate" style={{ fontWeight: 600 }}>{a.label}</span>
+                    <CurrencyPill code={a.currency} party="Account" />
+                    {a.id === defaultId && <VendorDefaultTag />}
                   </span>
-                  <span className="block text-[10.5px] text-slate-400 truncate">
-                    {!same ? 'The bank converts' : isBaseCurrency(documentCurrency) ? 'No conversion' : 'Nothing converts'} · {formatMoney(a.balance, a.currency)}
+                  <span className="block truncate text-[10.5px] text-slate-400" style={{ fontWeight: 400 }}>
+                    {a.type === 'cash' ? 'Cash on hand' : a.bankName ? `${a.bankName}${a.accountMask ? ` ••${a.accountMask}` : ''}` : a.accountTypeLabel ?? 'Bank account'}
+                    {' · '}
+                    {!same ? 'The bank converts' : isBaseCurrency(documentCurrency) ? 'No conversion' : 'Nothing converts'}
                   </span>
                 </span>
-                {selected && <Check className="w-3.5 h-3.5 text-primary shrink-0" />}
+                {selected && <Check className="w-3.5 h-3.5 shrink-0" />}
               </button>
             );
           })}
         </div>
         {/* Add a bank account (27 Nov 2026, Mahreen 7d): set up in Cash Management. */}
-        <div className="mt-1 pt-1 border-t border-slate-100">
+        <div className="p-1 border-t border-slate-100">
           <AddBankAccountRow onClick={() => setOpen(false)} />
         </div>
       </PopoverContent>

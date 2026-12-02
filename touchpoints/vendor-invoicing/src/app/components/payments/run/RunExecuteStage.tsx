@@ -9,7 +9,10 @@ import type { Payment } from '@/app/data/mockPayments';
 import { groupCurrency, groupKeyOf, liveLines, type PaymentRun } from '@/app/data/paymentRuns';
 import { PAY_FROM_ACCOUNTS, PAYMENT_METHODS, accountTypeForMethod, runAccountsForCurrency } from '@/app/data/mockPayments';
 import type { PaymentRunsApi } from '@/app/hooks/usePaymentRuns';
-import { addByCurrency, groupAmount, groupConverts, groupCredit, groupLines, groupRate, groupRemainingNet, isClosedPeriod, lineRemaining, planGroupPass, revalidateRun, type CurrencyAmount } from '@/app/lib/runMath';
+import { addByCurrency, groupAmount, groupBankRate, groupBankTook, groupConverts, groupCredit, groupLines, groupRate, groupRemainingNet, isClosedPeriod, lineRemaining, planGroupPass, revalidateRun, type CurrencyAmount } from '@/app/lib/runMath';
+import { invoiceFx } from '@/app/currency/invoiceFx';
+import { rateInputText, parseRateInput } from '@/app/components/currency/BankRateField';
+import { signedVariance, varianceHex } from '@/app/components/currency/CurrencyBlock';
 import { bankRateNeedsReview, derivedRate, rateGapPct, runPayFromBlockReason } from '@/app/currency/paymentRules';
 import { useApPermissions, useApSettings } from '@/app/hooks/useApSettings';
 import { MoneyInput } from '@/app/components/payments/MoneyInput';
@@ -28,7 +31,7 @@ import type { ColumnDef, ColumnFilterState, SortConfig } from '@/app/components/
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/app/components/ui/tooltip';
 import { humanDate, RUN_FOOTER_FLUSH, FOOTER_BTN_PRIMARY } from './runUi';
 import { BASE_CURRENCY, isBaseCurrency } from '@/app/currency/currencies';
-import { formatAmount, formatMoney, rateSentence } from '@/app/currency/money';
+import { formatAmount, formatMoney, formatRate, formatRateDate, moneyPrefix, rateSentence } from '@/app/currency/money';
 import { toPaymentBase } from '@/app/currency/paymentFx';
 import { CurrencyCell, CurrencyTotals, amountsText, approxBase, inputPrefix, prefixPadClass, totalText } from './runMoney';
 import { useSystemSettings } from '@/app/hooks/useSystemSettings';
@@ -235,7 +238,9 @@ export function RunExecuteStage({
   // Rows are this step's payments still to record; recorded ones leave
   // the table and read in the footer count.
   type Group = (typeof run.groups)[number];
-  const [groupMode, setGroupMode] = useState<'none' | 'method' | 'account'>('none');
+  // Grouped by currency by default (2 Dec 2026, Vendor payments 24): one
+  // bank rate per currency, so the invoices sit together by it.
+  const [groupMode, setGroupMode] = useState<'none' | 'currency' | 'method' | 'account'>('currency');
   const [vendorQuery, setVendorQuery] = useState('');
   const [invoiceQuery, setInvoiceQuery] = useState('');
   const [methodFilter, setMethodFilter] = useState<string[]>([]);
@@ -264,11 +269,11 @@ export function RunExecuteStage({
       default: return '';
     }
   };
-  const hasActiveFilters = methodFilter.length > 0 || accountFilter.length > 0 || groupMode !== 'none' || !!vendorQuery || !!invoiceQuery;
+  const hasActiveFilters = methodFilter.length > 0 || accountFilter.length > 0 || groupMode !== 'currency' || !!vendorQuery || !!invoiceQuery;
   const clearAllFilters = () => {
     setMethodFilter([]);
     setAccountFilter([]);
-    setGroupMode('none');
+    setGroupMode('currency');
     setVendorQuery('');
     setInvoiceQuery('');
     setColumnFilters({});
@@ -293,7 +298,8 @@ export function RunExecuteStage({
       const cmp = typeof va === 'number' && typeof vb === 'number' ? va - vb : String(va).localeCompare(String(vb));
       return cmp * mul;
     });
-    if (groupMode === 'method') list.sort((a, b) => a.methodType.localeCompare(b.methodType));
+    if (groupMode === 'currency') list.sort((a, b) => groupCurrency(a).localeCompare(groupCurrency(b)));
+    else if (groupMode === 'method') list.sort((a, b) => a.methodType.localeCompare(b.methodType));
     else if (groupMode === 'account') list.sort((a, b) => accountLabelOf(a.payFromAccountId).localeCompare(accountLabelOf(b.payFromAccountId)));
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -365,14 +371,63 @@ export function RunExecuteStage({
   // From a base account the bank's figure is entered here, as each payment
   // is recorded (Currency & Exchange Rates, rule 7); clearing it goes back
   // to the estimate at the payment date's rate.
-  const setGroupBankAmount = (key: string, bankAmount: number | undefined) => {
-    runsApi.updateRun(run.id, (r) => ({
-      ...r,
-      groups: r.groups.map((g) => (groupKeyOf(g) === key ? { ...g, bankAmount } : g)),
-    }));
-  };
   const apSettings = useApSettings();
   const apPerms = useApPermissions();
+  const toBaseAt = (n: number, rate: number) => Math.round(n * rate * 100) / 100;
+  /* One bank rate per currency (2 Dec 2026, Vendor payments 24–26): the
+   * run asks for the rate the bank used once for each currency it pays
+   * from a base account, and every payment in that currency takes it.
+   * Each currency shows its currency gain or loss, then the run's total.
+   * It replaced a "Bank Took" figure typed on every payment. */
+  const [bankRateText, setBankRateText] = useState<Record<string, string>>({});
+  const convertingGroups = phaseGroups.filter(groupConverts);
+  const bankCurrencies = Array.from(new Set(convertingGroups.map(groupCurrency))).sort();
+  const dayRateOf = (cur: string) => {
+    const g = convertingGroups.find((x) => groupCurrency(x) === cur);
+    return g ? groupRate(run, g) : 1;
+  };
+  const rateTextOf = (cur: string) => bankRateText[cur] ?? rateInputText(run.bankRates?.[cur] ?? dayRateOf(cur));
+  const setCurrencyBankRate = (cur: string, text: string) => {
+    setBankRateText((prev) => ({ ...prev, [cur]: text }));
+    const rate = parseRateInput(text);
+    runsApi.updateRun(run.id, (r) => {
+      const rates = { ...(r.bankRates ?? {}) };
+      if (rate != null && Math.abs(rate - dayRateOf(cur)) > 1e-9) rates[cur] = rate;
+      else delete rates[cur];
+      return {
+        ...r,
+        bankRates: rates,
+        // The currency's rate wins over any figure typed on one payment before.
+        groups: r.groups.map((g) => (groupCurrency(g) === cur && g.bankAmount != null ? { ...g, bankAmount: undefined } : g)),
+      };
+    });
+  };
+  /** A payment's currency gain or loss for this pass: the cash at each
+   *  invoice's own rate against the bank's. Credit drawn keeps the rate it
+   *  was paid at, so it has none. */
+  const passFxOf = (g: (typeof phaseGroups)[number]) => {
+    const plan = planGroupPass(run, g, amountFor(g));
+    const day = groupRate(run, g);
+    const bank = groupBankRate(run, g) ?? day;
+    const invRate = (line: (typeof plan.slices)[number]['line']) => {
+      if (line.isPreInvoice) return bank;
+      if (line.invoiceRate) return line.invoiceRate;
+      const inv = invoices.find((i) => i.id === line.invoiceId);
+      return inv ? invoiceFx(inv).rate : day;
+    };
+    const carried = plan.slices.reduce((sum, x) => sum + toBaseAt(x.cash, invRate(x.line)), 0);
+    return Math.round((carried - toBaseAt(plan.cash, bank)) * 100) / 100;
+  };
+  const currencyRows = bankCurrencies.map((cur) => {
+    const groups = convertingGroups.filter((g) => groupCurrency(g) === cur);
+    const amount = Math.round(groups.reduce((sum, g) => sum + amountFor(g), 0) * 100) / 100;
+    const invoiceCount = groups.reduce((sum, g) => sum + groupLines(run, g).filter((l) => lineRemaining(l) > 0.004).length, 0);
+    const fx = Math.round(groups.reduce((sum, g) => sum + passFxOf(g), 0) * 100) / 100;
+    const rate = parseRateInput(rateTextOf(cur));
+    const gap = rate != null ? rateGapPct(rate, dayRateOf(cur)) : 0;
+    return { cur, groups, amount, invoiceCount, fx, rate, gap, far: rate != null && bankRateNeedsReview(rate, dayRateOf(cur), apSettings.allowedDifferencePct) };
+  });
+  const runFx = Math.round(currencyRows.reduce((sum, r) => sum + r.fx, 0) * 100) / 100;
   const setGroupAccount = (key: string, payFromAccountId: string) => {
     runsApi.updateRun(run.id, (r) => ({
       ...r,
@@ -576,8 +631,9 @@ export function RunExecuteStage({
     const blockedBank = apPerms.canChangePaymentRate
       ? undefined
       : selectedGroups.find((g) => {
-          if (!groupConverts(g) || g.bankAmount == null) return false;
-          return bankRateNeedsReview(derivedRate(amountFor(g), g.bankAmount), groupRate(run, g), apSettings.allowedDifferencePct);
+          if (!groupConverts(g)) return false;
+          const rate = g.bankAmount != null ? derivedRate(amountFor(g), g.bankAmount) : groupBankRate(run, g);
+          return rate != null && bankRateNeedsReview(rate, groupRate(run, g), apSettings.allowedDifferencePct);
         });
     if (blockedBank) {
       setConfirmOpen(false);
@@ -869,7 +925,7 @@ export function RunExecuteStage({
       // without "Change the Exchange Rate on a Payment" can't record it.
       key: 'bank',
       label: `Bank Took (${BASE_CURRENCY})`,
-      tooltip: `From a ${BASE_CURRENCY} account paying invoices in another currency: what the bank took, from its advice. The rate is worked out from it and the amount the vendor gets.`,
+      tooltip: `From a ${BASE_CURRENCY} account paying invoices in another currency: what the bank took, at the currency's bank rate entered above, and the payment's currency gain or loss.`,
       minWidth: 150,
       defaultWidth: 170,
       align: 'right',
@@ -880,33 +936,18 @@ export function RunExecuteStage({
         const cur = groupCurrency(g);
         if (isBaseCurrency(cur)) return <span className="text-[11px] text-slate-400">No conversion</span>;
         if (!groupConverts(g)) return <span className="text-[11px] text-slate-400">Paid in {cur}, nothing converts</span>;
-        const cash = amountFor(g);
-        const dayRate = groupRate(run, g);
-        const value = g.bankAmount ?? Math.round(cash * dayRate * 100) / 100;
-        const rate = derivedRate(cash, value);
-        const review = g.bankAmount != null && bankRateNeedsReview(rate, dayRate, apSettings.allowedDifferencePct);
-        const blocked = review && !apPerms.canChangePaymentRate;
+        // At the currency's bank rate, entered once above (2 Dec 2026).
+        const rate = groupBankRate(run, g);
+        const value = groupBankTook(run, g, amountFor(g));
+        const fx = passFxOf(g);
         return (
-          <div className="w-full text-right" onClick={(e) => e.stopPropagation()}>
-            <div className="relative">
-              <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[12px] text-slate-400 pointer-events-none">{inputPrefix(BASE_CURRENCY)}</span>
-              <MoneyInput
-                value={value}
-                fluid
-                onValueChange={(n) => setGroupBankAmount(groupKeyOf(g), n > 0 ? n : undefined)}
-                className={`${fieldCls} w-full text-right pl-6 ${blocked ? 'border-rose-400' : review ? 'border-amber-400' : ''}`}
-              />
-            </div>
-            <span
-              className="block text-[10.5px] mt-0.5 tabular-nums"
-              style={{ fontWeight: 500, color: blocked ? '#E11D48' : review ? '#B45309' : '#64748B' }}
-              title={`Daily market rate on ${run.paymentDate}: ${rateSentence(cur, dayRate)}`}
-            >
-              {g.bankAmount == null
-                ? 'Estimated at the daily market rate'
-                : rate != null
-                  ? `${rateSentence(cur, rate)}${review ? ` · ${Math.abs(rateGapPct(rate, dayRate)).toFixed(2)}% off` : ''}`
-                  : ''}
+          <div className="w-full text-right">
+            <span className="block text-[12.5px] tabular-nums text-foreground" style={{ fontWeight: 500 }}>{formatMoney(value, BASE_CURRENCY)}</span>
+            <span className="block text-[10.5px] mt-0.5 tabular-nums text-slate-500" style={{ fontWeight: 500 }}>
+              {rate != null ? `At ${rateSentence(cur, rate)}` : 'At the daily market rate'}
+              {Math.abs(fx) >= 0.005 && (
+                <span style={{ color: varianceHex(fx) }}> · {signedVariance(fx)}</span>
+              )}
             </span>
           </div>
         );
@@ -1191,13 +1232,14 @@ export function RunExecuteStage({
             <PopoverTrigger asChild>
               <button className={chipClass(groupMode !== 'none')} style={{ fontWeight: 500 }}>
                 <Rows3 className={chipIconClass(groupMode !== 'none')} />
-                {groupMode === 'none' ? 'Group By' : `Grouped by ${groupMode === 'method' ? 'Method' : 'Account'}`}
+                {groupMode === 'none' ? 'Group By' : `Grouped by ${groupMode === 'currency' ? 'Currency' : groupMode === 'method' ? 'Method' : 'Account'}`}
                 <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform ${activePopover === 'group' ? 'rotate-180' : ''}`} />
               </button>
             </PopoverTrigger>
             <PopoverContent align="start" className="w-56 p-1.5 z-[260]">
               {([
                 { key: 'none', label: 'None' },
+                { key: 'currency', label: 'Currency' },
                 { key: 'method', label: 'Method' },
                 { key: 'account', label: 'Pay-From Account' },
               ] as const).map((o) => {
@@ -1278,6 +1320,100 @@ export function RunExecuteStage({
         </div>
       </div>
 
+      {/* The bank's rate by currency (2 Dec 2026, Vendor payments 24–26):
+          one rate for each currency paid from a base account, used for
+          every invoice in it, with that currency's gain or loss and the
+          run's total. */}
+      {currencyRows.length > 0 && (
+        <div className="px-3 sm:px-4 lg:px-5 py-3 bg-white border-b border-slate-100 shrink-0">
+          <div className="flex items-baseline justify-between gap-3 mb-2 flex-wrap">
+            <p className="text-[12.5px] text-foreground" style={{ fontWeight: 600 }}>Bank's rate by currency</p>
+            <p className="text-[11px] text-slate-500">One rate per currency, used for every invoice in it. Enter the rate your bank used.</p>
+          </div>
+          <div className="rounded-xl border border-[#E8ECF1] bg-white overflow-hidden">
+            <table className="w-full border-collapse">
+              <thead>
+                <tr className="bg-[#FAFBFC] border-b border-[#E8ECF1]">
+                  <th className="px-3 py-2 text-[11px] text-slate-500 text-left" style={{ fontWeight: 600 }}>Currency</th>
+                  <th className="px-3 py-2 text-[11px] text-slate-500 text-left" style={{ fontWeight: 600 }}>Invoices</th>
+                  <th className="px-3 py-2 text-[11px] text-slate-500 text-left" style={{ fontWeight: 600 }}>Bank's rate</th>
+                  <th className="px-3 py-2 text-[11px] text-slate-500 text-right" style={{ fontWeight: 600 }}>Currency gain or loss</th>
+                </tr>
+              </thead>
+              <tbody>
+                {currencyRows.map((row, i) => {
+                  const text = rateTextOf(row.cur);
+                  const edited = row.rate == null || Math.abs(row.rate - dayRateOf(row.cur)) > 1e-9;
+                  return (
+                    <tr key={row.cur} className={i > 0 ? 'border-t border-[#F1F5F9]' : undefined}>
+                      <td className="px-3 py-2 align-top"><CurrencyCell code={row.cur} /></td>
+                      <td className="px-3 py-2 align-top text-[12px] text-slate-700 tabular-nums whitespace-nowrap">
+                        {row.invoiceCount} invoice{row.invoiceCount === 1 ? '' : 's'} · {formatMoney(row.amount, row.cur)}
+                      </td>
+                      <td className="px-3 py-2 align-top">
+                        <div
+                          className={`h-9 w-[220px] rounded-lg px-2.5 flex items-center gap-1 text-[12.5px] bg-white border ${
+                            row.rate == null ? 'border-red-400 ring-2 ring-red-100' : row.far ? 'border-amber-300' : 'border-border focus-within:border-primary focus-within:ring-1 focus-within:ring-primary/20'
+                          }`}
+                        >
+                          <span className="text-slate-500 whitespace-nowrap shrink-0">1 {row.cur} = {moneyPrefix(BASE_CURRENCY).trim()}</span>
+                          <input
+                            inputMode="decimal"
+                            aria-label={`Bank's rate, ${BASE_CURRENCY} per 1 ${row.cur}`}
+                            value={text}
+                            onChange={(e) => setCurrencyBankRate(row.cur, e.target.value.replace(/[^\d.]/g, ''))}
+                            className="flex-1 min-w-0 bg-transparent outline-none tabular-nums text-slate-700"
+                            style={{ fontWeight: 500 }}
+                          />
+                          {edited && (
+                            <button
+                              type="button"
+                              onClick={() => setCurrencyBankRate(row.cur, rateInputText(dayRateOf(row.cur)))}
+                              className="shrink-0 text-slate-400 hover:text-primary cursor-pointer"
+                              title={`Back to the daily market rate, ${formatRate(dayRateOf(row.cur))}`}
+                              aria-label="Back to the daily market rate"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                        <p className={`text-[10.5px] mt-1 leading-snug ${row.far ? 'text-amber-800' : 'text-slate-400'}`}>
+                          {row.rate == null
+                            ? "Enter the bank's rate, above zero."
+                            : row.far
+                              ? `This rate is ${Math.abs(row.gap).toFixed(2)}% ${row.gap > 0 ? 'higher' : 'lower'} than the daily market rate for ${formatRateDate(run.paymentDate)}.`
+                              : edited
+                                ? `Used for ${row.groups.length} payment${row.groups.length === 1 ? '' : 's'}.`
+                                : "Filled in with the payment date's daily market rate."}
+                        </p>
+                      </td>
+                      <td className="px-3 py-2 align-top text-right text-[12px] tabular-nums whitespace-nowrap" style={{ fontWeight: 600, color: Math.abs(row.fx) < 0.005 ? '#64748B' : varianceHex(row.fx) }}>
+                        {Math.abs(row.fx) < 0.005 ? 'None' : `Currency ${row.fx > 0 ? 'gain' : 'loss'}: ${formatMoney(Math.abs(row.fx), BASE_CURRENCY)}`}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot>
+                <tr className="bg-[#FAFBFC] border-t border-[#E8ECF1]">
+                  <td colSpan={3} className="px-3 py-2 text-[12px] text-slate-800" style={{ fontWeight: 600 }}>
+                    Total
+                    {Math.abs(runFx) >= 0.005 && (
+                      <span className="ml-2 text-[11px] text-slate-500" style={{ fontWeight: 400 }}>
+                        This run costs {runFx < 0 ? 'more' : 'less'} in your base currency than the invoices.
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2 text-right text-[12px] tabular-nums whitespace-nowrap" style={{ fontWeight: 700, color: Math.abs(runFx) < 0.005 ? '#334155' : varianceHex(runFx) }}>
+                    {Math.abs(runFx) < 0.005 ? 'No currency gain or loss' : `Currency ${runFx > 0 ? 'gain' : 'loss'}: ${formatMoney(Math.abs(runFx), BASE_CURRENCY)}`}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      )}
+
       {/* The listing DataTable (user 10/15): same table as the start-run
           step and every listing page. Header menus sort, filter, freeze,
           hide; checkboxes pick what this pass records. */}
@@ -1320,11 +1456,12 @@ export function RunExecuteStage({
           groupMode === 'none'
             ? undefined
             : (g) => {
-                const id = groupMode === 'method' ? g.methodType : g.payFromAccountId;
-                const members = displayGroups.filter((x) => (groupMode === 'method' ? x.methodType : x.payFromAccountId) === id);
+                const keyOf = (x: Group) => (groupMode === 'currency' ? groupCurrency(x) : groupMode === 'method' ? x.methodType : x.payFromAccountId);
+                const id = keyOf(g);
+                const members = displayGroups.filter((x) => keyOf(x) === id);
                 return {
                   id,
-                  label: groupMode === 'method' ? g.methodType : accountLabelOf(g.payFromAccountId),
+                  label: groupMode === 'currency' ? id : groupMode === 'method' ? g.methodType : accountLabelOf(g.payFromAccountId),
                   subtitle: `${members.length} payment${members.length === 1 ? '' : 's'}`,
                   // Per currency, or the base total for a mix (Currency &
                   // Exchange Rates).

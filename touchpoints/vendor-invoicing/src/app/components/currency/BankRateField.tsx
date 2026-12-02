@@ -4,8 +4,9 @@ import { Label } from '@/app/components/ui/label';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/app/components/ui/tooltip';
 import { BASE_CURRENCY, isBaseCurrency } from '@/app/currency/currencies';
 import { formatMoney, formatRate, formatRateDate, moneyPrefix } from '@/app/currency/money';
+import { localTodayIso } from '@/app/lib/dueBucket';
 import { dayRateOn, isThirdCurrency, pairRateText, rateGapPct, realizedFxOf, type CreditUsed, type SettledLine } from '@/app/currency/paymentRules';
-import { RATE_TYPE_LABEL, toBase } from '@/app/currency/rates';
+import { DEFAULT_RATE_TYPE, RATE_TYPE_LABEL, toBase } from '@/app/currency/rates';
 import { signedVariance, varianceHex } from './CurrencyBlock';
 
 /* ── The bank's rate (27 Nov 2026, Mahreen 7a–7c) ─────────────────────
@@ -32,7 +33,24 @@ import { signedVariance, varianceHex } from './CurrencyBlock';
  * currency (1 USD = 1.3935 CAD), which shows no PKR rate: only what the bank
  * took, in the account's currency, and the FX variance it makes in base.
  * From an account in the invoice's currency nothing converts:
- * SameCurrencyNote stands in for all of it. */
+ * SameCurrencyNote stands in for all of it.
+ *
+ * Since 2 Dec 2026 (Vendor payments 9–18, Nophil 25 Nov) it's one field,
+ * no "Our rate" beside it:
+ *
+ *   Bank's rate *   1 USD = ₨[278.52]
+ *                   Enter the rate your bank used. Filled in with today's
+ *                   daily market rate.
+ *                   ⚠ This rate is 1.20% higher than the daily market rate
+ *                     for Dec 02, 2026.
+ *   Attach proof (optional), such as the bank advice. No reason: it's the
+ *   real rate.
+ *   Invoice at its rate · 1 USD = ₨275.00              ₨2,750,000.00
+ *   Payment at the bank's rate · 1 USD = ₨278.52       ₨2,785,200.00
+ *   Currency loss: ₨35,200.00
+ *   This payment cost more in your base currency than the invoice.
+ *
+ * From a third currency the rate is the direct pair only, 1 USD = C$1.3935. */
 
 /** How the bank's rate stands against the module's allowed difference. */
 export type BankRateCheck = 'ok' | 'review' | 'blocked';
@@ -108,7 +126,18 @@ export function OurRateField({
   );
 }
 
-/** "Bank's rate *": the one rate the user enters, pre-filled with ours. */
+/** "today's daily market rate", or "the daily market rate for Nov 28, 2026"
+ *  for a payment dated before today: what the bank's rate starts as. */
+export function rateFillText(paymentDate?: string): string {
+  const type = RATE_TYPE_LABEL[DEFAULT_RATE_TYPE].toLowerCase();
+  return !paymentDate || paymentDate >= localTodayIso() ? `today's ${type}` : `the ${type} for ${formatRateDate(paymentDate)}`;
+}
+
+/** "1 USD = ₨" / "1 USD = C$": the field's text before the rate. */
+const ratePrefix = (currency: string, accountCurrency: string) => `1 ${currency.toUpperCase()} = ${moneyPrefix(accountCurrency).trim()}`;
+
+/** "Bank's rate *": the one rate the user enters, filled in with the
+ *  company's rate type for the payment date (2 Dec 2026). */
 export function BankRateField({
   label = "Bank's rate",
   variant = 'form',
@@ -121,6 +150,8 @@ export function BankRateField({
   allowedPct,
   readOnly = false,
   className = '',
+  paymentDate,
+  filledWith,
 }: {
   label?: string;
   variant?: FieldVariant;
@@ -131,20 +162,28 @@ export function BankRateField({
   /** The rate as typed. */
   value: string;
   onChange?: (text: string) => void;
-  /** Our rate (the payment date's daily market rate): the reset. */
+  /** The payment date's daily market rate: the fill, the reset and what
+   *  the warning measures against. */
   ourRate: number;
   check?: BankRateCheck;
   allowedPct?: number;
   readOnly?: boolean;
   className?: string;
+  /** The payment date, for the warning ("… for Dec 02, 2026"). */
+  paymentDate?: string;
+  /** What it was filled in with, after "Filled in with " (Mark as paid:
+   *  "the estimate"). Defaults to today's daily market rate. */
+  filledWith?: string;
 }) {
   const rate = parseRateInput(value);
   const edited = rate == null || Math.abs(rate - ourRate) > 1e-9;
   const gap = rate != null ? rateGapPct(rate, ourRate) : 0;
   const invalid = !readOnly && rate == null;
-  const tone = invalid || check === 'blocked' ? '#DC2626' : check === 'review' ? '#B45309' : 'rgb(148 163 184)';
   const cur = currency.toUpperCase();
   const acc = accountCurrency.toUpperCase();
+  const fill = filledWith ?? rateFillText(paymentDate);
+  const far = !invalid && (check === 'review' || check === 'blocked');
+  const farText = `This rate is ${Math.abs(gap).toFixed(2)}% ${gap > 0 ? 'higher' : 'lower'} than the daily market rate${paymentDate ? ` for ${formatRateDate(paymentDate)}` : ''}.`;
   return (
     <div className={className}>
       <Label className={LABEL_CLASS[variant]} style={{ fontWeight: LABEL_WEIGHT[variant] }}>
@@ -157,8 +196,8 @@ export function BankRateField({
             </TooltipTrigger>
             <TooltipContent side="top" className="max-w-[270px] p-2.5 bg-white border border-border rounded-lg shadow-md z-[300]">
               <p className="text-[11px] text-slate-500 leading-snug">
-                The rate on the bank's advice or statement, in {acc} for 1 {cur}. It starts at our rate, the payment date's daily
-                market rate. The difference from the invoice's rate posts to FX Gain or FX Loss.
+                The rate on the bank's advice or statement, in {acc} for 1 {cur}. The difference from the invoice's rate is the
+                payment's currency gain or loss.
               </p>
             </TooltipContent>
           </Tooltip>
@@ -166,16 +205,15 @@ export function BankRateField({
       </Label>
       {readOnly ? (
         <div className={`${LOCKED} ${variant === 'form' ? 'mt-1' : 'mt-1.5'}`} aria-readonly="true">
-          <span className="text-slate-500 whitespace-nowrap shrink-0">1 {cur} =</span>
-          <span className="tabular-nums text-foreground" style={{ fontWeight: 500 }}>{rate != null ? formatRate(rate) : '—'}</span>
-          <span className="text-slate-500 shrink-0">{acc}</span>
+          <span className="text-slate-500 whitespace-nowrap shrink-0">{ratePrefix(cur, acc)}</span>
+          <span className="tabular-nums text-foreground -ml-1.5" style={{ fontWeight: 500 }}>{rate != null ? formatRate(rate) : '—'}</span>
           <Lock className="w-3.5 h-3.5 text-slate-300 shrink-0 ml-auto" />
         </div>
       ) : (
         /* The app's rate input (the corporate rate field on the invoice's
            currency configuration). */
         <div
-          className={`${variant === 'form' ? 'mt-1' : 'mt-1.5'} h-10 w-full rounded-lg px-3 flex items-center gap-1.5 text-[13px] bg-white border ${
+          className={`${variant === 'form' ? 'mt-1' : 'mt-1.5'} h-10 w-full rounded-lg px-3 flex items-center gap-1 text-[13px] bg-white border ${
             invalid || check === 'blocked'
               ? 'border-red-400 ring-2 ring-red-100'
               : check === 'review'
@@ -183,7 +221,7 @@ export function BankRateField({
                 : 'border-border focus-within:border-primary focus-within:ring-1 focus-within:ring-primary/20'
           }`}
         >
-          <span className="text-slate-500 whitespace-nowrap shrink-0">1 {cur} =</span>
+          <span className="text-slate-500 whitespace-nowrap shrink-0">{ratePrefix(cur, acc)}</span>
           <input
             inputMode="decimal"
             aria-label={`Bank's rate, ${acc} per 1 ${cur}`}
@@ -193,35 +231,40 @@ export function BankRateField({
             className="flex-1 min-w-0 bg-transparent outline-none tabular-nums text-slate-700"
             style={{ fontWeight: 500 }}
           />
-          <span className="text-slate-500 shrink-0">{acc}</span>
           {edited && (
             <button
               type="button"
               onClick={() => onChange?.(rateInputText(ourRate))}
               className="shrink-0 text-slate-400 hover:text-primary cursor-pointer"
-              title={`Back to our rate, ${formatRate(ourRate)}`}
-              aria-label="Back to our rate"
+              title={`Back to ${fill}, ${formatRate(ourRate)}`}
+              aria-label={`Back to ${fill}`}
             >
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
       )}
-      <p className="text-[11px] mt-1 flex items-start gap-1 leading-snug" style={{ color: tone }}>
-        {(invalid || check === 'blocked') && <AlertCircle className="w-3 h-3 mt-px shrink-0" />}
-        {!invalid && check === 'review' && <AlertTriangle className="w-3 h-3 mt-px shrink-0" />}
-        <span>
-          {invalid
-            ? "Enter the bank's rate, above zero."
-            : check === 'blocked'
-              ? `${Math.abs(gap).toFixed(2)}% from our rate. Your role can't record past ${allowedPct ?? 0}%.`
-              : check === 'review'
-                ? `${Math.abs(gap).toFixed(2)}% from our rate, past ${allowedPct ?? 0}%: needs review.`
-                : readOnly
-                  ? 'The exchange rate the bank gave.'
-                  : 'Enter the exchange rate the bank gave you.'}
-        </span>
-      </p>
+      {invalid ? (
+        <p className="text-[11px] mt-1 flex items-start gap-1 leading-snug text-red-600">
+          <AlertCircle className="w-3 h-3 mt-px shrink-0" />
+          <span>Enter the bank's rate, above zero.</span>
+        </p>
+      ) : (
+        <p className="text-[11px] mt-1 leading-snug text-slate-400">
+          {readOnly ? 'The rate your bank used.' : `Enter the rate your bank used. Filled in with ${fill}.`}
+        </p>
+      )}
+      {/* Far from the daily market rate (Settings' allowed difference): a
+          warning; a role that can't record it is stopped. */}
+      {far && (
+        <p className={`text-[11px] mt-1 flex items-start gap-1 leading-snug ${check === 'blocked' ? 'text-red-600' : 'text-amber-800'}`}>
+          {check === 'blocked' ? <AlertCircle className="w-3 h-3 mt-px shrink-0" /> : <AlertTriangle className="w-3 h-3 mt-px shrink-0" />}
+          <span>
+            {farText}
+            {check === 'blocked' ? ` Your role can't record a rate past ${allowedPct ?? 0}% from it.` : ''}
+          </span>
+        </p>
+      )}
     </div>
   );
 }
@@ -307,91 +350,84 @@ export function addBankRateFigures(list: BankRateFigures[]): BankRateFigures {
   };
 }
 
-/** The breakdown under the bank's rate: what A/P carried, what the bank
- *  took, and the FX variance between them, split into the rate change since
- *  the invoice and the bank's rate against ours. */
+/** The currency gain or loss under the bank's rate (2 Dec 2026, Vendor
+ *  payments 16–20): the invoice at its own rate, the payment at the bank's,
+ *  then "Currency loss: ₨35,200.00" and what it means. Each payment has its
+ *  own (a part payment at its own rate); a prepaid part keeps the
+ *  prepayment's rate, so it has none. A prepayment, which settles no
+ *  invoice, shows only what it cost. */
 export function BankRateBreakdown({
   currency,
   accountCurrency,
   figures,
+  prepaidNote = false,
   className = '',
 }: {
   currency: string;
   accountCurrency: string;
   figures: BankRateFigures;
+  /** A settled invoice had a prepayment applied. */
+  prepaidNote?: boolean;
   className?: string;
 }) {
-  const { carried, credit, atOurRate, cost, accountTook, invoiceRate, bankRate, noInvoices } = figures;
+  const { carried, credit, cost, accountTook, invoiceRate, bankRate, noInvoices } = figures;
   const third = !isBaseCurrency(accountCurrency) && accountCurrency.toUpperCase() !== currency.toUpperCase();
   const fx = r2(carried - credit - cost);
-  const rateChange = r2(carried - credit - atOurRate);
-  const spread = r2(atOurRate - cost);
-  const Row = ({ label, value, color, strong, tip }: { label: React.ReactNode; value: string; color?: string; strong?: boolean; tip?: string }) => (
-    <div className={`flex items-center justify-between gap-3 ${strong ? 'pt-2 border-t border-slate-200' : ''}`}>
-      <span className={`text-[12px] min-w-0 inline-flex items-center gap-1 ${strong ? 'text-slate-800' : 'text-slate-500'}`} style={{ fontWeight: strong ? 600 : 400 }}>
-        {label}
-        {tip && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Info className="w-3 h-3 text-slate-300 cursor-help shrink-0" />
-            </TooltipTrigger>
-            <TooltipContent side="top" className="max-w-[260px] p-2.5 bg-white border border-border rounded-lg shadow-md z-[300]">
-              <p className="text-[11px] text-slate-500 leading-snug">{tip}</p>
-            </TooltipContent>
-          </Tooltip>
-        )}
-      </span>
-      <span className="text-[12px] tabular-nums whitespace-nowrap" style={{ fontWeight: strong ? 700 : 600, color: color ?? '#334155' }}>
-        {value}
-      </span>
+  const kind = Math.abs(fx) < 0.005 ? 'none' : fx > 0 ? 'gain' : 'loss';
+  const cur = currency.toUpperCase();
+  const bankRateText = bankRate != null ? `1 ${cur} = ${moneyPrefix(accountCurrency).trim()}${formatRate(bankRate)}` : null;
+  const Row = ({ label, value }: { label: React.ReactNode; value: string }) => (
+    <div className="flex items-center justify-between gap-3">
+      <span className="text-[12px] min-w-0 text-slate-500">{label}</span>
+      <span className="text-[12px] tabular-nums whitespace-nowrap text-slate-700" style={{ fontWeight: 600 }}>{value}</span>
     </div>
   );
   return (
     <div className={`rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2.5 space-y-2 ${className}`}>
-      {third ? (
-        <>
-          {/* A third currency (D7): only the pair that changes hands, no PKR rates. */}
-          <Row label="Bank took" value={accountTook != null ? formatMoney(accountTook, accountCurrency) : '—'} />
-          {!noInvoices && bankRate != null && (
-            <Row
-              strong
-              label="FX variance"
-              value={signedVariance(fx)}
-              color={varianceHex(fx)}
-              tip={`In ${BASE_CURRENCY}: the invoice at its own rate, against the ${accountCurrency.toUpperCase()} the bank took at the payment date's ${accountCurrency.toUpperCase()} rate. A negative amount is a loss.`}
-            />
+      {!noInvoices && (
+        <Row
+          label={invoiceRate != null ? `Invoice at its rate · 1 ${cur} = ${rateFigure(invoiceRate, BASE_CURRENCY)}` : 'Invoices at their own rates'}
+          value={formatMoney(carried, BASE_CURRENCY)}
+        />
+      )}
+      {!noInvoices && credit > 0.004 && <Row label="Vendor credit, at the rates it was paid" value={`−${formatMoney(credit, BASE_CURRENCY)}`} />}
+      <Row
+        label={
+          <>
+            {noInvoices ? 'Payment' : "Payment at the bank's rate"}
+            {bankRateText ? ` · ${bankRateText}` : ''}
+            {/* A third currency: what the bank took, in the account's currency. */}
+            {third && accountTook != null && <span className="block text-[10.5px] text-slate-400">The bank took {formatMoney(accountTook, accountCurrency)}</span>}
+          </>
+        }
+        value={bankRate != null ? formatMoney(cost, BASE_CURRENCY) : '—'}
+      />
+      {!noInvoices && bankRate != null && (
+        <div className="pt-2 border-t border-slate-200">
+          <p className="text-[12px] tabular-nums" style={{ fontWeight: 700, color: kind === 'none' ? '#334155' : varianceHex(fx) }}>
+            {kind === 'none' ? 'No currency gain or loss' : `Currency ${kind}: ${formatMoney(Math.abs(fx), BASE_CURRENCY)}`}
+          </p>
+          {kind !== 'none' && (
+            <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+              This payment cost {kind === 'loss' ? 'more' : 'less'} in your base currency than the invoice.
+            </p>
           )}
-        </>
-      ) : (
-        <>
-          {!noInvoices && (
-            <Row
-              label={invoiceRate != null ? `Invoice booked at ${rateFigure(invoiceRate, BASE_CURRENCY)}` : 'Invoices booked at their own rates'}
-              value={formatMoney(carried, BASE_CURRENCY)}
-            />
+          {prepaidNote && (
+            <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">The prepaid part keeps the prepayment's rate, so it has no gain or loss.</p>
           )}
-          {!noInvoices && credit > 0.004 && <Row label="Vendor credit, at the rates it was paid" value={`−${formatMoney(credit, BASE_CURRENCY)}`} />}
-          <Row label={bankRate != null ? `Bank took at ${rateFigure(bankRate, BASE_CURRENCY)}` : 'Bank took'} value={bankRate != null ? formatMoney(cost, BASE_CURRENCY) : '—'} />
-          {!noInvoices && bankRate != null && (
-            <>
-              <Row label="Rate change since invoice" value={signedVariance(rateChange)} color={varianceHex(rateChange)} />
-              <Row label="Bank's rate vs ours" value={signedVariance(spread)} color={varianceHex(spread)} />
-              <Row strong label="FX variance" value={signedVariance(fx)} color={varianceHex(fx)} />
-            </>
-          )}
-        </>
+        </div>
       )}
     </div>
   );
 }
 
-/** Same currency (Mahreen 7b): an account in the invoice's currency pays
- *  it, so there is no rate to enter. */
+/** Same currency (Mahreen 7b; Nophil, 25 Nov, wording of 2 Dec 2026): an
+ *  account in the invoice's currency pays it, so there is no rate to enter. */
 export function SameCurrencyNote({ className = '' }: { className?: string }) {
   return (
     <div className={`rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 flex items-center gap-2 text-[12px] text-slate-600 ${className}`}>
       <Check className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-      <span>Same currency. No exchange rate needed.</span>
+      <span>Same currency as the invoice. No conversion needed.</span>
     </div>
   );
 }

@@ -3014,7 +3014,7 @@ function RunPaymentsTable({
                                               )}
                                               {/* A document amount: in the invoice's currency,
                                                   hovering its base equivalent at the invoice's rate. */}
-                                              <td className="px-2.5 py-2 text-right text-slate-600">
+                                              <td className="px-2.5 py-2 text-right text-foreground">
                                                 <Money value={l.balanceAtAdd} currency={r.currency} fx={inv ? invoiceFx(inv) : null} />
                                               </td>
                                               <td className="px-2.5 py-2 text-right text-slate-700" style={{ fontWeight: 500 }}>

@@ -14,7 +14,7 @@ import { MoneyTrigger } from './Money';
  * Order Summary's own) shows the PO page in the vendor's currency or in the
  * currency of the account the PO is paid from. When that is a third currency (a USD PO paid
  * from a CAD account), each amount is an estimate at today's direct rate,
- * the rate Currency information's "You pay" uses (payFromCross): "≈ C$1,234.56",
+ * the rate Currency information's "You pay" uses (payFromCross): "C$1,234.56",
  * with the exchange icon, and on hover the PO's amount, the rate and the
  * estimate note. */
 
@@ -31,7 +31,7 @@ export function PayInMoney({
   /** The PO's currency. */
   currency: string;
   payIn: DocPayIn;
-  /** "+" or "−", after the "≈". */
+  /** "+" or "−", before the figure. */
   prefix?: string;
   /** What the PO's currency is, on the hover. */
   role?: string;
@@ -42,7 +42,9 @@ export function PayInMoney({
   const amount = roundTo(code, value * payIn.rate);
   // Nothing to estimate in a zero: "C$0.00", not "≈ C$0.00".
   if (!value) return <span className={`tabular-nums ${className}`}>{prefix}{formatMoney(0, code)}</span>;
-  const text = `≈ ${prefix}${formatMoney(amount, code)}`;
+  // No "≈" after the exchange icon (Mahad, 2 Dec 2026): the icon and the
+  // hover say it's an estimate.
+  const text = `${prefix}${formatMoney(amount, code)}`;
   // As Currency information writes it: the larger unit first (1 CAD = 0.0029 USD reads badly).
   const rate = payIn.rate < 0.1 ? rateSentence(code, 1 / payIn.rate, from) : rateSentence(from, payIn.rate, code);
   return (

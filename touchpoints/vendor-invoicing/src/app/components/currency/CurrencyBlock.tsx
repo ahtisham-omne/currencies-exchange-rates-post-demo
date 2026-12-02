@@ -2,7 +2,7 @@ import * as React from 'react';
 import { Info, Lock, Settings2 } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/app/components/ui/tooltip';
 import { BASE_CURRENCY, getCurrency, isBaseCurrency } from '@/app/currency/currencies';
-import { formatMoney, formatRate, moneyPrefix } from '@/app/currency/money';
+import { formatMoney, formatRate, formatRateShort, moneyPrefix } from '@/app/currency/money';
 import { RATE_TYPE_LABEL, type RateType } from '@/app/currency/rates';
 import { gainLossOf } from '@/app/currency/fxVariance';
 import { CurrencyFlag } from './CurrencyChip';
@@ -42,10 +42,7 @@ export const baseRateText = (rate: number) => `${moneyPrefix(BASE_CURRENCY).trim
 /** "₨75.84": a rate as Currency information writes it (1 Dec 2026), two
  *  decimals and no code after it; a rate under 1 keeps its four, so it
  *  never rounds to nothing. */
-export const shortBaseRate = (rate: number) =>
-  `${moneyPrefix(BASE_CURRENCY).trim()}${
-    Math.abs(rate) >= 1 ? rate.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : formatRate(rate)
-  }`;
+export const shortBaseRate = (rate: number) => `${moneyPrefix(BASE_CURRENCY).trim()}${formatRateShort(rate)}`;
 
 /** "1 AED = ₨75.84" (1 Dec 2026; it was "1 AED = ₨75.8400 PKR"). */
 export const rateLine = (from: string, rate: number) => `1 ${from.toUpperCase()} = ${shortBaseRate(rate)}`;
@@ -74,16 +71,42 @@ export const varianceHex = (amount: number) => {
   return k === 'gain' ? GAIN_HEX : k === 'loss' ? LOSS_HEX : '#334155';
 };
 
-/** The daily market rate / corporate rate chip. */
-export function RateTypeChip({ type }: { type: RateType }) {
+/** The daily market rate / corporate rate chip; a rate typed with Change
+ *  rate (2 Dec 2026) reads "Entered rate", in slate. */
+export function RateTypeChip({ type, entered = false }: { type: RateType; entered?: boolean }) {
+  const hex = entered ? '#475569' : RATE_HEX[type];
   return (
     <span
       className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] whitespace-nowrap"
-      style={{ color: RATE_HEX[type], backgroundColor: RATE_TINT[type], fontWeight: 600 }}
+      style={{ color: hex, backgroundColor: entered ? 'rgba(71,85,105,0.08)' : RATE_TINT[type], fontWeight: 600 }}
     >
-      <span className="inline-block w-1 h-1 rounded-full" style={{ backgroundColor: RATE_HEX[type] }} />
-      {RATE_TYPE_LABEL[type]}
+      <span className="inline-block w-1 h-1 rounded-full" style={{ backgroundColor: hex }} />
+      {entered ? 'Entered rate' : RATE_TYPE_LABEL[type]}
     </span>
+  );
+}
+
+/** "Changed for this invoice" (2 Dec 2026): the rate was changed with
+ *  Change rate. Its hover says who changed it, when, from what and why. */
+export function ChangedRateTag({ tip }: { tip?: React.ReactNode }) {
+  const tag = (
+    <span
+      className="inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] whitespace-nowrap"
+      style={{ color: '#1D4ED8', backgroundColor: '#EFF6FF', borderColor: '#BFDBFE', fontWeight: 600 }}
+    >
+      Changed for this invoice
+    </span>
+  );
+  if (!tip) return tag;
+  return (
+    <Tooltip delayDuration={200}>
+      <TooltipTrigger asChild>
+        <span className="cursor-help inline-flex shrink-0">{tag}</span>
+      </TooltipTrigger>
+      <TooltipContent side="top" className="max-w-[260px] text-[11px] z-[300]">
+        {tip}
+      </TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -103,6 +126,9 @@ export interface CurrencyBlockRow {
   locked?: boolean;
   /** A line under the amount, e.g. "From the vendor's invoice GF-7781". */
   note?: string;
+  /** An estimate, as Purchase Orders' "You pay ≈ ₨47,278.77" reads: "≈"
+   *  before the figure, no code after it and no flag (2 Dec 2026). */
+  approx?: boolean;
 }
 
 export interface CurrencyBlockProps {
@@ -112,6 +138,10 @@ export interface CurrencyBlockProps {
   rateType?: RateType | null;
   /** What the rate type chip's hover says. */
   rateTip?: React.ReactNode;
+  /** A rate typed with Change rate: the chip reads "Entered rate". */
+  rateEntered?: boolean;
+  /** After the chip: "Changed for this invoice". */
+  rateTag?: React.ReactNode;
   /** Vendor invoiced / You pay in / Base equivalent…, in order. */
   rows: CurrencyBlockRow[];
   /** The FX variance row, where the document has one. */
@@ -124,7 +154,7 @@ export interface CurrencyBlockProps {
   className?: string;
 }
 
-export function CurrencyBlock({ currency, rateType, rateTip, rows, variance, rate, onViewConfig, className = '' }: CurrencyBlockProps) {
+export function CurrencyBlock({ currency, rateType, rateTip, rateEntered = false, rateTag, rows, variance, rate, onViewConfig, className = '' }: CurrencyBlockProps) {
   const code = (currency || BASE_CURRENCY).toUpperCase();
   const isBase = isBaseCurrency(code);
   const chip =
@@ -133,7 +163,7 @@ export function CurrencyBlock({ currency, rateType, rateTip, rows, variance, rat
       <Tooltip delayDuration={200}>
         <TooltipTrigger asChild>
           <span className="cursor-help shrink-0">
-            <RateTypeChip type={rateType} />
+            <RateTypeChip type={rateType} entered={rateEntered} />
           </span>
         </TooltipTrigger>
         <TooltipContent side="top" className="max-w-[240px] text-[11px] z-[300]">
@@ -142,7 +172,7 @@ export function CurrencyBlock({ currency, rateType, rateTip, rows, variance, rat
       </Tooltip>
     ) : (
       <span className="shrink-0">
-        <RateTypeChip type={rateType} />
+        <RateTypeChip type={rateType} entered={rateEntered} />
       </span>
     ));
   return (
@@ -164,10 +194,12 @@ export function CurrencyBlock({ currency, rateType, rateTip, rows, variance, rat
             const amount = (
               <p className="flex items-center gap-1.5 text-slate-700 tabular-nums text-right min-w-0" style={{ fontSize: 12, fontWeight: 500 }}>
                 {/* A flag on the document's amount and the account's currency; the base equivalent reads plainly. */}
-                {(r.amount === undefined || r.code.toUpperCase() !== BASE_CURRENCY) && <CurrencyFlag code={r.code} size={11} />}
+                {!r.approx && (r.amount === undefined || r.code.toUpperCase() !== BASE_CURRENCY) && <CurrencyFlag code={r.code} size={11} />}
                 <span className="truncate">
                   {r.amount === undefined ? (
                     currencyNameWithCode(r.code)
+                  ) : r.approx ? (
+                    <>≈ {formatMoney(r.amount, r.code)}</>
                   ) : (
                     <>
                       {r.sign ?? ''}
@@ -235,6 +267,7 @@ export function CurrencyBlock({ currency, rateType, rateTip, rows, variance, rat
                   <p className="flex flex-wrap items-center justify-end gap-x-1.5 gap-y-1 text-slate-700 tabular-nums text-right" style={{ fontSize: 12, fontWeight: 500 }}>
                     <span className="whitespace-nowrap">{rate.text ?? rateLine(code, rate.rate)}</span>
                     {chip}
+                    {rateTag}
                   </p>
                 )}
                 {rate.rate != null && rate.qualifier && (

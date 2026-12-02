@@ -33,8 +33,6 @@ import {
 import type { Payment } from '@/app/data/mockPayments';
 import { BASE_CURRENCY, getCurrency } from '@/app/currency/currencies';
 import { formatMoney } from '@/app/currency/money';
-import { paymentFx, toPaymentBase } from '@/app/currency/paymentFx';
-import { BaseMoney, Money } from '@/app/components/currency/Money';
 import { getRowActionGroups, type PaymentActionId } from '@/app/data/paymentActions';
 import { actionToneClass, type ActionTone } from '@/app/lib/actionMenuTone';
 import {
@@ -55,7 +53,8 @@ import {
 } from '@/app/components/data-table';
 import { palette } from '@/styles/tokens';
 import { formatUsDate, formatUsDateTime } from '@/app/lib/dueBucket';
-import { PaymentRateCell, RateSettlesNote, paymentRateText } from '@/app/components/currency/PaymentRateCell';
+import { PaymentRateCell, paymentRateText } from '@/app/components/currency/PaymentRateCell';
+import { PaymentBaseCell, paymentBaseOf, paymentBaseText } from '@/app/components/currency/PaymentBaseCell';
 
 const ACTION_ICONS: Record<PaymentActionId, React.ComponentType<{ className?: string }>> = {
   view: Eye,
@@ -523,39 +522,44 @@ export const PAYMENT_COLUMNS: ColumnDef<Payment>[] = [
   {
     key: 'amount',
     label: 'Amount',
-    tooltip: `Base currency shows ${BASE_CURRENCY} at each payment's rate (from a base account, the bank's); Payment currency shows what the vendor was paid (set it in this column's menu). Hover for the other figure. Sorting and filters use ${BASE_CURRENCY}.`,
-    currencyViewLabel: 'Payment currency',
+    tooltip: `What the vendor receives, in the payment's own currency. Never converted. Sorting and filters use ${BASE_CURRENCY}.`,
     minWidth: 120,
     defaultWidth: 150,
     align: 'right',
     sortable: true,
     filterType: 'range',
-    // Currency & Exchange Rates: every amount on the listing is in the base
-    // currency, at the payment's rate (worked out from the bank's figures
-    // from a base account, the day's from one in the invoices' currency),
-    // with what the vendor received (the Currency column) on hover. Sorting,
-    // the range filter and search use that base amount; search also matches
-    // the invoice-currency figure.
-    getValue: (row) => toPaymentBase(row, row.amount),
-    getSortValue: (row) => toPaymentBase(row, row.amount),
-    searchText: (row) => `${formatMoney(row.amount, row.currency)} ${formatMoney(toPaymentBase(row, row.amount), BASE_CURRENCY)}`,
+    // A payment's amount stays in its own currency, never converted (2 Dec
+    // 2026, Vendor payments 2; the "Show values as" choice is gone, as on
+    // the invoice list). Rows sort and range-filter on the base equivalent,
+    // so a ¥ amount never outranks a $ one on its face value.
+    getValue: (row) => paymentBaseOf(row).base,
+    getSortValue: (row) => paymentBaseOf(row).base,
+    searchText: (row) => `${row.amount} ${formatMoney(row.amount, row.currency)}`,
     // Same weight as every other column (partner table pattern — no
     // heavier font for money columns, design feedback 7/13/26).
-    // "Show values as" (header menu): Payment currency prints the
-    // payment's own amount with base on hover; sort/filter stay on base.
-    render: (row, { searchQuery, currencyView }) => (
-      <span className="text-foreground" style={{ fontWeight: 400 }}>
-        {currencyView === 'party' ? (
-          <Money value={row.amount} currency={row.currency} fx={paymentFx(row)} role="payment currency" dateLabel="payment date">
-            {highlightAmount(formatMoney(row.amount, row.currency), searchQuery)}
-          </Money>
-        ) : (
-          <BaseMoney value={row.amount} currency={row.currency} fx={paymentFx(row)} role="Invoice currency" dateLabel="payment date">
-            {highlightAmount(formatMoney(toPaymentBase(row, row.amount), BASE_CURRENCY), searchQuery)}
-          </BaseMoney>
-        )}
+    render: (row, { searchQuery }) => (
+      <span className="tabular-nums text-foreground whitespace-nowrap" style={{ fontWeight: 400 }}>
+        {highlightAmount(formatMoney(row.amount, row.currency), searchQuery)}
       </span>
     ),
+  },
+  // Its base equivalent beside it (2 Dec 2026, Vendor payments 3, 4, 21):
+  // fixed once paid, "≈" and "Estimate until paid" while scheduled; the
+  // hover gives the base amount, what it's from, the rate and the payment
+  // date. Visible by default, hideable.
+  {
+    key: 'amountBase',
+    label: 'Base equivalent',
+    tooltip: `In ${BASE_CURRENCY}. A paid payment shows its fixed amount: what the bank took, or the payment date's rate when nothing converted. A scheduled one shows an estimate until it's paid.`,
+    minWidth: 150,
+    defaultWidth: 180,
+    align: 'right',
+    sortable: true,
+    filterType: 'range',
+    getValue: (row) => paymentBaseOf(row).base,
+    getSortValue: (row) => paymentBaseOf(row).base,
+    searchText: (row) => paymentBaseText(row),
+    render: (row, { searchQuery }) => <PaymentBaseCell payment={row} highlight={(t) => highlightAmount(t, searchQuery)} />,
   },
   {
     key: 'status',
@@ -569,17 +573,10 @@ export const PAYMENT_COLUMNS: ColumnDef<Payment>[] = [
     uniqueValues: (rows) => Array.from(new Set(rows.map((r) => displayStatusOf(r)))).sort(),
     getValue: (row) => displayStatusOf(row),
     searchText: (row) => paymentStatusLabel(displayStatusOf(row)),
-    // Mahreen 7f (27 Nov 2026): a scheduled payment the bank converts says
-    // its rate settles when it's paid.
-    render: (row, { searchQuery }) =>
-      row.status === 'Scheduled' ? (
-        <span className="inline-flex flex-col items-start">
-          {renderPaymentStatus(displayStatusOf(row), searchQuery)}
-          <RateSettlesNote payment={row} />
-        </span>
-      ) : (
-        renderPaymentStatus(displayStatusOf(row), searchQuery)
-      ),
+    // A scheduled payment's "Estimate until paid" sits under its base
+    // equivalent (2 Dec 2026); it replaced Mahreen's "Rate settles when
+    // paid" here (27 Nov 2026, 7f), so the list says it once.
+    render: (row, { searchQuery }) => renderPaymentStatus(displayStatusOf(row), searchQuery),
   },
   // The rate (27 Nov 2026, Mahreen 7e): a scheduled payment the bank
   // converts shows its estimate ("Estimate 1 USD = ₨278.5200", "≈ ₨…"); a
@@ -594,7 +591,7 @@ export const PAYMENT_COLUMNS: ColumnDef<Payment>[] = [
     filterable: false,
     getValue: (row) => paymentRateText(row),
     searchText: (row) => paymentRateText(row),
-    render: (row) => <PaymentRateCell payment={row} />,
+    render: (row) => <PaymentRateCell payment={row} showBase={false} />,
   },
   {
     key: 'checkPrint',

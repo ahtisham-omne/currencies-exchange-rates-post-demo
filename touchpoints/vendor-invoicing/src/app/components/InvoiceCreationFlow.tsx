@@ -208,14 +208,23 @@ export function InvoiceCreationFlow({ onClose, onInvoicesCreated, invoices = [],
         ? Math.round(prepayRecords.reduce((s, p) => s + p.amount, 0) * 100) / 100
         : Math.round((inv.amount - inv.outstandingBalance - Math.max(creditsApplied, inv.creditedAmount ?? 0)) * 100) / 100;
       if (paid <= 0.004) return;
+      // The bank's rate entered on the prepayment stays fixed, and the
+      // invoice uses it for the prepaid part (2 Dec 2026, Vendor payments
+      // 27–28): the records' rate, weighted by amount; else the
+      // pre-invoice's own (a seed with no records).
+      const withRate = prepayRecords.filter((p) => p.exchangeRate && p.exchangeRate > 0);
+      const recordsRate =
+        withRate.length > 0 && withRate.length === prepayRecords.length
+          ? withRate.reduce((s, p) => s + p.amount * (p.exchangeRate as number), 0) / withRate.reduce((s, p) => s + p.amount, 0)
+          : undefined;
       inv.linkedPOs.forEach((po) => {
         const cur = map[po];
         map[po] = {
           preInvoiceNumber: cur ? cur.preInvoiceNumber : inv.invoiceNumber,
           amount: Math.round(((cur?.amount ?? 0) + paid) * 100) / 100,
           // The rate the pre-invoice was paid at (it posts when paid).
-          rate: cur ? cur.rate : inv.exchangeRate,
-          rateDate: cur ? cur.rateDate : inv.rateDate,
+          rate: cur ? cur.rate : recordsRate ?? inv.exchangeRate,
+          rateDate: cur ? cur.rateDate : recordsRate != null ? prepayRecords[0].paymentDate : inv.rateDate,
         };
       });
     });

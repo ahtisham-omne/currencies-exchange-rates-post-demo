@@ -3210,7 +3210,7 @@ export function VendorGroupCard({
                     its base equivalent at the invoice's rate. */}
                 {inv ? (
                   <AmountWithPrepaidNote invoice={inv}>
-                    <span className="text-slate-600" style={{ fontWeight: 500 }}>
+                    <span className="text-foreground" style={{ fontWeight: 500 }}>
                       <Money value={total} currency={currency} fx={invoiceFx(inv)} />
                     </span>
                   </AmountWithPrepaidNote>

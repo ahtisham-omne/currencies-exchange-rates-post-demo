@@ -278,6 +278,10 @@ export interface PaymentRun {
   filters: RunFilters;
   lines: PaymentRunLine[];
   groups: RunVendorGroup[];
+  /** The bank's rate per invoice currency, base per one unit, entered at
+   *  Execute (2 Dec 2026, Vendor payments 25): one rate for every payment
+   *  in that currency from a base account. Absent: the payment date's. */
+  bankRates?: Record<string, number>;
   /** Acknowledged exception ids (possible duplicates the user vouched for). */
   exceptionAcks: Record<string, { reason?: string; by: string; at: string }>;
   submittedAt?: string;

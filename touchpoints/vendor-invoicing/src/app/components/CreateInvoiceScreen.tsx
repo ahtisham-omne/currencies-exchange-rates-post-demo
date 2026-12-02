@@ -154,6 +154,7 @@ import { buildInvoiceGl, type InvoiceGlInput } from '@/app/lib/glPosting';
 import { BASE_CURRENCY, isBaseCurrency } from '@/app/currency/currencies';
 import { currencyDecimals, formatMoney, formatRate, moneyPrefix, rateSentence, formatRateDate } from '@/app/currency/money';
 import { DEFAULT_RATE_TYPE, RATE_TYPE_LABEL, rateOn, toBase, type RateType } from '@/app/currency/rates';
+import { docRateQuote, type InvoiceRateChange } from './currency/changeRate';
 import { baseGlEntries, postInvoiceGl, type BaseGl } from '@/app/currency/glFx';
 import { fxVarianceOf, receiptValuesForLine, receivingRateOn, type LockedPrepayment } from '@/app/currency/fxVariance';
 import { RATE_BASIS_DATE_LABEL, rateSourceLabel } from '@/app/currency/invoiceFx';
@@ -163,7 +164,7 @@ import { CurrencyFlag, CurrencyPill } from '@/app/components/currency/CurrencyCh
 import { DocCurrencyProvider, DocMoney } from '@/app/components/currency/DocCurrency';
 import { docViewOf, type DocView } from '@/app/components/currency/docCurrencyContext';
 import { CurrencyHeaderControls } from '@/app/components/currency/CurrencyHeaderControls';
-import { InvoiceCurrencyBlock, InvoiceCurrencyConfigDialog } from '@/app/components/currency/InvoiceCurrencyConfig';
+import { InvoiceCurrencyBlock, InvoiceCurrencyConfigDialog, futureRateWarning, rateNotReadYet } from '@/app/components/currency/InvoiceCurrencyConfig';
 import { PostingDateRatePrompt, type RateDayPrompt } from '@/app/components/currency/PostingDateRatePrompt';
 import type { MoneyFx } from '@/app/components/currency/Money';
 
@@ -1839,6 +1840,8 @@ export function CreateInvoiceScreen({ onClose, onGoBack, invoiceType, selectedPO
     resubmitInvoice?.rateEdited && resubmitInvoice.exchangeRate ? String(resubmitInvoice.exchangeRate) : null,
   );
   const [rateError, setRateError] = useState(false);
+  // Change rate (2 Dec 2026): why the rate was changed for this invoice.
+  const [rateChange, setRateChange] = useState<InvoiceRateChange | null>(resubmitInvoice?.rateChange ?? null);
   // An edited invoice keeps its rate (Currency Touchpoints Map, 24 Nov 2026:
   // "Edits keep the invoice's current rate"). A changed posting date asks
   // whether to keep it or take the new date's rate (PostingDateRatePrompt);
@@ -1888,7 +1891,8 @@ export function CreateInvoiceScreen({ onClose, onGoBack, invoiceType, selectedPO
           poDate: !isStandalone ? currentPOsData[0]?.poDate : undefined,
         });
   const rateDay = ratePending || !rateAsOf.date ? localTodayIso() : rateAsOf.date;
-  const tableQuote = useMemo(() => rateOn(invoiceCurrency, rateDay, rateType), [invoiceCurrency, rateDay, rateType]);
+  // A corporate rate the day has none of is today's (Change rate, 2 Dec 2026).
+  const tableQuote = useMemo(() => docRateQuote(invoiceCurrency, rateDay, rateType), [invoiceCurrency, rateDay, rateType]);
   const midQuote = useMemo(() => rateOn(invoiceCurrency, rateDay, 'mid'), [invoiceCurrency, rateDay]);
   const typedRateValue = typedRate != null && typedRate.trim() !== '' ? Number(typedRate) : null;
   const invoiceRate: number | null = invoiceIsBase
@@ -1900,7 +1904,22 @@ export function CreateInvoiceScreen({ onClose, onGoBack, invoiceType, selectedPO
         ? typedRateValue
         : null
       : tableQuote.rate;
-  const rateEdited = heldRate ? !!heldRate.edited : rateType === 'corporate' && typedRateValue != null && typedRateValue !== tableQuote.rate;
+  // A posting date after today (2 Dec 2026): that day's rate isn't read yet,
+  // so the invoice takes an entered rate, today's (the quote for a future
+  // day) until the user changes it in Currency configuration. Still open for
+  // Eli: whether a future posting date is allowed at all.
+  const futureRateDay = !invoiceIsBase && !ratePending && !heldRate && rateNotReadYet(rateDay);
+  const rateEdited = heldRate
+    ? !!heldRate.edited
+    : futureRateDay || (rateType === 'corporate' && typedRateValue != null && typedRateValue !== tableQuote.rate);
+  // A rate entered for a future day goes when the date stops being one.
+  const typedForFutureRef = useRef(false);
+  useEffect(() => {
+    if (futureRateDay || !typedForFutureRef.current) return;
+    typedForFutureRef.current = false;
+    setTypedRate(null);
+    setRateType(DEFAULT_RATE_TYPE);
+  }, [futureRateDay]);
   /** The day the invoice's rate is for: the rate date, or the held rate's own. */
   const invoiceRateDate = heldRate && !invoiceIsBase ? heldRate.rateDate : rateDay;
   const invoiceRateType: RateType = heldRate && !invoiceIsBase ? heldRate.rateType : invoiceRate != null ? rateType : 'mid';
@@ -1945,8 +1964,9 @@ export function CreateInvoiceScreen({ onClose, onGoBack, invoiceType, selectedPO
   // Nothing to post at when a foreign invoice has no usable rate (blocks submit).
   const rateMissing = !invoiceIsBase && !ratePending && invoiceRate == null;
   // A typed rate past the role's limit (Settings, Permissions) blocks submit too.
+  // A future day's entered rate only warns past it (2 Dec 2026).
   const rateOverLimit =
-    !heldRate && !invoiceIsBase && !ratePending && rateEdited && apPerms.canChangeInvoiceRate && apPerms.invoiceRateLimitPct != null &&
+    !heldRate && !futureRateDay && !invoiceIsBase && !ratePending && rateEdited && apPerms.canChangeInvoiceRate && apPerms.invoiceRateLimitPct != null &&
     tableQuote.rate != null && typedRateValue != null &&
     Math.abs(rateChangePct(typedRateValue, tableQuote.rate)) > apPerms.invoiceRateLimitPct + 1e-9;
   /** An invoice-currency amount in the base currency, at the invoice rate. */
@@ -2035,7 +2055,7 @@ export function CreateInvoiceScreen({ onClose, onGoBack, invoiceType, selectedPO
    *  pre-invoice screen), at the rate its GL is built with. */
   const invoiceFxFields = (
     posted = !ratePending,
-  ): Pick<Invoice, 'currency' | 'exchangeRate' | 'rateType' | 'rateDate' | 'rateEdited' | 'youPayIn' | 'payFromAccount'> => {
+  ): Pick<Invoice, 'currency' | 'exchangeRate' | 'rateType' | 'rateDate' | 'rateEdited' | 'rateChange' | 'youPayIn' | 'payFromAccount'> => {
     const rate = invoiceRate ?? (posted ? midQuote.rate : null);
     // The account it's paid from rides the invoice, and its currency is the
     // invoice's "You pay in", so a payment of it starts from that account
@@ -2045,6 +2065,7 @@ export function CreateInvoiceScreen({ onClose, onGoBack, invoiceType, selectedPO
       currency: invoiceCurrency,
       payFromAccount: payFromIdNow,
       youPayIn: payFrom && payFrom.currency === invoiceCurrency.toUpperCase() ? invoiceCurrency : BASE_CURRENCY,
+      ...(rateChange && !isBaseCurrency(invoiceCurrency) ? { rateChange } : {}),
       ...(!posted || rate == null
         ? {}
         : { exchangeRate: rate, rateType: invoiceRateType, rateDate: invoiceRateDate, rateEdited: rateEdited || undefined, rateBasis: rateAsOf.basis }),
@@ -6511,11 +6532,20 @@ export function CreateInvoiceScreen({ onClose, onGoBack, invoiceType, selectedPO
                     qualifier={
                       // After "Use Nov 25’s rate" the row names the date it took (Currency
                       // Touchpoints Map, Vendor invoices 4); a held rate from another day does too.
-                      heldRate && (heldRate.taken || heldRate.rateDate !== rateDay) ? formatRateDate(heldRate.rateDate) : rateDateLabel
+                      heldRate && (heldRate.taken || heldRate.rateDate !== rateDay)
+                        ? formatRateDate(heldRate.rateDate)
+                        : futureRateDay && typedRate == null
+                          ? // Until the user keeps or changes today's rate (2 Dec 2026).
+                            futureRateWarning(rateDay)
+                        : ratePending || !rateDay
+                          ? rateDateLabel
+                          : // "Posting date Dec 02, 2026": the date under the rate (2 Dec 2026).
+                            `${rateDateLabel.charAt(0).toUpperCase()}${rateDateLabel.slice(1)} ${formatRateDate(rateDay)}`
                     }
                     pending={ratePending}
                     rateMissing={rateMissing}
                     rateEdited={rateEdited}
+                    rateChange={rateChange}
                     variance={formVariance}
                     locked={false}
                     payFrom={payFromAccountById(payFromIdNow) ?? { label: '1010 · JPMorgan Operating', currency: BASE_CURRENCY }}
@@ -9023,8 +9053,14 @@ export function CreateInvoiceScreen({ onClose, onGoBack, invoiceType, selectedPO
             ? { kind: 'po', ref: currentPOsData[0]?.poNumber ? `PO-${currentPOsData[0].poNumber}` : 'the PO', currency: poCurrency }
             : { kind: 'vendor', ref: vendorDefaultCurrency }
         }
-        value={{ currency: invoiceCurrency, rateType, typedRate, payFromAccount: payFromIdNow }}
+        value={
+          // A future posting date opens with today's rate entered (2 Dec 2026).
+          futureRateDay && typedRate == null
+            ? { currency: invoiceCurrency, rateType: 'corporate', typedRate: tableQuote.rate != null ? String(tableQuote.rate) : null, payFromAccount: payFromIdNow }
+            : { currency: invoiceCurrency, rateType, typedRate, payFromAccount: payFromIdNow }
+        }
         heldRate={invoiceIsBase ? null : heldRate}
+        rateChange={invoiceIsBase ? null : rateChange}
         rateAsOf={{ date: rateAsOf.date, basis: rateAsOf.basis, wanted: wantedRateBasis === 'paidDate' ? undefined : wantedRateBasis }}
         rateDay={rateDay}
         dateLabel={rateDateLabel}
@@ -9044,6 +9080,8 @@ export function CreateInvoiceScreen({ onClose, onGoBack, invoiceType, selectedPO
             setRateType(next.rateType);
             setTypedRate(next.typedRate);
             setHeldRate(null);
+            if (next.rateChange !== undefined) setRateChange(next.rateChange);
+            typedForFutureRef.current = futureRateDay && next.typedRate != null;
           }
           setPayFromAccountId(next.payFromAccount);
           setRateError(false);

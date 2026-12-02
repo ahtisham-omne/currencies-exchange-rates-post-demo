@@ -73,10 +73,19 @@ export function formatRate(rate: number): string {
   return rate.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 }
 
-/** "1 GBP = ₨354.2500 PKR": base per one unit, written the way the Currencies
- *  module writes a rate (the base's symbol, 4 decimals, then its code). */
+/** A rate as vendor invoices write it (Mahad, 2 Dec 2026): 2 to 4
+ *  decimals, "75.20", "1.7392"; one under 0.01 keeps 6 so it never rounds
+ *  to nothing. */
+export function formatRateShort(rate: number): string {
+  if (Math.abs(rate) < 0.01) return formatRate(rate);
+  return rate.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+}
+
+/** "1 AED = ₨75.20": base per one unit, the base's symbol before it and no
+ *  code after it, 2 to 4 decimals (Mahad, 2 Dec 2026; it was "1 GBP =
+ *  ₨354.2500 PKR"). */
 export const rateSentence = (code: string, rate: number, base = BASE_CURRENCY) =>
-  `1 ${code.toUpperCase()} = ${moneyPrefix(base).trim()}${formatRate(rate)} ${base}`;
+  `1 ${code.toUpperCase()} = ${moneyPrefix(base).trim()}${formatRateShort(rate)}`;
 
 /** "Nov 04, 2026" from an ISO day, the way the module writes dates. */
 export function formatRateDate(iso: string | null | undefined): string {

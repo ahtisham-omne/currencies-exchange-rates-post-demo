@@ -6,7 +6,9 @@ import { BASE_CURRENCY, CURRENCIES, getCurrency, isBaseCurrency } from './curren
  * against the pair's rate history:
  *  - Daily market rate: read once a day from the provider and fixed for that
  *    date. The history is generated exactly as the module generates it (same
- *    seeds), ending on the last read; a later date takes that day's rate.
+ *    seeds), up to the last read; from there to today's read it moves day to
+ *    day and lands on today's rate (2 Dec 2026), and a later date takes
+ *    today's rate.
  *  - Corporate: set by finance, effective from a date.
  * Every rate is base currency per one unit of the other currency
  * (1 USD = 278.52 PKR). */
@@ -152,13 +154,44 @@ function midSeries(code: string): number[] {
   return rounded;
 }
 
-/** The mid-market rate on a day (the last synced rate for any day after the last sync). */
+/* From the last sync to today's read (2 Dec 2026): before, every day after
+ * 10 Apr 2026 took that day's rate, so a receiving a few days before an
+ * invoice had the invoice's rate and no FX variance. These days now move
+ * like the history before them (the same volatility) and land back on the
+ * synced rate today, so today's rate is the one every module shows. Seeded
+ * documents on or before the last sync keep their rates. */
+const TODAY_DAY_NUMBER = dayNumber(RATES_READ_ON);
+const recentCache = new Map<string, number[]>();
+
+/** Daily rates from the last sync (index 0) to today's read (the last index). */
+function recentSeries(code: string): number[] {
+  const cached = recentCache.get(code);
+  if (cached) return cached;
+  const anchor = midSeries(code)[HISTORY_DAYS];
+  const days = Math.max(0, TODAY_DAY_NUMBER - LAST_SYNC_DAY_NUMBER);
+  const rand = mulberry32(hash(`${code}#recent`) || 1);
+  const vol = 0.0015 + (hash(`${code}#vol`) % 40) / 10000;
+  // A walk in log terms, then tied back to zero on today (a bridge).
+  const walk = [0];
+  for (let i = 1; i <= days; i++) walk.push(walk[i - 1] + (rand() + rand() + rand() - 1.5) * 2 * vol);
+  const end = walk[days];
+  const values = walk.map((w, i) => +(anchor * Math.exp(days === 0 ? 0 : w - (end * i) / days)).toFixed(4));
+  recentCache.set(code, values);
+  return values;
+}
+
+/** The mid-market rate on a day (today's for any day after today's read). */
 export function midRateOn(code: string, isoDate: string): number | null {
   if (isBaseCurrency(code)) return 1;
   if (!getCurrency(code)) return null;
-  const series = midSeries(code.toUpperCase());
-  const idx = Math.min(series.length - 1, Math.max(0, dayNumber(isoDate) - LAST_SYNC_DAY_NUMBER + HISTORY_DAYS));
-  return series[idx];
+  const key = code.toUpperCase();
+  const day = dayNumber(isoDate);
+  if (day > LAST_SYNC_DAY_NUMBER) {
+    const recent = recentSeries(key);
+    return recent[Math.min(recent.length - 1, day - LAST_SYNC_DAY_NUMBER)];
+  }
+  const series = midSeries(key);
+  return series[Math.max(0, day - LAST_SYNC_DAY_NUMBER + HISTORY_DAYS)];
 }
 
 /** The corporate rate in effect on a day, if finance has set one. */

@@ -1153,10 +1153,11 @@ export function VendorDetailsPage() {
                   </div>
                 </DndProvider>
               )}
-              {/* Which rate the "≈" figures use (Mahreen, 27 Nov 2026, PA-2). */}
+              {/* Which rate the converted figures use (Mahreen, 27 Nov 2026, PA-2);
+                  no "≈" on KPIs (Mahad, 2 Dec 2026). */}
               {dashConverted && dashRate != null && activeKpiDefs.some((k) => dashKpiAmount(k.key, vendor)) && (
                 <p className="mt-2 text-[11px] text-slate-400 tabular-nums" style={{ fontWeight: 500 }}>
-                  ≈ at today's {RATE_TYPE_LABEL.mid.toLowerCase()}: 1 {profileCurrency.partnerCurrency} = {moneyPrefix(BASE_CURRENCY)}{formatRate(dashRate)}
+                  At today's {RATE_TYPE_LABEL.mid.toLowerCase()}: 1 {profileCurrency.partnerCurrency} = {moneyPrefix(BASE_CURRENCY)}{formatRate(dashRate)}
                 </p>
               )}
             </div>
@@ -1474,8 +1475,8 @@ export function VendorDetailsPage() {
           widgetSizes={dashWidgetSizes}
           onWidgetSizeChange={handleWidgetSizeChange}
           vendor={vendor}
-          // Its KPI previews follow the strip: "≈" on a converted amount.
-          formatCurrency={dashConverted ? (v: number) => (v ? `≈ ${formatCurrency(v)}` : formatCurrency(v)) : formatCurrency}
+          // Its KPI previews follow the strip: no "≈" on a KPI (2 Dec 2026).
+          formatCurrency={formatCurrency}
           formatDate={formatDate}
         />
       )}

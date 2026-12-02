@@ -479,13 +479,23 @@ export function groupConverts(group: RunVendorGroup): boolean {
 /** What the bank took for the group's cash, in base: the figure entered,
  *  else the estimate at the payment date's rate. */
 export function groupBankTook(run: PaymentRun, group: RunVendorGroup, cash: number = groupNet(run, group)): number {
-  return group.bankAmount != null && group.bankAmount > 0 ? round2(group.bankAmount) : toBase(cash, groupRate(run, group));
+  if (group.bankAmount != null && group.bankAmount > 0) return round2(group.bankAmount);
+  return toBase(cash, groupBankRate(run, group) ?? groupRate(run, group));
+}
+
+/** The bank's rate for the group's currency, entered once for the run
+ *  (2 Dec 2026, Vendor payments 25); null while it's the estimate. */
+export function groupBankRate(run: PaymentRun, group: RunVendorGroup): number | null {
+  if (!groupConverts(group)) return null;
+  const rate = run.bankRates?.[groupCurrency(group)];
+  return rate != null && rate > 0 ? rate : null;
 }
 
 /** The rate the group's cash goes out at: the bank's from a base account
  *  (once its figure is in), else the payment date's. */
 export function groupPayRate(run: PaymentRun, group: RunVendorGroup, cash: number = groupNet(run, group)): number {
-  if (!groupConverts(group) || group.bankAmount == null) return groupRate(run, group);
+  if (!groupConverts(group)) return groupRate(run, group);
+  if (group.bankAmount == null) return groupBankRate(run, group) ?? groupRate(run, group);
   return derivedRate(cash, group.bankAmount) ?? groupRate(run, group);
 }
 
@@ -1069,7 +1079,7 @@ export function buildRunExecution(
       currency,
       ...stampPaymentRate(currency, run.paymentDate),
       ...(isBaseCurrency(currency) ? {} : { exchangeRate: payRate }),
-      ...(converts && bankTook != null ? { bankAmount: bankTook, rateEdited: group.bankAmount != null || undefined } : {}),
+      ...(converts && bankTook != null ? { bankAmount: bankTook, rateEdited: group.bankAmount != null || groupBankRate(run, group) != null || undefined } : {}),
       // The reference typed at recording wins (9/22/26 review response,
       // Claude C11-X1) — the generated trace is only the fallback. Checks
       // without one get their number at Print.

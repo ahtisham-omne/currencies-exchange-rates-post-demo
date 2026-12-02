@@ -538,7 +538,7 @@ export function RunSetupStage({
       // invoice says where the other $30 went, right in the pool.
       render: (r, { searchQuery }) => (
         <AmountWithPrepaidNote invoice={r.invoice}>
-          <Money value={r.invoice.outstandingBalance} currency={r.invoice.currency} fx={invoiceFx(r.invoice)} className="text-slate-600 whitespace-nowrap">
+          <Money value={r.invoice.outstandingBalance} currency={r.invoice.currency} fx={invoiceFx(r.invoice)} className="text-foreground whitespace-nowrap">
             {highlightAmount(formatMoney(r.invoice.outstandingBalance, r.invoice.currency), searchQuery)}
           </Money>
         </AmountWithPrepaidNote>
@@ -1601,7 +1601,7 @@ export function RunSetupStage({
                 items={selectedItems}
                 basis="invoice"
                 align="start"
-                className={listAmounts ? 'text-[12px] text-slate-500' : 'text-[14px] text-foreground'}
+                className={listAmounts ? 'text-[12px] text-foreground' : 'text-[14px] text-foreground'}
                 style={{ fontWeight: listAmounts ? 500 : 700 }}
               />
             </>

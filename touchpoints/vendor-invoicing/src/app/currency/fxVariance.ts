@@ -5,19 +5,21 @@ import { formatMoney, formatRateDate, rateSentence } from './money';
 import { DEFAULT_RATE_TYPE, rateOn, toBase } from './rates';
 
 /* ── FX Variance at invoice (Currency & Exchange Rates) ───────────────
- * Receiving books the goods into stock at the receiving day's rate. A part
- * the vendor was prepaid for is booked at that prepayment's rate instead,
- * the rate it was locked at when paid (each prepayment keeps its own). The
- * invoice then converts the vendor's amount at the invoice's rate (its Rate
- * as of date). For the same goods the two base amounts differ only by the
- * rate, so on the unpaid rest:
+ * Receiving books the goods into stock at the receiving day's rate, all of
+ * them. The invoice then clears them at two rates: the part the vendor was
+ * prepaid for at that prepayment's rate (the rate it was locked at when
+ * paid, each prepayment its own), the rest at the invoice's rate (its Rate as
+ * of date). For the same goods the base amounts differ only by the rate, so
+ * the variance has two parts (2 Dec 2026, "Not prepaid · Prepaid"):
  *
- *   FX Variance = rest at the receiving rate − rest at the invoice rate
+ *   Not prepaid = rest at the receiving rate − rest at the invoice rate
+ *   Prepaid     = prepaid part at the receiving rate − at the prepayment's rate
+ *   FX Variance = Not prepaid + Prepaid
  *
  * It posts automatically, and stock keeps its receiving value. Owing fewer
  * base units than receiving booked is a gain (a credit), more is a loss (a
- * debit). The prepaid part is applied at its locked rate, so it never makes a
- * variance; a prepayment covering the whole invoice leaves none at all.
+ * debit). Before 2 Dec 2026 the prepaid part was booked at the prepayment's
+ * rate and made no variance.
  *
  * Only a rate difference goes here. A price difference (the invoice billing
  * another unit price than the PO price receiving booked at) is quantity ×
@@ -74,14 +76,23 @@ export interface FxVariance {
   /** Prepayments past the goods (they cover charges or a price difference),
    *  still at their locked rates. */
   prepaidBeyond: (LockedPrepayment & { base: number })[];
+  /** Every receiving's goods at its own rate, as receiving booked them. */
+  received: (ReceiptValue & { base: number })[];
   /** The unpaid rest of the goods, by receiving, at each receiving's rate. */
   rest: (ReceiptValue & { base: number })[];
   restForeign: number;
   restAtReceiving: number;
   restAtInvoice: number;
+  /** The prepaid part at the receiving rates, and at the prepayments' rates. */
+  prepaidAtReceiving: number;
+  prepaidAtPrepayment: number;
   /** What receiving booked for these goods in base: the AP Accrual cleared. */
   receivedBase: number;
-  /** restAtReceiving − restAtInvoice: positive is a gain, negative a loss. */
+  /** restAtReceiving − restAtInvoice ("Not prepaid"). */
+  restAmount: number;
+  /** prepaidAtReceiving − prepaidAtPrepayment ("Prepaid"). */
+  prepaidAmount: number;
+  /** restAmount + prepaidAmount: positive is a gain, negative a loss. */
   amount: number;
 }
 
@@ -140,9 +151,16 @@ export function fxVarianceOf(input: {
   const rest = receipts
     .map((r, i) => ({ ...r, amount: restShares[i], base: toBase(restShares[i], r.rate) }))
     .filter((r) => r.amount > 0.004);
+  const received = receipts.map((r) => ({ ...r, base: toBase(r.amount, r.rate) }));
+  const receivedBase = round2(received.reduce((s, r) => s + r.base, 0));
   const restAtReceiving = round2(rest.reduce((s, r) => s + r.base, 0));
   const restAtInvoice = toBase(restForeign, invoiceRate);
-  const receivedBase = round2(prepaidGoods.reduce((s, p) => s + p.base, 0) + restAtReceiving);
+  // The prepaid part is what receiving booked less the rest, so the two
+  // parts add up to the accrual to the cent.
+  const prepaidAtReceiving = round2(receivedBase - restAtReceiving);
+  const prepaidAtPrepayment = round2(prepaidGoods.reduce((s, p) => s + p.base, 0));
+  const restAmount = round2(restAtReceiving - restAtInvoice);
+  const prepaidAmount = round2(prepaidAtReceiving - prepaidAtPrepayment);
   return {
     currency,
     invoiceRate,
@@ -150,12 +168,17 @@ export function fxVarianceOf(input: {
     goods,
     prepaidGoods,
     prepaidBeyond,
+    received,
     rest,
     restForeign,
     restAtReceiving,
     restAtInvoice,
+    prepaidAtReceiving,
+    prepaidAtPrepayment,
     receivedBase,
-    amount: round2(restAtReceiving - restAtInvoice),
+    restAmount,
+    prepaidAmount,
+    amount: round2(restAmount + prepaidAmount),
   };
 }
 
@@ -181,28 +204,27 @@ export function receiptValuesForLine(
 /** "Oct 05, 2025": a short day for a sentence. */
 const day = (iso: string) => formatRateDate(iso);
 
-/** The FX Variance line's description: both rates and both dates.
- *  "Received Oct 05, 2025 at 1 GBP = ₨344.1448 PKR · invoiced Oct 16, 2025 at 1 GBP = ₨340.6802 PKR" */
+/** The FX Variance line's description: both rates and both dates, and the
+ *  prepaid part's rate when there is one.
+ *  "Received Oct 05, 2025 at 1 GBP = ₨344.1448 · invoiced Oct 16, 2025 at 1 GBP = ₨340.6802" */
 export function fxVarianceDescription(v: FxVariance): string {
-  const rates = Array.from(new Set(v.rest.map((r) => r.rate)));
-  const invoiced = `invoiced ${day(v.invoiceDate)} at ${rateSentence(v.currency, v.invoiceRate)}`;
-  if (rates.length === 1) {
-    const dates = Array.from(new Set(v.rest.map((r) => r.date))).sort();
-    return `Received ${dates.map(day).join(', ')} at ${rateSentence(v.currency, rates[0])} · ${invoiced}`;
-  }
-  const dates = Array.from(new Set(v.rest.map((r) => r.date))).sort();
-  return `Received on ${dates.length} dates (${dates.map(day).join(', ')}), each at its own rate · ${invoiced}`;
+  const rates = Array.from(new Set(v.received.map((r) => r.rate)));
+  const dates = Array.from(new Set(v.received.map((r) => r.date))).sort();
+  const received =
+    rates.length === 1
+      ? `Received ${dates.map(day).join(', ')} at ${rateSentence(v.currency, rates[0])}`
+      : `Received on ${dates.length} dates (${dates.map(day).join(', ')}), each at its own rate`;
+  const parts = [received];
+  if (v.restForeign > 0.004) parts.push(`invoiced ${day(v.invoiceDate)} at ${rateSentence(v.currency, v.invoiceRate)}`);
+  if (v.prepaidGoods.length === 1) parts.push(`prepaid at ${rateSentence(v.currency, v.prepaidGoods[0].rate)}`);
+  else if (v.prepaidGoods.length > 1) parts.push("prepaid at each prepayment's rate");
+  return parts.join(' · ');
 }
 
-/** The AP Accrual line's description: what receiving booked, at which rates. */
-export function accrualDescription(v: FxVariance): string {
-  const prepaid = v.prepaidGoods.reduce((s, p) => s + p.amount, 0);
-  const parts = ['Received, not invoiced, at the receiving rate'];
-  if (prepaid > 0.004) {
-    parts[0] = v.restForeign > 0.004 ? 'Received, not invoiced: the unpaid part at the receiving rate' : 'Received, not invoiced';
-    parts.push(`${formatMoney(prepaid, v.currency)} prepaid at the rate it was paid at`);
-  }
-  return parts.join(' · ');
+/** The AP Accrual line's description: receiving booked it all at the
+ *  receiving rate (the prepaid part too, since 2 Dec 2026). */
+export function accrualDescription(_v: FxVariance): string {
+  return 'Received, not invoiced, at the receiving rate';
 }
 
 /** "+₨34,646.00 gain" / "−₨2,180.00 loss" / "No FX variance". */

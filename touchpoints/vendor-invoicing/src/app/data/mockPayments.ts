@@ -163,6 +163,8 @@ export interface Payment {
   rateDate?: string;
   /** The bank's figure was entered on the payment, not estimated at the day's rate. */
   rateEdited?: boolean;
+  /** Proof of the bank's rate, such as the bank advice (optional, 2 Dec 2026). */
+  rateProof?: { name: string; size: string; type: string }[];
   /** Check number / ACH trace number / wire confirmation. */
   reference: string;
   memo: string;
@@ -805,9 +807,10 @@ export const PAYMENT_FX_DEMO: Payment[] = [
 /* ── Mark as paid asks for the bank's rate (25 Nov 2026, Nophil item 9) ──
  *   PMT-000123 pays Acme Corp's INV-000221, $10,000.00, from 1010 JPMorgan
  *     Operating (PKR) on Nov 28, 2026. Scheduled on Nov 20 at the daily market
- *     rate, ₨278.5200, so the bank is estimated to take ₨2,785,200.00. Mark
- *     as paid asks for the rate the bank used; at ₨281.2500 it took
- *     ₨2,812,500.00, ₨27,300.00 more than the estimate: an FX Loss. */
+ *     rate, so the bank's figure is an estimate at it. Mark as paid asks for
+ *     the rate the bank used; at ₨281.2500 it took ₨2,812,500.00, more than
+ *     the estimate: an FX Loss. (The day's rate moves since 2 Dec 2026, when
+ *     days after the last sync stopped all taking the 10 Apr 2026 rate.) */
 /* ── Scheduled for today: the bank's rate is due (27 Nov 2026, Mahreen 7e) ──
  *   PMT-000124 pays Pacific Trading Co's USD invoice (INV-000110, or the
  *     vendor's next open USD invoice if that one isn't open) in full from

@@ -5,7 +5,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/app/components/ui/pop
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/app/components/ui/tooltip';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/app/components/ui/hover-card';
 import { BASE_CURRENCY, CURRENCIES, getCurrency } from '@/app/currency/currencies';
-import { formatRate, formatRateDate, moneyPrefix, rateSentence } from '@/app/currency/money';
+import { formatRate, formatRateDate, formatRateShort, moneyPrefix, rateSentence } from '@/app/currency/money';
 import { RATE_PROVIDER, RATE_TYPE_LABEL, type RateQuote, type RateType } from '@/app/currency/rates';
 import type { InvoiceRateBasis } from '@/app/data/mockInvoices';
 import { CurrencyFlag } from './CurrencyChip';
@@ -225,9 +225,9 @@ export function PoRateCompare({
         <p className="text-[12px] text-foreground" style={{ fontWeight: 600 }}>Invoice rate vs the PO's rate</p>
         <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 mt-2 text-[11px]">
           <dt className="text-slate-500">{po.poNumber} · {formatRateDate(po.date)}</dt>
-          <dd className="tabular-nums text-slate-700">{moneyPrefix(BASE_CURRENCY).trim()}{formatRate(po.rate)} {BASE_CURRENCY}</dd>
+          <dd className="tabular-nums text-slate-700">{moneyPrefix(BASE_CURRENCY).trim()}{formatRateShort(po.rate)}</dd>
           <dt className="text-slate-500">This invoice · {formatRateDate(invoiceDate)}</dt>
-          <dd className="tabular-nums text-slate-700" style={{ fontWeight: 600 }}>{moneyPrefix(BASE_CURRENCY).trim()}{formatRate(invoiceRate)} {BASE_CURRENCY}</dd>
+          <dd className="tabular-nums text-slate-700" style={{ fontWeight: 600 }}>{moneyPrefix(BASE_CURRENCY).trim()}{formatRateShort(invoiceRate)}</dd>
         </dl>
         <p className="text-[11px] mt-2 leading-snug" style={{ color: flat ? '#64748B' : up ? '#B45309' : '#047857' }}>
           {flat

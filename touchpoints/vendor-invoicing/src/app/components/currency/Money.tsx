@@ -82,6 +82,7 @@ export function BaseMoneyCard({
   fx,
   dateLabel,
   role = 'Vendor currency',
+  rateLine,
 }: {
   /** The amount in `currency`. */
   value: number;
@@ -90,6 +91,9 @@ export function BaseMoneyCard({
   dateLabel?: string;
   /** What `currency` is to the record: "Vendor currency", "Invoice currency". */
   role?: string;
+  /** Replaces the rate type line (a payment's "Bank's rate", or "Daily
+   *  market rate · Estimate until paid"; 2 Dec 2026). */
+  rateLine?: React.ReactNode;
 }) {
   const base = getCurrency(BASE_CURRENCY);
   return (
@@ -101,8 +105,12 @@ export function BaseMoneyCard({
       </FxLines>
       <FxInset>
         <FxNote>At {rateSentence(currency, fx.rate)} · {rateDayText(fx, dateLabel)}</FxNote>
-        <FxRateType type={fx.rateType} label={RATE_TYPE_LABEL[fx.rateType]} source={fx.source} />
-        {fx.provisional && <FxAlert>Not posted yet; the rate is set when it posts.</FxAlert>}
+        {rateLine ?? (
+          <>
+            <FxRateType type={fx.rateType} label={RATE_TYPE_LABEL[fx.rateType]} source={fx.source} />
+            {fx.provisional && <FxAlert>Not posted yet; the rate is set when it posts.</FxAlert>}
+          </>
+        )}
       </FxInset>
     </>
   );
@@ -163,6 +171,7 @@ export function BaseMoney({
   className = '',
   dateLabel,
   role,
+  rateLine,
   children,
 }: {
   /** The amount in `currency`. */
@@ -172,6 +181,8 @@ export function BaseMoney({
   className?: string;
   dateLabel?: string;
   role?: string;
+  /** Replaces the card's rate type line (BaseMoneyCard). */
+  rateLine?: React.ReactNode;
   children?: React.ReactNode;
 }) {
   const code = (currency || BASE_CURRENCY).toUpperCase();
@@ -182,7 +193,7 @@ export function BaseMoney({
   if (!value) return <span className={`tabular-nums ${className}`}>{text}</span>;
   return (
     <FxHover text={text} className={className}>
-      <BaseMoneyCard value={value} currency={code} fx={fx} dateLabel={dateLabel} role={role} />
+      <BaseMoneyCard value={value} currency={code} fx={fx} dateLabel={dateLabel} role={role} rateLine={rateLine} />
     </FxHover>
   );
 }

@@ -121,7 +121,6 @@ import { InsightsRangeMenu, INSIGHTS_RANGE_OPTIONS } from '@/app/components/Insi
 import { Money } from '@/app/components/currency/Money';
 import { formatMoney, moneyPrefix } from '@/app/currency/money';
 import { invoiceFx, toTodayBase } from '@/app/currency/invoiceFx';
-import { InvoiceTotalsSummary } from '@/app/components/currency/InvoiceTotalsSummary';
 import { BASE_CURRENCY } from '@/app/currency/currencies';
 import { InsightsResetButton } from '@/app/components/InsightsResetButton';
 import { InsightsRefresh } from '@/app/components/InsightsRefresh';
@@ -2699,9 +2698,8 @@ export function InvoiceListScreen({
               onRecordsPerPageChange={handleRecordsPerPageChange}
               onRowClick={(invoice) => onViewInvoice(invoice.id)}
               onRowAction={dispatchRowAction}
-              // Totals by currency and in base, over every filtered row
-              // (Mahreen, 27 Nov 2026, 6a).
-              summary={sortedFilteredInvoices.length > 0 ? <InvoiceTotalsSummary invoices={sortedFilteredInvoices} /> : undefined}
+              // No totals footer under a listing, in any module (Mahad,
+              // 2 Dec 2026; it was Mahreen's 6a of 27 Nov 2026).
             />
           </div>
         )}

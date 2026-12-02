@@ -296,6 +296,34 @@ function generatePOs(vendorCode: string, count: number): VendorPO[] {
   return pos;
 }
 
+/* Receivings a few days before the invoice (Mahad, 2 Dec 2026: "The receipt
+ * is dated Feb 20, 2024, two years before the invoice"). A new invoice is
+ * dated today, so receivings are dated back from today, the way the Acme
+ * prepayment demo (mockInvoices) dates its pre-invoices. The POs keep their
+ * dates. */
+const daysAgoIso = (n: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() - n);
+  return d.toISOString().split('T')[0];
+};
+const DAY_MS = 86_400_000;
+
+/** Each PO's receivings end a few days before today (3, 5, 7, 9 or 11 days,
+ *  latest PO first), each keeping its spacing from the PO's last one. */
+function dateReceivingsRecently(grns: VendorGRN[]): VendorGRN[] {
+  const groups = new Map<string, VendorGRN[]>();
+  grns.forEach((g) => groups.set(g.poNumber, [...(groups.get(g.poNumber) ?? []), g]));
+  const last = (list: VendorGRN[]) => list.reduce((m, g) => (g.grnDate > m ? g.grnDate : m), '');
+  const order = [...groups.entries()].sort((a, b) => last(b[1]).localeCompare(last(a[1])));
+  const moved = new Map<VendorGRN, string>();
+  order.forEach(([, list], rank) => {
+    const end = Date.parse(last(list));
+    const lead = 3 + (rank % 5) * 2;
+    list.forEach((g) => moved.set(g, daysAgoIso(lead + Math.round((end - Date.parse(g.grnDate)) / DAY_MS))));
+  });
+  return grns.map((g) => ({ ...g, grnDate: moved.get(g) ?? g.grnDate }));
+}
+
 function generateGRNs(pos: VendorPO[]): VendorGRN[] {
   const grns: VendorGRN[] = [];
   const statuses = ['Received', 'Inspected', 'Accepted', 'Partially Invoiced', 'Fully Invoiced'];
@@ -429,7 +457,7 @@ function generateGRNs(pos: VendorPO[]): VendorGRN[] {
     }
   });
   
-  return grns;
+  return dateReceivingsRecently(grns);
 }
 
 /* Pipeline POs (9/4/26 Eli review, BB-07): a PO has three lifecycle states
@@ -659,7 +687,10 @@ export const mockVendors: Vendor[] = Array.from({ length: 40 }, (_, index) => {
              if (finalItems.length > 0) {
                 grns.push({
                   grnNumber: `REC-V001-PO${i + 1}-${String.fromCharCode(65 + s)}`,
-                  grnDate: `2024-02-${String(1 + s * 5 + (i * 2)).padStart(2, '0')}`,
+                  // Was Feb 1–20, 2024 (day 1 + 5s + 2i); now the same order
+                  // in the last two weeks: PO 1003's four on 12, 9, 6 and 3
+                  // days ago, after its prepayment PRE-000002 was paid.
+                  grnDate: daysAgoIso(3 + Math.round(Math.max(0, 20 - (1 + s * 5 + i * 2)) * 0.6)),
                   receivedQty: finalItems.reduce((sum, item) => sum + item.quantity, 0),
                   poNumber,
                   status: grnStatus,

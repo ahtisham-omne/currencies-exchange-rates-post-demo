@@ -1832,7 +1832,7 @@ export function QuotesListPage() {
                                     fx={qfx.isBase ? null : qfx}
                                     role="Customer currency"
                                     className="whitespace-nowrap"
-                                    style={{ fontSize: '13px', fontWeight: 400, color: qfx.isBase ? 'var(--foreground)' : 'var(--muted-foreground)' }}
+                                    style={{ fontSize: '13px', fontWeight: 400, color: 'var(--foreground)' /* black, foreign or not (2 Dec 2026) */ }}
                                   >
                                     {formatMoney(toQuoteBase(quote, quote.totalValue || 0), BASE_CURRENCY)}
                                   </BaseMoney>

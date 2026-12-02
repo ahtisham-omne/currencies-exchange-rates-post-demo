@@ -64,19 +64,25 @@ export function RateTypeChip({ type }: { type: RateType }) {
   );
 }
 
-/** "1 EUR = ₨304.8150 PKR · today" or "· Nov 23, 2026" once settled. */
+/** "1 EUR = ₨304.82 · today" or "· Nov 23, 2026" once shipped (the ship date's). */
 export function settleRateLine(s: ReturnSettlementFx): string {
   return `${rateSentence(s.currency, s.settleRate)} · ${s.locked ? formatRateDate(s.rateDate) : 'today'}`;
 }
 
-/** What the FX variance compares, for its tooltip. */
+/** What the currency gain or loss compares, for its tooltip. */
 export function fxVarianceTitle(s: ReturnSettlementFx): string {
-  return `${formatMoney(s.parts.settles, s.currency)} settled at ${formatRate(s.settleRate)} against the receiving rate, ${formatRate(
+  return `${formatMoney(s.parts.settles, s.currency)} at ${s.locked ? "the ship date's rate" : "today's rate"}, ${formatRate(s.settleRate)}, against the receipt's rate, ${formatRate(
     s.receivingRate,
   )}. A gain posts to FX Gain, a loss to FX Loss.`;
 }
 
 /* ── Return Summary: CURRENCY INFORMATION ─────────────────────────────
+ * Since 2 Dec 2026 (the vendor returns spec 6–10): Expected back in the
+ * vendor's currency; Original cost in base, "From receipt REC-…" under it;
+ * Value today "≈ …" at today's rate type (fixed at the ship date's once
+ * shipped); then "≈ Currency gain" or loss, with "Today's rate is higher
+ * than when you received these goods." under it.
+ * Before:
  * Built on Purchase Orders' Currency information card (POCurrencySummary,
  * 25 Nov 2026): what the vendor settles, the currency you receive in (the
  * deposit account's, the account on hover), the base equivalent (always
@@ -147,54 +153,63 @@ export function ReturnCurrencyBlock({ rma, onViewConfig }: { rma: RMA; onViewCon
               )}.`}
         </p>
       ) : (
-        <>
-          <Row label={s.locked ? 'Vendor settled' : 'Vendor settles'} code={s.currency}>
-            {withCode(s.parts.settles, s.currency)}
-          </Row>
-          <Row label={s.locked ? 'You received in' : 'You receive in'} code={s.accountCurrency} title={accountTitle}>
-            {currencyNameWithCode(s.accountCurrency)}
-          </Row>
-          <Row
-            label="Base equivalent"
-            code={BASE_CURRENCY}
-            flag={false}
-            title={s.locked ? 'What came back, in the base currency' : "What comes back today, in the base currency, at today's rate"}
-          >
-            {withCode(s.settlesNow, BASE_CURRENCY)}
-          </Row>
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-slate-400" style={{ fontSize: 10, fontWeight: 500 }}>FX variance</p>
-            <p
-              className="tabular-nums cursor-help"
-              style={{ fontSize: 12, fontWeight: 600, color: fxVarianceColor(s.fxVariance) }}
-              title={fxVarianceTitle(s)}
-            >
-              {signedBase(s.fxVariance)}
-            </p>
-          </div>
-          <div className="flex items-start justify-between gap-2">
-            <p className="text-slate-400 shrink-0 pt-0.5" style={{ fontSize: 10, fontWeight: 500 }}>Exchange rate</p>
-            <div className="flex flex-col items-end min-w-0">
-              <p className="flex flex-wrap items-center justify-end gap-x-1.5 gap-y-1 text-slate-700 tabular-nums text-right" style={{ fontSize: 12, fontWeight: 500 }}>
-                <span className="whitespace-nowrap">{rateSentence(s.currency, s.settleRate)}</span>
-                <Tooltip delayDuration={200}>
-                  <TooltipTrigger asChild>
-                    <span className="cursor-help shrink-0">
-                      <RateTypeChip type={s.rateType} />
-                    </span>
-                  </TooltipTrigger>
-                  <TooltipContent side="top" className="max-w-[240px] text-[11px]">
-                    {s.rateType === 'mid' ? `The daily market rate · ${RATE_PROVIDER}` : `Finance's corporate rate · ${s.rateSource.replace(/^Set by/, 'set by')}`}
-                    {s.chosenType === s.poRateType ? `, the PO's rate type (${s.po}).` : `, changed from the PO's ${RATE_TYPE_LABEL[s.poRateType].toLowerCase()}.`}
-                  </TooltipContent>
-                </Tooltip>
-              </p>
-              <p className="text-slate-400 text-right" style={{ fontSize: 10 }}>
-                {s.locked ? formatRateDate(s.rateDate) : 'today'}
-              </p>
-            </div>
-          </div>
-        </>
+        /* Expected back, Original cost, Value today and the currency gain or
+           loss (2 Dec 2026, the vendor returns spec 6–10): estimates at
+           today's rate until the return ships, then fixed at the ship date's,
+           when the credit is created. */
+        (() => {
+          const approx = !s.locked;
+          const allBill = s.billShare > 0.004 && s.billShare >= s.parts.settles - 0.004;
+          const someBill = s.billShare > 0.004 && !allBill;
+          const type = RATE_TYPE_LABEL[s.rateType].toLowerCase();
+          const valueNote = allBill
+            ? `At the bill's rate, ${rateSentence(s.currency, s.billRate)}`
+            : s.locked
+              ? `At the ship date's ${type}, ${formatRateDate(s.rateDate)}${someBill ? '; the unpaid bill at its rate' : ''}`
+              : `At today's ${type}${someBill ? '; the unpaid bill at its rate' : ''}`;
+          const kind = Math.abs(s.fxVariance) < 0.005 ? 'none' : s.fxVariance > 0 ? 'gain' : 'loss';
+          const whose = allBill ? "The bill's rate is" : s.locked ? "The ship date's rate was" : "Today's rate is";
+          return (
+            <>
+              <Row label="Expected back" code={s.currency} title="In the vendor's currency, never converted">
+                {withCode(s.parts.settles, s.currency)}
+              </Row>
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-slate-400 shrink-0 pt-0.5" style={{ fontSize: 10, fontWeight: 500 }}>Original cost</p>
+                <div className="flex flex-col items-end min-w-0">
+                  <p className="text-slate-700 tabular-nums text-right" style={{ fontSize: 12, fontWeight: 500 }}>{withCode(s.originalCost, BASE_CURRENCY)}</p>
+                  {s.receiptLabel && <p className="text-slate-400 text-right" style={{ fontSize: 10 }}>From receipt {s.receiptLabel}</p>}
+                </div>
+              </div>
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-slate-400 shrink-0 pt-0.5" style={{ fontSize: 10, fontWeight: 500 }}>{s.locked ? 'Value when shipped' : 'Value today'}</p>
+                <div className="flex flex-col items-end min-w-0">
+                  <p className="text-slate-700 tabular-nums text-right" style={{ fontSize: 12, fontWeight: 500 }} title={rateSentence(s.currency, s.settleRate)}>
+                    {approx ? '≈ ' : ''}
+                    {withCode(s.settlesNow, BASE_CURRENCY)}
+                  </p>
+                  <p className="text-slate-400 text-right" style={{ fontSize: 10 }}>{valueNote}</p>
+                </div>
+              </div>
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-slate-400 shrink-0 pt-0.5" style={{ fontSize: 10, fontWeight: 500 }}>
+                  {approx ? '≈ ' : ''}
+                  {kind === 'none' ? 'Currency gain or loss' : `Currency ${kind}`}
+                </p>
+                <div className="flex flex-col items-end min-w-0">
+                  <p className="tabular-nums text-right" style={{ fontSize: 12, fontWeight: 600, color: fxVarianceColor(s.fxVariance) }} title={fxVarianceTitle(s)}>
+                    {formatMoney(Math.abs(s.fxVariance), BASE_CURRENCY)}
+                  </p>
+                </div>
+              </div>
+              {kind !== 'none' && (
+                <p className="text-slate-500 leading-snug" style={{ fontSize: 10.5 }}>
+                  {whose} {kind === 'gain' ? 'higher' : 'lower'} than when you received these goods.
+                </p>
+              )}
+            </>
+          );
+        })()
       )}
       {link}
     </div>
@@ -396,7 +411,7 @@ export function ReturnCurrencyConfigDialog({
   const receipts = s.receiving?.breakdown?.length ?? 0;
 
   const description = s.locked
-    ? "The vendor has settled this return, so its currency configuration can't be changed."
+    ? "This return has shipped, so its rate is fixed at the ship date's and its currency configuration can't be changed."
     : readOnly
       ? "This return can't be changed now, so its currency configuration is read-only."
       : "For this return only. Its currency is its PO's.";
@@ -437,7 +452,7 @@ export function ReturnCurrencyConfigDialog({
         </div>
 
         <div className="px-5 py-4 space-y-4 max-h-[70vh] overflow-y-auto" style={{ backgroundColor: '#FAFBFC' }}>
-          <Section label={s.locked ? 'Vendor settled' : 'Vendor settles'}>
+          <Section label="Expected back">
             <AmountRow
               amount={s.parts.settles}
               code={code}
@@ -474,18 +489,20 @@ export function ReturnCurrencyConfigDialog({
 
           {s.foreign ? (
             <>
-              <Section label="FX variance">
+              <Section label="Currency gain or loss">
                 <div className="flex items-baseline justify-between gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2.5">
                   <span className="text-[15px] tabular-nums" style={{ fontWeight: 700, color: fxVarianceColor(s.fxVariance) }}>
                     {signedBase(s.fxVariance)}
                   </span>
                   <span className="text-[11px] text-slate-500 tabular-nums text-right">
-                    receiving rate {formatRate(s.receivingRate)} → {formatRate(s.settleRate)}
+                    receipt's rate {formatRate(s.receivingRate)} → {s.locked ? "ship date's" : "today's"} {formatRate(s.settleRate)}
                     {receipts > 1 ? ` · ${receipts} receipts` : ''}
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-500 leading-relaxed">
-                  {formatMoney(s.parts.settles, code)} settled × (settle rate − receiving rate). A gain posts to FX Gain, a loss to FX Loss.
+                  {formatMoney(s.parts.settles, code)} expected back, at {s.locked ? "the ship date's rate" : "today's rate until it ships"}, against the cost it came in at
+                  {s.billShare > 0.004 ? ` (${formatMoney(s.billShare, code)} clears a bill not paid yet, at its rate, ${formatRate(s.billRate)})` : ''}. A gain posts to FX
+                  Gain, a loss to FX Loss.
                   {s.parts.reverses > 0.004 ? ` The ${formatMoney(s.parts.reverses, code)} not invoiced reverses at the receiving rate, with no FX.` : ''}
                 </p>
               </Section>
@@ -515,7 +532,8 @@ export function ReturnCurrencyConfigDialog({
                   <div className="mt-1.5 text-[10.5px] text-slate-400 tabular-nums">{rateDateLine}</div>
                 </div>
                 <p className="text-[11px] text-slate-500 leading-relaxed">
-                  Defaults to the PO's rate type ({RATE_TYPE_LABEL[s.poRateType]}). Taken on the day the vendor settles.
+                  Defaults to the PO's rate type ({RATE_TYPE_LABEL[s.poRateType]}). Taken on the day the return ships, when the credit is created; until
+                  then it's today's.
                 </p>
               </Section>
             </>
@@ -652,8 +670,8 @@ export function CreateReturnCurrencyDialog({
                 </div>
               </div>
               <p className="text-[11px] text-slate-500 leading-relaxed">
-                Today's rate, for now. Once the return is created its goods reverse at their receiving-day rate, and what the vendor
-                settles takes the rate on the day they settle.
+                Today's rate, for now. Once the return is created its goods leave at their receiving-day rate, and what comes back is
+                booked at the rate on the day it ships.
               </p>
             </Section>
           )}

@@ -1619,7 +1619,8 @@ export const TODAY_BASE_TOOLTIP = "An estimate in your base currency at today's 
 
 /** An invoice amount in the base currency at today's rate (25 Nov 2026,
  *  Nophil item 8): an estimate beside the invoice's own amount, never in
- *  place of it, in grey with the exchange icon; no "≈" after the icon (1 Dec
+ *  place of it, with the exchange icon, in black like every converted
+ *  amount (Mahad, 2 Dec 2026; it was grey); no "≈" after the icon (1 Dec
  *  2026: the icon says it's converted). A base-currency invoice shows the
  *  same amount, plain. Hover for the invoice's amount and the rate. */
 export function TodayBaseCell({ value, currency, searchQuery }: { value: number; currency: string; searchQuery?: string }) {
@@ -1629,7 +1630,7 @@ export function TodayBaseCell({ value, currency, searchQuery }: { value: number;
   }
   const fx = todayFx(code);
   return (
-    <BaseMoney value={value} currency={code} fx={fx} role="Invoice currency" className="text-slate-600 whitespace-nowrap">
+    <BaseMoney value={value} currency={code} fx={fx} role="Invoice currency" className="text-foreground whitespace-nowrap">
       {highlightAmount(formatMoney(toBase(value, fx.rate), BASE_CURRENCY), searchQuery)}
     </BaseMoney>
   );
@@ -1654,13 +1655,16 @@ export function InvoiceBaseCell({ invoice, searchQuery }: { invoice: Invoice; se
   if (isBaseCurrency(code)) {
     return <span className="tabular-nums text-foreground">{highlightAmount(formatMoney(base, BASE_CURRENCY), searchQuery)}</span>;
   }
+  // A draft's base is an estimate at today's rate, a posted invoice's fixed;
+  // both in black (Mahad, 2 Dec 2026: no grey on converted amounts). No "≈" after the exchange icon, anywhere (Mahad,
+  // 1 Dec 2026, again 2 Dec 2026). The hover reads "From $49,316.00 USD".
   return (
     <BaseMoney
       value={invoice.amount}
       currency={code}
       fx={estimate ? todayFx(code) : invoiceFx(invoice)}
-      role="Invoice currency"
-      className={`${estimate ? 'text-slate-600' : 'text-foreground'} whitespace-nowrap`}
+      role="From"
+      className="text-foreground whitespace-nowrap"
     >
       {highlightAmount(formatMoney(base, BASE_CURRENCY), searchQuery)}
     </BaseMoney>
@@ -2239,9 +2243,6 @@ interface InvoiceDataTableProps {
   emptyState?: React.ReactNode;
   /** Table Empty & Error States Standard (11/3/26). */
   emptyConfig?: DataTableEmptyConfig;
-  /** A footer above the pagination bar, over every filtered row (the
-   *  invoice list's totals by currency, 27 Nov 2026). */
-  summary?: React.ReactNode;
 }
 
 /** Invoice-flavored DataTable wrapper. The only file that knows about
@@ -2277,7 +2278,6 @@ export function InvoiceDataTable({
   promoteRowAction,
   emptyState,
   emptyConfig,
-  summary,
   currencyViewScope = 'vendor-invoices',
 }: InvoiceDataTableProps) {
   const renderRowActions = useMemo(
@@ -2402,7 +2402,6 @@ export function InvoiceDataTable({
       onRecordsPerPageChange={onRecordsPerPageChange}
       emptyState={emptyState}
       emptyConfig={emptyConfig}
-      summary={summary}
       currencyViewScope={currencyViewScope}
     />
   );

@@ -4,7 +4,7 @@ import { FX_GAIN_LOSS_ACCOUNT } from '@/app/data/glAccounts';
 import { splitAccount, type GlEntryLine } from '@/app/lib/glPosting';
 import { BASE_CURRENCY, isBaseCurrency } from './currencies';
 import { gainLossOf } from './fxVariance';
-import { formatMoney, formatRate, formatRateDate, rateSentence } from './money';
+import { formatMoney, formatRate, formatRateDate, moneyPrefix, rateSentence } from './money';
 import { midRateOn, toBase } from './rates';
 
 /* ── Paying an invoice in another currency (Currency & Exchange Rates) ──
@@ -155,12 +155,13 @@ export function accountDayRateOn(invoiceCurrency: string, accountCurrency: strin
   return Math.abs(cross) >= 0.01 ? +cross.toFixed(4) : +cross.toFixed(6);
 }
 
-/** A rate between two currencies as the module writes it: "1 AED = ₨76.1000
- *  PKR" to the base, "1 USD = 1.3935 CAD" between two others (no symbol, as
- *  Mahreen's 7c mockup has it). */
+/** A rate between two currencies as the module writes it: "1 AED = ₨76.10"
+ *  to the base, "1 USD = C$1.3935" between two others. */
 export function pairRateText(from: string, to: string, rate: number): string {
   if (isBaseCurrency(to)) return rateSentence(from, rate);
-  return `1 ${up(from)} = ${formatRate(rate)} ${up(to)}`;
+  // The account's symbol before the rate, as the base's is: "1 USD = C$1.3935"
+  // (2 Dec 2026, Vendor payments 10; it was "1 USD = 1.3935 CAD").
+  return `1 ${up(from)} = ${moneyPrefix(up(to)).trim()}${formatRate(rate)}`;
 }
 
 /** Rule 7: the rate the bank's two figures make, base per one unit of the

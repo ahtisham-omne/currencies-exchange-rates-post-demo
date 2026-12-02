@@ -110,7 +110,6 @@ import { useApPermissions, useApSettings } from '@/app/hooks/useApSettings';
 import {
   BankRateBreakdown,
   BankRateField,
-  OurRateField,
   SameCurrencyNote,
   bankRateFigures,
   parseRateInput,
@@ -118,6 +117,10 @@ import {
   type BankRateCheck,
 } from '@/app/components/currency/BankRateField';
 import { PaymentCurrencyBlock, PaymentCurrencyConfigDialog } from '@/app/components/currency/PaymentCurrencyConfig';
+import { PayFromAccountPicker } from '@/app/components/currency/PayFromAccountPicker';
+import { RateAttachments, type RateAttachment } from '@/app/components/currency/RateAttachments';
+import { payFromBlockReason as payFromBlockReasonFor } from '@/app/currency/paymentRules';
+import { sortPayFromAccounts } from '@/app/currency/payFrom';
 import { CurrencyHeaderControls } from '@/app/components/currency/CurrencyHeaderControls';
 import type { DocView } from '@/app/components/currency/docCurrencyContext';
 import { Money } from '@/app/components/currency/Money';
@@ -1628,6 +1631,14 @@ export function RecordPaymentFlow({
    *  field isn't a number above zero (it blocks the payment). */
   const bankRateFor = (vendor?: string) => parseRateInput(bankRateTextFor(vendor));
   const setBankRateFor = (vendor: string, text: string) => setBankRateByVendor((prev) => ({ ...prev, [bankRateKey(vendor)]: text }));
+  /** Proof of the bank's rate, such as the bank advice (optional, 2 Dec
+   *  2026); per vendor. No reason: it's the real rate. */
+  const [rateProofByVendor, setRateProofByVendor] = useState<Record<string, RateAttachment[]>>({});
+  const rateProofFor = (vendor?: string) => (vendor ? rateProofByVendor[vendor] ?? [] : []);
+  const rateProofFields = (vendor?: string) => {
+    const files = rateProofFor(vendor);
+    return files.length ? { rateProof: files.map(({ name, size, type }) => ({ name, size, type })) } : {};
+  };
   /** What the vendor receives on this payment: the cash, in the invoices' currency. */
   const cashFor = (vendor?: string) => {
     if (mode === 'prepay') return grand.net;
@@ -2856,6 +2867,7 @@ export function RecordPaymentFlow({
                       bankAmount: toBase(run.amount, payRateFor(prepayVendor)),
                       ...(thirdFor(prepayVendor) ? { accountAmount: accountAmountFor(prepayVendor, run.amount) } : {}),
                       rateEdited: bankEnteredFor(prepayVendor) || undefined,
+                      ...rateProofFields(prepayVendor),
                     }
                   : {}),
               }),
@@ -3010,6 +3022,7 @@ export function RecordPaymentFlow({
                     bankAmount: bankTookFor(row.vendor),
                     ...(thirdFor(row.vendor) ? { accountAmount: accountTookFor(row.vendor) } : {}),
                     rateEdited: bankEnteredFor(row.vendor) || undefined,
+                    ...rateProofFields(row.vendor),
                   }
                 : {}),
             }),
@@ -3896,16 +3909,18 @@ export function RecordPaymentFlow({
                     <p className="text-[11px] text-slate-400 mt-1">System-generated, unique per record.</p>
                   </div>
                 </div>
-                {/* Pay From, then the rates (27 Nov 2026, Mahreen 7a–7d;
-                    Eli's ruling, 26 Nov 2026), after the vendor is chosen.
-                    The vendor always receives the invoices' currency. Any
-                    account can pay (D7), the invoices' currency listed
-                    first. From another currency the bank converts: our rate
-                    (the payment date's daily market rate), the bank's rate,
-                    the one field, and the breakdown it makes. From an
-                    account in the invoices' currency: "Same currency. No
-                    exchange rate needed." A base-currency invoice converts
-                    nothing, so it shows none of this. */}
+                {/* Pay From, then the rate (2 Dec 2026, Vendor payments 8–20;
+                    Nophil, 25 Nov; it was Mahreen's 7a–7d of 27 Nov), after
+                    the vendor is chosen. The vendor always receives the
+                    invoices' currency. Pay From is a dropdown of the accounts
+                    with their currency pills, the vendor's own tagged
+                    "Vendor default". From an account in the invoices'
+                    currency: "Same currency as the invoice. No conversion
+                    needed." From another: one field, the bank's rate,
+                    filled in with today's daily market rate (the direct pair
+                    from a third currency, 1 USD = C$1.3935), optional proof,
+                    and the currency gain or loss it makes. A base-currency
+                    invoice converts nothing, so it shows none of this. */}
                 {(() => {
                   const v = mode === 'prepay' ? prepayVendor : activePayVendor;
                   if (!v || isBaseCurrency(settledCurrencyFor(v))) return null;
@@ -3913,45 +3928,54 @@ export function RecordPaymentFlow({
                   const acct = accountFor(v);
                   const accCur = payCurrencyFor(v);
                   const converts = convertsFor(v);
-                  const AccIcon = acct?.type === 'cash' ? Banknote : acct?.type === 'card' ? Wallet : Landmark;
                   const wantCur = payInWantFor(v);
+                  // The vendor's own account: its primary method's, in the
+                  // currency its invoices' POs ask to pay in.
+                  const vendorDefaultId = isMultiVendorPay
+                    ? defaultCfgFor(v).bankAccount
+                    : (() => {
+                        const pm = vendorMethods.find((m) => m.isPrimary) ?? vendorMethods[0];
+                        return deriveAccountId(pm?.type, pm?.bankName, cur, wantCur, payFromWantFor(v));
+                      })();
+                  const accounts = sortPayFromAccounts(
+                    PAY_FROM_ACCOUNTS.filter((a) => !payFromBlockReasonFor(a.currency, cur)),
+                    cur,
+                  );
+                  const pickAccount = (id: string) => {
+                    if (!isMultiVendorPay) return onAccountApply(id);
+                    // Two-way link (Eli 9/8): the account re-derives the vendor's method.
+                    const derived = deriveMethodFromAccount(id, vendorPaymentMethods(v));
+                    setVendorPayCfg((prev) => ({ ...prev, [v]: { methodId: derived?.id ?? cfgFor(v).methodId, bankAccount: id } }));
+                  };
+                  // A settled invoice had a prepayment applied: its part keeps that rate.
+                  const prepaidNote =
+                    mode === 'pay' &&
+                    (() => {
+                      const row = selectedRows.find((r) => r.vendor === v);
+                      return !!row && vendorMath(row).selectedInvs.some((inv) => (inv.appliedPrepayments ?? []).length > 0);
+                    })();
                   return (
                     <div className="space-y-3">
-                      <div className="grid grid-cols-2 gap-4">
+                      <div className="grid grid-cols-2 gap-4 items-start">
                         <div>
                           <Label className="text-xs sm:text-[13px] text-foreground" style={{ fontWeight: 500 }}>Pay From<span className="text-red-500">*</span></Label>
-                          <button
-                            type="button"
-                            onClick={() => (isMultiVendorPay ? setCfgAccountVendor(v) : setPayFromModalOpen(true))}
-                            className="mt-1 w-full inline-flex items-center justify-between gap-2 h-10 px-3 rounded-lg border border-slate-200 bg-white text-sm text-foreground hover:bg-primary/[0.03] hover:border-primary/40 transition-colors cursor-pointer"
-                          >
-                            <span className="flex items-center gap-2 min-w-0 text-left">
-                              <span className="w-6 h-6 rounded-md bg-slate-50 text-slate-500 flex items-center justify-center shrink-0"><AccIcon className="w-3.5 h-3.5" /></span>
-                              <span className="truncate text-[12.5px]" style={{ fontWeight: 500 }}>{acct ? acct.label : 'Select account'}</span>
-                              {acct && <CurrencyFlag code={acct.currency} size={13} />}
-                              {acct && <span className="text-[11px] text-slate-500 shrink-0" style={{ fontWeight: 600 }}>{acct.currency}</span>}
-                            </span>
-                            <Settings2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                          </button>
+                          <div className="mt-1">
+                            <PayFromAccountPicker
+                              value={acct?.id ?? ''}
+                              accounts={accounts}
+                              onChange={pickAccount}
+                              documentCurrency={cur}
+                              defaultId={vendorDefaultId}
+                              ariaLabel="Pay from"
+                            />
+                          </div>
                           <p className="text-[11px] text-slate-400 mt-1 truncate">
                             {wantCur !== BASE_CURRENCY && acct?.currency === wantCur
                               ? `The PO says You pay in ${wantCur}. Any account can pay.`
                               : `${cur} accounts are listed first. Any account can pay.`}
                           </p>
                         </div>
-                        {converts && (
-                          <OurRateField
-                            label="Our Rate"
-                            currency={cur}
-                            accountCurrency={accCur}
-                            rate={ourRateFor(v)}
-                            paymentDate={paymentDate}
-                            amount={cashFor(v)}
-                          />
-                        )}
-                      </div>
-                      {converts ? (
-                        <div className="grid grid-cols-2 gap-4 items-start">
+                        {converts ? (
                           <BankRateField
                             label="Bank's Rate"
                             currency={cur}
@@ -3961,11 +3985,24 @@ export function RecordPaymentFlow({
                             ourRate={ourRateFor(v)}
                             check={bankRateCheckFor(v)}
                             allowedPct={apSettings.allowedDifferencePct}
+                            paymentDate={paymentDate}
+                          />
+                        ) : (
+                          <SameCurrencyNote className="sm:mt-6" />
+                        )}
+                      </div>
+                      {converts && (
+                        <div className="grid grid-cols-2 gap-4 items-start">
+                          <RateAttachments
+                            title="Attach proof"
+                            hint="Such as the bank advice."
+                            files={rateProofFor(v)}
+                            onChange={(files) => setRateProofByVendor((prev) => ({ ...prev, [v]: files }))}
                           />
                           <BankRateBreakdown
-                            className="sm:mt-6"
                             currency={cur}
                             accountCurrency={accCur}
+                            prepaidNote={prepaidNote}
                             figures={bankRateFigures({
                               currency: cur,
                               accountCurrency: accCur,
@@ -3978,8 +4015,6 @@ export function RecordPaymentFlow({
                             })}
                           />
                         </div>
-                      ) : (
-                        <SameCurrencyNote />
                       )}
                     </div>
                   );
@@ -4599,7 +4634,7 @@ export function RecordPaymentFlow({
                                 <td className="px-3 py-2 text-right text-slate-600 whitespace-nowrap">
                                   <div className="flex flex-col items-end leading-tight gap-0.5">
                                     {/* Amount due in the invoice's currency, the base on hover (rule 1). */}
-                                    <Money value={inv.outstandingBalance} currency={inv.currency} fx={invoiceFx(inv)} role="invoice currency" />
+                                    <Money value={inv.outstandingBalance} currency={inv.currency} fx={invoiceFx(inv)} role="invoice currency" className="text-foreground" />
                                     {/* Prepaid-origin note (9/2/26): the
                                         balance being paid names the
                                         prepayment that already covered

@@ -16,11 +16,9 @@ import type { Payment } from '@/app/data/mockPayments';
  *  - from an account in the invoice's currency: "Same currency";
  *  - a base-currency payment, or a cancelled one: blank (no dash in a table). */
 
-/** "1 USD = ₨278.5200", "1 USD = 1.3935 CAD". */
+/** "1 USD = ₨278.5200", "1 USD = C$1.3935" (the account's symbol, 2 Dec 2026). */
 function shortRate(currency: string, accountCurrency: string, rate: number): string {
-  return isBaseCurrency(accountCurrency)
-    ? `1 ${currency} = ${moneyPrefix(BASE_CURRENCY).trim()}${formatRate(rate)}`
-    : `1 ${currency} = ${formatRate(rate)} ${accountCurrency}`;
+  return `1 ${currency} = ${moneyPrefix(accountCurrency).trim()}${formatRate(rate)}`;
 }
 
 /** The text the cell prints, for a table's search. */
@@ -44,7 +42,9 @@ export function EstimateChip() {
   );
 }
 
-export function PaymentRateCell({ payment }: { payment: Payment }) {
+/** `showBase` off where a Base equivalent column sits beside it (Payment
+ *  History, 2 Dec 2026). */
+export function PaymentRateCell({ payment, showBase = true }: { payment: Payment; showBase?: boolean }) {
   const cur = settledCurrencyOf(payment);
   if (isBaseCurrency(cur) || payment.status === 'Cancelled') return null;
   const acc = paymentAccountCurrencyOf(payment);
@@ -58,10 +58,12 @@ export function PaymentRateCell({ payment }: { payment: Payment }) {
         {scheduled && <EstimateChip />}
         <span className="tabular-nums text-foreground text-[12px]">{shortRate(cur, acc, bankRateOf(payment))}</span>
       </span>
-      <span className="text-[10.5px] text-slate-400 tabular-nums whitespace-nowrap mt-0.5">
-        {scheduled ? '≈ ' : ''}
-        {formatMoney(costInBase(payment), BASE_CURRENCY)}
-      </span>
+      {showBase && (
+        <span className="text-[10.5px] text-slate-400 tabular-nums whitespace-nowrap mt-0.5">
+          {scheduled ? '≈ ' : ''}
+          {formatMoney(costInBase(payment), BASE_CURRENCY)}
+        </span>
+      )}
     </span>
   );
 }

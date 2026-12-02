@@ -1163,8 +1163,8 @@ export function InvoiceDetailSidebar({ invoice, numbers, status, statusPalette, 
                 ? null
                 : where === 'today'
                   ? s.locked
-                    ? 'at the settlement rate'
-                    : "at today's rate"
+                    ? "at the ship date's rate"
+                    : "≈ at today's rate"
                   : 'at receiving rate';
             const settlement = rma.creditTerms?.refundOrCredit ?? null;
             const settledSplit = [
@@ -1196,7 +1196,7 @@ export function InvoiceDetailSidebar({ invoice, numbers, status, statusPalette, 
                 sub: `${other(p.settles, s.foreign ? s.settlesNow : p.settles)}${at('today') ? ` ${at('today')}` : ''}`,
                 tooltip: `${settledSplit ? `${settledSplit[0]!.toUpperCase()}${settledSplit.slice(1)}` : 'What was invoiced'}${
                   deductions > 0.004 ? `, less ${moneyIn(deductions, code)} kept back or unpaid` : ''
-                }. The credit note and the refund come back at ${s.locked ? 'the rate on the day the vendor settled' : "today's rate until the vendor settles"}.`,
+                }. The credit note and the refund are booked at ${s.locked ? "the ship date's rate, when the credit was created" : "today's rate until the return ships"}.`,
                 value: p.settles,
                 base: s.foreign ? s.settlesNow : p.settles,
                 fx: settleFx,
@@ -1564,9 +1564,9 @@ export function InvoiceDetailSidebar({ invoice, numbers, status, statusPalette, 
                   const settle = returnSettlementFx(rma);
                   return (
                     <p className="m-0 mt-1 text-amber-800 tabular-nums" style={{ fontSize: 11 }}>
-                      Confirmed in {invoice.currency}. Until then it's at today's rate, {rateSentence(invoice.currency, settle.settleRate)} (
-                      {moneyIn(toBase(rma.pendingCredit.amount, settle.settleRate), BASE_CURRENCY)}). Against the receiving rate,{' '}
-                      {formatRate(pageFx.rate)}, the difference is the FX variance, to FX Gain or FX Loss.
+                      Confirmed in {invoice.currency}. {settle.locked ? "At the ship date's rate" : "Until it ships it's at today's rate"},{' '}
+                      {rateSentence(invoice.currency, settle.settleRate)} ({moneyIn(toBase(rma.pendingCredit.amount, settle.settleRate), BASE_CURRENCY)}).
+                      Against the receiving rate, {formatRate(pageFx.rate)}, the difference is a currency gain or loss.
                     </p>
                   );
                 })()}

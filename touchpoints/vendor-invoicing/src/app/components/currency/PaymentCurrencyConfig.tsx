@@ -21,7 +21,7 @@ import { sortPayFromAccounts } from '@/app/currency/payFrom';
 import { AmountBox, LockedCurrency, Section, VarianceCard, baseRate } from './InvoiceCurrencyConfig';
 import { CurrencyBlock, PAYMENT_FX_VARIANCE_TITLE, type CurrencyBlockRow } from './CurrencyBlock';
 import { PayFromAccountPicker } from './PayFromAccountPicker';
-import { BankRateBreakdown, BankRateField, OurRateField, SameCurrencyNote, bankRateFigures, parseRateInput, rateInputText } from './BankRateField';
+import { BankRateBreakdown, BankRateField, SameCurrencyNote, bankRateFigures, parseRateInput, rateInputText } from './BankRateField';
 
 /* ── A payment's currency: the currency block and Currency Configuration ──
  * The payment counterpart of the invoice's (InvoiceCurrencyConfig), in the
@@ -35,13 +35,14 @@ import { BankRateBreakdown, BankRateField, OurRateField, SameCurrencyNote, bankR
  *    equivalent", always shown: from a base account, what the bank took
  *    (the amount at the bank's rate); from an account in the invoices'
  *    currency, the amount at the payment date's rate.
- *  - "Our rate" and "Bank's rate" when the bank converts (27 Nov 2026,
- *    Mahreen 7a, BankRateField): the payment date's daily market rate, and
- *    the one rate entered, with the breakdown under it. From an account in
- *    the invoices' currency, "Same currency. No exchange rate needed." (7b).
- *    The configuration is read-only once the payment posts.
- *  - "FX variance": what A/P carried at the invoice rates against what paying
- *    cost. + is a gain (FX Gain), − a loss (FX Loss).
+ *  - "Bank's rate" when the bank converts (2 Dec 2026, Vendor payments
+ *    12–18; it was "Our rate" and "Bank's rate", Mahreen 7a): the one rate
+ *    entered, filled in with the payment date's daily market rate, with the
+ *    currency gain or loss under it. From an account in the invoices'
+ *    currency, "Same currency as the invoice. No conversion needed." The
+ *    configuration is read-only once the payment posts.
+ *  - "Currency gain or loss": what A/P carried at the invoice rates against
+ *    what paying cost. + is a gain, − a loss.
  * In Record Payment the dialog edits the account and the bank's rate (Save
  * writes them back). On a saved payment it is read-only. A payment of
  * base-currency invoices converts nothing. */
@@ -141,7 +142,12 @@ export function PaymentCurrencyBlock({
       rows={rows}
       variance={
         realized != null
-          ? { amount: realized, title: third ? PAYMENT_FX_VARIANCE_TITLE : `${paymentRatesText(lines, rate)}. ${PAYMENT_FX_VARIANCE_TITLE}` }
+          ? {
+              amount: realized,
+              // A payment's is its currency gain or loss (2 Dec 2026, Vendor payments 17).
+              label: realized > 0.004 ? 'Currency gain' : realized < -0.004 ? 'Currency loss' : 'Currency gain or loss',
+              title: third ? PAYMENT_FX_VARIANCE_TITLE : `${paymentRatesText(lines, rate)}. ${PAYMENT_FX_VARIANCE_TITLE}`,
+            }
           : null
       }
       rate={{ rate, text: pairText, qualifier: qualifier ?? (converts ? "bank's rate" : 'payment date') }}
@@ -321,12 +327,11 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
             </p>
           </Section>
 
-          {/* Our rate and the bank's (27 Nov 2026, Mahreen 7a–7c): the one rate
-              entered, and what it makes. From an account in the invoices'
-              currency there's no rate to enter (7b). */}
+          {/* The bank's rate (2 Dec 2026): the one rate entered, and the
+              currency gain or loss it makes. From an account in the
+              invoices' currency there's no rate to enter. */}
           {!base && converts && (
             <>
-              <OurRateField variant="section" label="Our rate" currency={currency} accountCurrency={accountCurrency} rate={ourRate} paymentDate={paymentDate} amount={vendorReceives} />
               <div className="space-y-2">
                 <BankRateField
                   variant="section"
@@ -338,6 +343,7 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
                   check={blocked ? 'blocked' : review ? 'review' : 'ok'}
                   allowedPct={allowedPct}
                   readOnly={readOnly}
+                  paymentDate={paymentDate}
                 />
                 {figures && <BankRateBreakdown currency={currency} accountCurrency={accountCurrency} figures={figures} />}
               </div>
@@ -379,7 +385,7 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
           )}
 
           {!base && !converts && fx && (
-            <Section label="FX variance">
+            <Section label="Currency gain or loss">
               <VarianceCard amount={fx.amount} caption={paymentRatesText(lines, dayRate)}>
                 <div className="mt-2 pt-2 border-t border-[#EEF2F6] space-y-0.5 text-[11px] text-slate-500 tabular-nums">
                   <div className="flex justify-between gap-3">

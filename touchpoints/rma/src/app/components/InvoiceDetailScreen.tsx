@@ -3351,6 +3351,9 @@ export function InvoiceDetailScreen({ invoiceId, onClose, invoices, payments = [
             // landed (2026-11-24).
             payToAccountId={returnSettlementFx(rma).account?.id ?? rma.payToAccountId}
             rateType={returnSettlementFx(rma).chosenType}
+            // The rate the return was booked at, the ship date's (2 Dec
+            // 2026): a refund's gain or loss is taken against it.
+            bookedRate={returnSettlementFx(rma).settleRate}
             existingCharges={rma.additionalCharges ?? []}
             fx={returnFxOf(rma)}
             onSubmit={(payload) => {

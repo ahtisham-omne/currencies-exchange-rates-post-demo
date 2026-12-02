@@ -92,7 +92,7 @@ describe('From a base account: the rate comes from the bank (rule 7)', () => {
   it('works out and writes the rate from the two figures', () => {
     expect(derivedRate(10000, 3503000)).toBeCloseTo(350.3, 10);
     expect(derivedRate(0, 3503000)).toBeNull();
-    expect(bankConversionText(3503000, 10000, 'GBP')).toBe('₨3,503,000.00 → £10,000.00 · 1 GBP = ₨350.3000 PKR');
+    expect(bankConversionText(3503000, 10000, 'GBP')).toBe('₨3,503,000.00 → £10,000.00 · 1 GBP = ₨350.30');
   });
 
   it('flags a bank rate past the allowed difference from the day', () => {
@@ -122,8 +122,8 @@ describe('Payment GL: realized FX Gain/Loss', () => {
     expect(entry(entries, '7150')?.debit).toBe(96198);
     expect(sumOf('debit', entries)).toBe(sumOf('credit', entries));
     const desc = (entries.find((e) => e.accountCode === '7150') as { description?: string }).description;
-    expect(desc).toContain('1 GBP = ₨340.6802 PKR (Oct 16, 2025)');
-    expect(desc).toContain('1 GBP = ₨350.3000 PKR (Oct 24, 2025, bank conversion)');
+    expect(desc).toContain('1 GBP = ₨340.6802 (Oct 16, 2025)');
+    expect(desc).toContain('1 GBP = ₨350.30 (Oct 24, 2025, bank conversion)');
   });
 
   it('from an account in the invoice currency: nothing converts, the day values it, a gain', () => {
@@ -252,8 +252,11 @@ describe('A third currency: a CAD account pays a USD invoice (D7, 27 Nov 2026)',
     expect(convertsAtBank('USD', 'USD')).toBe(false);
     // To 4 decimals, as it's shown and typed.
     expect(cross).toBe(+(usd / cad).toFixed(4));
-    expect(accountDayRateOn('USD', 'CAD', '2026-11-27')).toBe(1.3935);
-    expect(bankConversionText(13935, 10000, 'USD', 'CAD')).toBe('C$13,935.00 → $10,000.00 · 1 USD = 1.3935 CAD');
+    // Days after the last sync move up to today's read (2 Dec 2026), so this
+    // day's pair is the two day rates' cross, not a fixed 1.3935.
+    const nov27 = '2026-11-27';
+    expect(accountDayRateOn('USD', 'CAD', nov27)).toBe(+(dayRateOn('USD', nov27) / dayRateOn('CAD', nov27)).toFixed(4));
+    expect(bankConversionText(13935, 10000, 'USD', 'CAD')).toBe('C$13,935.00 → $10,000.00 · 1 USD = C$1.3935');
   });
 
   it('A/P at the invoice rate, the CAD account at the day’s CAD rate, the rest to FX', () => {

@@ -171,7 +171,7 @@ interface InvoiceDetailScreenProps {
   /** Marks a scheduled payment paid at App level (App's mark-paid handler),
    *  with the bank's rate when the bank converts: the Payments tab's "Enter
    *  Rate" banner opens Mark as paid here (27 Nov 2026, Mahreen 7e). */
-  onMarkPaymentPaid?: (paymentId: string, bankRate?: number) => void;
+  onMarkPaymentPaid?: (paymentId: string, bankRate?: number, rateProof?: Payment['rateProof']) => void;
   /** Credit memos live in App state (9/22/26): real records that persist
    *  across navigation and open a real page. */
   creditMemos?: CreditMemo[];
@@ -2801,6 +2801,7 @@ export function InvoiceDetailScreen({ invoiceId, onClose, invoices, payments = [
             limitPct={apPerms.invoiceRateLimitPct}
             readOnly
             savedRate={{ rate: pageFx.rate, rateType: pageFx.rateType, rateDate: pageFx.rateDate, edited: invoice.rateEdited, source: pageFx.source }}
+            rateChange={invoice.rateChange}
             posted={invoiceRateLocked(invoice)}
             vendorInvoiceDate={invoice.invoiceDate}
             onEdit={status === 'Pending Approval' ? () => handleAction({ key: 'edit', label: 'Edit Invoice', icon: Pencil }) : undefined}
@@ -2816,8 +2817,8 @@ export function InvoiceDetailScreen({ invoiceId, onClose, invoices, payments = [
           onOpenChange={(o) => { if (!o) setMarkPaidPaymentId(null); }}
           payments={markPaidPayment ? [markPaidPayment] : []}
           invoices={invoices}
-          onConfirm={(rates) => {
-            if (markPaidPayment) onMarkPaymentPaid(markPaidPayment.id, rates[bankRatePairOf(markPaidPayment)]);
+          onConfirm={(rates, proofs) => {
+            if (markPaidPayment) onMarkPaymentPaid(markPaidPayment.id, rates[bankRatePairOf(markPaidPayment)], proofs[bankRatePairOf(markPaidPayment)]);
             setMarkPaidPaymentId(null);
           }}
         />

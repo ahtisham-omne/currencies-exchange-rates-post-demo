@@ -374,7 +374,7 @@ export function PaymentsTab({
 
   return (
     <div className="space-y-3.5">
-      {rateDue.length > 0 && onEnterRate && <BankRateDueBanner payments={rateDue} onEnterRate={(p) => onEnterRate(p.id)} />}
+      {rateDue.length > 0 && onEnterRate && <BankRateDueBanner payments={rateDue} onEnterRates={(list) => onEnterRate(list[0].id)} />}
       {/* Pending money banner — same slim gradient recipe as the GL Impact
           tab's "Not posted" banner. */}
       {hasPending && (

@@ -146,6 +146,9 @@ export interface Invoice {
   rateDate?: string;
   /** A corporate rate changed on the invoice from the rate table. */
   rateEdited?: boolean;
+  /** Change rate (2 Dec 2026): the rate was changed for this invoice, with
+   *  why, who and when. The invoice shows "Changed for this invoice". */
+  rateChange?: import('@/app/components/currency/changeRate').InvoiceRateChange | null;
   /** Which date the rate was taken on (the "Rate as of" date): the module
    *  default when the invoice was entered (vendor invoice date, receiving
    *  date or PO date), the posting date on the seeds, or the payment date on

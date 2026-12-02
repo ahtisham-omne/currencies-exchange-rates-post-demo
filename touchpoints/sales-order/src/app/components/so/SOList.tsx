@@ -1427,7 +1427,6 @@ export function SOList() {
            the customer's amount, the order's rate. No "≈" after the icon
            (1 Dec 2026). A base-currency order shows its plain amount. */
         const fx = soFx(so);
-        const foreign = !fx.isBase;
         return (
           <BaseMoney
             value={summary.grandTotal}
@@ -1435,7 +1434,7 @@ export function SOList() {
             fx={fx}
             role="Customer currency"
             className="whitespace-nowrap"
-            style={{ fontSize: '13px', fontWeight: 400, color: foreign ? '#64748B' : '#0F172A' }}
+            style={{ fontSize: '13px', fontWeight: 400, color: '#0F172A' /* black, foreign or not (2 Dec 2026) */ }}
           >
             {formatMoney(toSOBase(so, summary.grandTotal), BASE_CURRENCY)}
           </BaseMoney>

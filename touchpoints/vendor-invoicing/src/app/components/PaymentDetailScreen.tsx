@@ -220,7 +220,7 @@ export function PaymentDetailScreen({
   /** Mark as paid at App level: a scheduled payment completes, the
    *  listing's action verbatim (applied invoices settle now). A payment the
    *  bank converts passes the rate the bank used (25 Nov 2026, Nophil item 9). */
-  onMarkPaid?: (paymentId: string, bankRate?: number) => void;
+  onMarkPaid?: (paymentId: string, bankRate?: number, rateProof?: Payment['rateProof']) => void;
   /** Notes for this payment (user 10/22/26), the invoice Notes tab. */
   notes?: InvoiceNote[];
   onAddNote?: (text: string) => void;
@@ -993,9 +993,9 @@ export function PaymentDetailScreen({
           onOpenChange={setMarkPaidOpen}
           payments={[payment]}
           invoices={invoices}
-          onConfirm={(rates) => {
+          onConfirm={(rates, proofs) => {
             setMarkPaidOpen(false);
-            onMarkPaid(payment.id, rates[bankRatePairOf(payment)]);
+            onMarkPaid(payment.id, rates[bankRatePairOf(payment)], proofs[bankRatePairOf(payment)]);
           }}
         />
       )}

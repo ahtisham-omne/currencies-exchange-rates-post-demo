@@ -2,7 +2,7 @@ import type { Invoice } from '@/app/data/mockInvoices';
 import { daysUntil as dueBucketDaysUntil } from '@/app/lib/dueBucket';
 import { BASE_CURRENCY } from '@/app/currency/currencies';
 import { formatMoney } from '@/app/currency/money';
-import { approxMark, toInvoiceBase } from '@/app/currency/invoiceFx';
+import { toInvoiceBase } from '@/app/currency/invoiceFx';
 
 // KPI catalogue for the Vendor Payments "Invoices to pay" tab. Mirrors the
 // payment insights shape (key/label/category/icon/subtitle/tooltip) so the
@@ -75,9 +75,9 @@ export const DEFAULT_READY_KPI_KEYS = [
 // its own rate before it is added up or compared.
 const money = (n: number) => formatMoney(n, BASE_CURRENCY);
 const due = (inv: Invoice) => toInvoiceBase(inv, inv.outstandingBalance);
-// A total across invoices reads "≈" when it converts any foreign one (25 Nov
-// 2026, Nophil item 8): an estimate, still in the base currency.
-const dueText = (rows: Invoice[]) => `${approxMark(rows.map((i) => i.currency))}${money(rows.reduce((s, i) => s + due(i), 0))}`;
+// No "≈" on a KPI (Mahad, 2 Dec 2026, every module; it marked a total that
+// converts any foreign invoice from 25 Nov 2026).
+const dueText = (rows: Invoice[]) => money(rows.reduce((s, i) => s + due(i), 0));
 // The shared midnight-anchored day count (9/22/26 review response): the
 // old fractional Date.now() rounding read "Sep 21, due today" on Sep 20.
 const daysUntil = dueBucketDaysUntil;

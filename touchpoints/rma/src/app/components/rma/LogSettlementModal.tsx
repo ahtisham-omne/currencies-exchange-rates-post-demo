@@ -16,12 +16,20 @@
  * The amount is deliberately not capped at what was expected. A short refund
  * is either a part payment or a loss, and an over-payment is a conversation
  * with the vendor rather than something to refuse in a dialog.
+ *
+ * Since 2 Dec 2026 (the vendor returns spec 16–19, 22): it asks for the
+ * bank's rate, filled in with today's rate of the return's type. Into an
+ * account in another currency it asks the rate between the two currencies
+ * (Nophil, 20 Nov), "1 GBP = €1.1632"; into one in the return's currency
+ * nothing converts. The gap against the rate the return was booked at (the
+ * ship date's) is a currency gain or loss, each part refund at its own rate.
+ * A charge added here (a restocking fee) is at the return's rate.
  */
 
 import { formatMoney as moneyIn, formatRateDate, moneyPrefix, rateSentence } from '@/app/currency/money';
 import { BASE_CURRENCY, isBaseCurrency } from '@/app/currency/currencies';
 import { RATE_TYPE_LABEL, rateOn, toBase, type MoneyFx, type RateType } from '@/app/currency/rates';
-import { depositAccountsFor } from '@/app/currency/returnSettlement';
+import { receiveInAccountsFor } from '@/app/currency/returnSettlement';
 import { localISODate } from '@/app/data/mockRMAs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Banknote, ChevronRight, FileText, Plus, Upload, X } from 'lucide-react';
@@ -134,6 +142,7 @@ export function LogSettlementModal({
   existingCharges = [],
   fx,
   rateType = 'mid',
+  bookedRate,
   onSubmit,
 }: {
   open: boolean;
@@ -148,9 +157,12 @@ export function LogSettlementModal({
   /** The charges already on the return. Carried forward and already taken
    *  off `expected`, so they are shown, not asked again. */
   existingCharges?: AdditionalCharge[];
-  /** The return's receiving-day rate: a shortfall and the vendor's charges
-   *  reverse at it, and the FX variance is taken against it. */
+  /** The return's receiving-day rate: a shortfall reverses at it. */
   fx?: MoneyFx | null | undefined;
+  /** The rate the return was booked at, PKR per one unit: the ship date's
+   *  (2 Dec 2026). A refund's gain or loss is taken against it, and a
+   *  charge added here is at it. Defaults to the receiving rate. */
+  bookedRate?: number | undefined;
   /** The rate type the vendor settles at, from the currency configuration
    *  (the PO's unless changed). The settlement is recorded at that type's
    *  rate on the day the money landed (Currency Touchpoints Map, 2026-11-24). */
@@ -159,7 +171,11 @@ export function LogSettlementModal({
 }) {
   const foreign = !isBaseCurrency(currency);
   const receivingRate = foreign ? fx?.rate ?? 1 : 1;
+  const booked = foreign ? bookedRate ?? receivingRate : 1;
   const [amountInput, setAmountInput] = useState('');
+  /** The bank's rate as typed: in the deposit account's currency per one
+   *  unit of the return's. Empty keeps today's. */
+  const [bankRateText, setBankRateText] = useState<string | null>(null);
   const [date, setDate] = useState(todayIso);
   const [method, setMethod] = useState(METHODS[0] as string);
   const [depositTo, setDepositTo] = useState('');
@@ -208,8 +224,9 @@ export function LogSettlementModal({
     // The currency configuration's "Deposited to", where it can take this
     // return's currency; else the first account in PKR (1010), as the
     // configuration defaults.
+    setBankRateText(null);
     {
-      const eligible = depositAccountsFor(currency);
+      const eligible = receiveInAccountsFor(currency);
       setDepositTo(
         eligible.find((a) => a.id === payToAccountId)?.id ??
           eligible.find((a) => isBaseCurrency(a.currency ?? BASE_CURRENCY))?.id ??
@@ -276,38 +293,58 @@ export function LogSettlementModal({
   const depositError =
     touched && amount > 0 && !depositTo ? 'Choose the account the refund was deposited to.' : null;
 
-  // Where it can land: an account in the return's currency or in PKR, like
-  // Pay from on a payment.
-  const depositAccounts = depositAccountsFor(currency);
+  // Where it can land: any bank or cash account, in any currency (2 Dec
+  // 2026, spec 17); base-currency ones first, then the return's.
+  const depositAccounts = receiveInAccountsFor(currency);
   const depositCurrency = (PAY_TO_ACCOUNTS.find((a) => a.id === depositTo)?.currency ?? BASE_CURRENCY).toUpperCase();
-  const converts = foreign && amount > 0 && !!depositTo && isBaseCurrency(depositCurrency);
-  // The rate the vendor settles at: the configured type's (the PO's, unless
-  // changed in the currency configuration) on the day the money landed
-  // (Currency Touchpoints Map, 2026-11-24). It replaces the rate worked out
-  // from what the bank said it received in PKR (Mahreen, 2026-11-20).
+  /** The bank converts: into an account in any other currency. */
+  const converts = foreign && !!depositTo && depositCurrency !== currency.toUpperCase();
+  const third = converts && !isBaseCurrency(depositCurrency);
+  // Today's rate of the return's type, on the day the money landed: what the
+  // bank's rate is filled in with (spec 16), and what an account in the
+  // return's own currency values it at.
   const quote = rateOn(currency, date, rateType);
-  const settleRate = foreign ? quote.rate : 1;
-  /** In PKR at the settlement rate: what comes back. */
+  /** The direct pair, account currency per one unit, from the two day rates. */
+  const dayPair = third ? Math.round((quote.rate / rateOn(depositCurrency, date, 'mid').rate) * 10_000) / 10_000 : quote.rate;
+  const bankRateParsed = bankRateText != null && bankRateText.trim() !== '' ? Number(bankRateText) : null;
+  const bankRate = converts ? (bankRateText == null ? dayPair : bankRateParsed != null && bankRateParsed > 0 ? bankRateParsed : null) : null;
+  // PKR per one unit the refund came to: the bank's from a PKR account; from
+  // a third currency, the pair at that currency's day rate; else the day's.
+  const settleRate = !foreign
+    ? 1
+    : !converts
+      ? quote.rate
+      : third
+        ? (bankRate ?? dayPair) * rateOn(depositCurrency, date, 'mid').rate
+        : bankRate ?? quote.rate;
+  /** In PKR at the refund's rate: what comes back. */
   const pk = (n: number) => moneyIn(toBase(n, settleRate), BASE_CURRENCY);
-  const bankReceived = converts ? toBase(amount, settleRate) : null;
+  const bankReceived = foreign && amount > 0 && converts ? toBase(amount, settleRate) : null;
+  // How far the bank's rate is from the day's daily market rate (the pair's).
+  const midPair = third
+    ? rateOn(currency, date, 'mid').rate / rateOn(depositCurrency, date, 'mid').rate
+    : rateOn(currency, date, 'mid').rate;
+  const ratePct = converts && bankRate != null && midPair > 0 ? ((bankRate - midPair) / midPair) * 100 : 0;
 
   const canSubmit =
     !amountError &&
     (amount <= 0 || !!depositTo) &&
     !referenceError &&
+    (!converts || amount <= 0 || bankRate != null) &&
     (amount > 0 || (isShort && lossAck));
   const writesOffLoss = isShort && lossAck;
 
   const debitAccount = bankAccount(depositTo || undefined);
 
-  // The posting, in PKR (2026-11-24). The cash lands at the settlement rate;
-  // the receivable it clears, a shortfall written off and a charge kept back
-  // are at the receiving rate the goods were booked at, and the gap on the
-  // cash is the FX variance.
+  // The posting, in PKR (2 Dec 2026). The cash lands at the refund's rate
+  // (the bank's); the receivable it clears is at the rate the return was
+  // booked at (the ship date's), as is a charge kept back (a restocking fee,
+  // spec 22); a shortfall written off at the receiving rate. The gap on the
+  // cash is the currency gain or loss.
   const cashAtSettle = toBase(amount, settleRate);
-  const cashAtReceiving = toBase(amount, receivingRate);
+  const cashAtReceiving = toBase(amount, booked);
   const lossAtReceiving = writesOffLoss ? toBase(outstanding, receivingRate) : 0;
-  const chargesAtReceiving = toBase(addedTotal, receivingRate);
+  const chargesAtReceiving = toBase(addedTotal, booked);
   const fxOnCash = foreign && amount > 0 ? Math.round((cashAtSettle - cashAtReceiving) * 100) / 100 : 0;
 
   /** What is filled in behind the collapsed row, so closing it never hides
@@ -475,9 +512,15 @@ export function LogSettlementModal({
               {amountError && <p className="text-[10px] text-red-600 mt-1">{amountError}</p>}
               {!amountError && foreign && amount > 0 && (
                 <p className="text-[10px] text-slate-500 tabular-nums mt-1">
-                  {pk(amount)} at {date === todayIso() ? "today's" : `the ${formatRateDate(date)}`}{' '}
-                  {RATE_TYPE_LABEL[quote.type].toLowerCase()}, {rateSentence(currency, settleRate)}
-                  {quote.fellBack ? ' (no corporate rate is set)' : ''}
+                  {converts ? (
+                    <>{pk(amount)} at the bank's rate</>
+                  ) : (
+                    <>
+                      {pk(amount)} at {date === todayIso() ? "today's" : `the ${formatRateDate(date)}`}{' '}
+                      {RATE_TYPE_LABEL[quote.type].toLowerCase()}, {rateSentence(currency, settleRate)}
+                      {quote.fellBack ? ' (no corporate rate is set)' : ''}
+                    </>
+                  )}
                 </p>
               )}
             </div>
@@ -570,20 +613,63 @@ export function LogSettlementModal({
             {depositError && <p className="text-[10px] text-red-600 mt-1">{depositError}</p>}
             {foreign && !depositError && (
               <p className="text-[10px] text-slate-400 mt-1 tabular-nums">
-                Only a {currency} account or a {BASE_CURRENCY} account can take this refund.
                 {amount > 0 && depositTo
                   ? converts
-                    ? ` ${pk(amount)} lands in ${BASE_CURRENCY}, at the settlement rate.`
-                    : ` ${moneyIn(amount, currency)} lands in ${currency}, worth ${pk(amount)} at the settlement rate.`
-                  : ''}
+                    ? `Worth ${pk(amount)} at the bank's rate.`
+                    : `${moneyIn(amount, currency)} lands in ${currency}, worth ${pk(amount)} at ${date === todayIso() ? "today's" : `the ${formatRateDate(date)}`} rate. No conversion.`
+                  : 'Any account can take it; the bank converts into one in another currency.'}
               </p>
             )}
           </div>
 
-          {/* No "Bank received (PKR)" any more (2026-11-24): the settlement is
-              recorded at the configured rate, today's of the PO's type
-              (the daily market rate or corporate rate, set in the currency configuration),
-              not at a rate worked out from what the bank credited. */}
+          {/* The bank's rate (2 Dec 2026, spec 16–18): filled in with today's
+              rate of the return's type; the direct pair into an account in a
+              third currency. None into an account in the return's currency. */}
+          {foreign && depositTo && converts && (
+            <div className="space-y-1.5">
+              <Label htmlFor="rma-settle-bank-rate" className="text-[11px] text-slate-500 flex items-center gap-1" style={{ fontWeight: 500 }}>
+                Bank's rate
+                <span style={{ color: '#DC2626' }}>*</span>
+              </Label>
+              <div
+                className={`h-9 w-full rounded-md px-3 flex items-center gap-1 text-[12px] bg-white border ${
+                  bankRate == null ? 'border-red-300' : Math.abs(ratePct) > 1 + 1e-9 ? 'border-amber-300' : 'border-input'
+                }`}
+              >
+                <span className="text-slate-500 whitespace-nowrap shrink-0">1 {currency} = {moneyPrefix(depositCurrency).trim()}</span>
+                <input
+                  id="rma-settle-bank-rate"
+                  inputMode="decimal"
+                  aria-label={`Bank's rate, ${depositCurrency} per 1 ${currency}`}
+                  value={bankRateText ?? String(dayPair)}
+                  onChange={(e) => setBankRateText(e.target.value.replace(/[^\d.]/g, ''))}
+                  className="flex-1 min-w-0 bg-transparent outline-none tabular-nums text-slate-700"
+                  style={{ fontWeight: 500 }}
+                />
+              </div>
+              {bankRate == null ? (
+                <p className="text-[10px] text-red-600 mt-1">Enter the bank's rate, above zero.</p>
+              ) : (
+                <p className="text-[10px] text-slate-400 mt-1 leading-snug">
+                  Enter the rate your bank used. Filled in with {date === todayIso() ? "today's" : `the ${formatRateDate(date)}`}{' '}
+                  {RATE_TYPE_LABEL[quote.type].toLowerCase()}.
+                </p>
+              )}
+              {bankRate != null && Math.abs(ratePct) > 1 + 1e-9 && (
+                <p className="text-[10px] text-amber-800 mt-1 leading-snug">
+                  This rate is {Math.abs(ratePct).toFixed(2)}% {ratePct > 0 ? 'higher' : 'lower'} than the daily market rate for {formatRateDate(date)}.
+                </p>
+              )}
+              {amount > 0 && bankRate != null && Math.abs(fxOnCash) >= 0.005 && (
+                <p className="text-[10px] mt-1 leading-snug tabular-nums" style={{ color: fxOnCash > 0 ? '#047857' : '#B91C1C', fontWeight: 600 }}>
+                  Currency {fxOnCash > 0 ? 'gain' : 'loss'}: {moneyIn(Math.abs(fxOnCash), BASE_CURRENCY)}
+                  <span className="text-slate-500" style={{ fontWeight: 400 }}>
+                    {' '}· against the rate the return was booked at, {rateSentence(currency, booked)}
+                  </span>
+                </p>
+              )}
+            </div>
+          )}
 
           {/* Vendor charges: what is already on the return, carried forward,
               and a way to add one the vendor kept back that nobody entered

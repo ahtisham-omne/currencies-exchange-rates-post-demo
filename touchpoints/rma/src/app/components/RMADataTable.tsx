@@ -52,7 +52,7 @@ import { toBase } from '@/app/currency/rates';
 import { returnFx, rmaCurrency, rmaCurrencyPO } from '@/app/currency/returnCurrency';
 import { BaseMoney, Money } from '@/app/components/currency/Money';
 import { CurrencyCodeCell } from '@/app/components/currency/CurrencyCodeCell';
-import { returnValueOf } from '@/app/components/currency/ReturnCurrencyConfig';
+import { ExpectedBackCell, ReturnBaseCell, returnBaseOf } from '@/app/components/currency/ReturnListMoney';
 
 // ─── STATUS palette — mirrors the vendor-invoicing STATUS_STYLES pattern
 // (light/-50 background + -700 foreground + -200 border, terminal states
@@ -564,38 +564,44 @@ export const RMA_COLUMNS: ColumnDef<RMA>[] = [
     ),
   },
   {
-    // What the goods going back are worth, in PKR at the receiving rate, the
-    // rate their receipt was booked at (Currency Touchpoints Map,
-    // 2026-11-24). A foreign-currency return shows its own amount and the
-    // rate on hover; a PKR one is plain.
-    // The header menu's "Show values as" (25 Nov 2026, as the Partners
-    // listing) flips the column to the return's own currency, the PO's, with
-    // PKR and the rate on hover. Sorting and the range filter stay on PKR, so
-    // returns in different currencies still compare.
-    key: 'returnValue',
-    label: 'Return value',
-    minWidth: 150,
+    // Expected back, in the vendor's currency and never converted (2 Dec
+    // 2026, the vendor returns spec 1; it replaced Return value in PKR with
+    // its "Show values as" switch). Sorts and range-filters on the base
+    // equivalent, so returns in different currencies still compare.
+    key: 'expectedBack',
+    label: 'Expected back',
+    tooltip: "What the vendor is expected to send back, as a credit or a refund, in the vendor's currency. Sorting and filters use the base currency.",
+    minWidth: 140,
     defaultWidth: 160,
     sortable: true,
     filterType: 'range',
     filterable: true,
     align: 'right',
-    moneyColumn: true,
-    partyCurrencyLabel: 'Vendor currency',
-    getValue: (row) => {
-      const fx = returnFx(row);
-      const value = returnValueOf(row);
-      return fx ? toBase(value, fx.rate) : value;
-    },
-    render: (row, { currencyView }) => (
-      <span className="text-[13px] text-foreground tabular-nums" style={{ fontWeight: 500 }}>
-        {currencyView === 'party' ? (
-          // No return page around the list, so Money reads in the return's
-          // currency (returnView.tsx) with the PKR card on hover.
-          <Money value={returnValueOf(row)} currency={rmaCurrency(row)} fx={returnFx(row)} role="Return currency" />
-        ) : (
-          <BaseMoney value={returnValueOf(row)} currency={rmaCurrency(row)} fx={returnFx(row)} role="Return currency" />
-        )}
+    getValue: (row) => returnBaseOf(row).base,
+    render: (row) => (
+      <span className="text-[13px]">
+        <ExpectedBackCell rma={row} />
+      </span>
+    ),
+  },
+  {
+    // Its base equivalent beside it (2 Dec 2026, spec 2–3): at today's rate
+    // until the return ships, then fixed at the ship date's. No
+    // "≈" after the exchange icon. The hover
+    // gives the base amount, "From £…", the rate and its date.
+    key: 'baseEquivalent',
+    label: 'Base equivalent',
+    tooltip: "In the base currency. An estimate at today's rate until the return ships; then fixed at the ship date's rate, when the credit is created.",
+    minWidth: 150,
+    defaultWidth: 170,
+    sortable: true,
+    filterType: 'range',
+    filterable: true,
+    align: 'right',
+    getValue: (row) => returnBaseOf(row).base,
+    render: (row) => (
+      <span className="text-[13px]">
+        <ReturnBaseCell rma={row} />
       </span>
     ),
   },

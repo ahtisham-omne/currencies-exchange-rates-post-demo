@@ -158,6 +158,9 @@ const PAYMENT_COLUMN_CATALOG: { key: string; label: string }[] = [
   { key: 'paymentDate', label: 'Payment Date' },
   { key: 'appliedTo', label: 'Applied To' },
   { key: 'amount', label: 'Amount' },
+  // The base equivalent beside the payment's own amount, visible by
+  // default (2 Dec 2026, Vendor payments 3).
+  { key: 'amountBase', label: 'Base equivalent' },
   { key: 'status', label: 'Status' },
   // A scheduled payment's estimated rate, or the rate it went at (27 Nov
   // 2026, Mahreen 7e).
@@ -375,12 +378,13 @@ export function PaymentsScreen({
   };
   /** Marks the payments paid, each converting one at the bank's rate (its
    *  currency's entry in `rates`, else its estimate, confirmed). */
-  const applyMarkPaid = (targets: Payment[], rates: Record<string, number>) => {
+  const applyMarkPaid = (targets: Payment[], rates: Record<string, number>, proofs: Record<string, Payment['rateProof']> = {}) => {
     const settled = new Map(
-      targets.map((t) => [
-        t.id,
-        needsBankRate(t) ? withBankRate(t, rates[bankRatePairOf(t)] ?? estimatedRateOf(t), invoices) : t,
-      ]),
+      targets.map((t) => {
+        const proof = proofs[bankRatePairOf(t)];
+        const paid = needsBankRate(t) ? withBankRate(t, rates[bankRatePairOf(t)] ?? estimatedRateOf(t), invoices) : t;
+        return [t.id, proof?.length ? { ...paid, rateProof: proof } : paid] as const;
+      }),
     );
     setPayments((prev) =>
       prev.map((p) => {
@@ -1356,7 +1360,7 @@ export function PaymentsScreen({
         <BankRateDueBanner
           className={`shrink-0 ${showInsights && activeKpiKeys.length > 0 ? 'mb-3' : 'mt-3'}`}
           payments={rateDueToday}
-          onEnterRate={(p) => handleMarkPaid([p.id])}
+          onEnterRates={(list) => handleMarkPaid(list.map((p) => p.id))}
         />
       )}
 
@@ -2072,10 +2076,10 @@ export function PaymentsScreen({
         onOpenChange={(o) => { if (!o) setMarkPaidIds(null); }}
         payments={payments.filter((p) => markPaidIds?.includes(p.id) && p.status === 'Scheduled')}
         invoices={invoices}
-        onConfirm={(rates) => {
+        onConfirm={(rates, proofs) => {
           const targets = payments.filter((p) => markPaidIds?.includes(p.id) && p.status === 'Scheduled');
           setMarkPaidIds(null);
-          applyMarkPaid(targets, rates);
+          applyMarkPaid(targets, rates, proofs);
         }}
       />
       <PaymentReasonDialog

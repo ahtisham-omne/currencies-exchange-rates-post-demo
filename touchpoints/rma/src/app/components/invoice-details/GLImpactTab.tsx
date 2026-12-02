@@ -786,8 +786,8 @@ function RMAGLImpact({ rma, currency }: { rma: RMA; currency: string }) {
             <div className="text-[11px] text-slate-600 leading-snug">
               <p>
                 In <span style={{ fontWeight: 600 }}>{BASE_CURRENCY}</span>, the base currency, with the {currency} amount on hover. The
-                goods ship back and reverse at the receiving rate, the rate their receipt was booked at. What the vendor settles is worth
-                the settlement rate, and the gap is the FX variance.
+                goods ship back at the cost they came in at, their receipt's rate. What comes back is booked at the ship date's rate
+                (a bill not paid yet at its own rate), and the gap is the currency gain or loss. A refund lands at the bank's rate.
               </p>
               {receipts.map((r) => (
                 <p key={r.grnNumber} className="tabular-nums mt-0.5 text-slate-500">
@@ -799,11 +799,11 @@ function RMAGLImpact({ rma, currency }: { rma: RMA; currency: string }) {
                 <p className="mt-0.5 text-slate-500">Each receipt's share converts at its own rate, {rateSentence(currency, fx.rate)} across them.</p>
               )}
               <p className="tabular-nums mt-0.5 text-slate-500">
-                <span style={{ fontWeight: 600 }} className="text-slate-700">{settle.locked ? 'Vendor settled' : 'Vendor settles'}</span>{' '}
+                <span style={{ fontWeight: 600 }} className="text-slate-700">{settle.locked ? 'Booked' : 'Booked, estimated'}</span>{' '}
                 {settle.locked ? formatRateDate(settle.rateDate) : 'today'} ·{' '}
                 <span style={{ fontWeight: 600 }} className="text-slate-700">{rateSentence(currency, settle.settleRate)}</span> ·{' '}
                 {RATE_TYPE_LABEL[settle.rateType]}, {settle.rateType === 'mid' ? <ProviderLink /> : linkProvider(settle.rateSource.replace(/^Set by/, 'set by'))}
-                {settle.locked ? '' : ', until the vendor settles'}
+                {settle.locked ? ', the ship date' : ', until it ships'}
               </p>
             </div>
           </div>
@@ -843,20 +843,26 @@ function RMAGLImpact({ rma, currency }: { rma: RMA; currency: string }) {
                   : settlement.received === null
                     ? 'No amount captured against the credit'
                     : settle.foreign
-                      ? 'Credit note and refund, at the settlement rate'
+                      ? "Credit note and refund, at the ship date's rate"
                       : 'Recorded against the return'}
               </p>
             </div>
             {settle.foreign && (
               <div className="min-w-0">
                 <p className="text-[10px] uppercase tracking-[0.08em] text-slate-400" style={{ fontWeight: 700 }}>
-                  FX variance
+                  Currency gain or loss
                 </p>
-                <p className="text-[13px] tabular-nums mt-0.5" style={{ fontWeight: 700, color: fxVarianceColor(settle.fxVariance) }}>
-                  {signedBase(settle.fxVariance)}
+                {/* What came back against the stock's cost, and each refund
+                    against the rate it was booked at (2 Dec 2026). */}
+                <p className="text-[13px] tabular-nums mt-0.5" style={{ fontWeight: 700, color: fxVarianceColor(settle.fxVariance + settle.refundFx) }}>
+                  {signedBase(settle.fxVariance + settle.refundFx)}
                 </p>
                 <p className="text-[10px] text-slate-400 mt-px">
-                  {Math.abs(settle.fxVariance) < 0.005 ? 'The rates agree' : settle.fxVariance > 0 ? GL_ACCOUNTS.fxGain.name : GL_ACCOUNTS.fxLoss.name}
+                  {Math.abs(settle.fxVariance + settle.refundFx) < 0.005
+                    ? 'The rates agree'
+                    : settle.fxVariance + settle.refundFx > 0
+                      ? GL_ACCOUNTS.fxGain.name
+                      : GL_ACCOUNTS.fxLoss.name}
                 </p>
               </div>
             )}

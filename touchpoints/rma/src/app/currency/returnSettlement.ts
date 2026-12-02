@@ -2,7 +2,6 @@ import type { RMA } from '@/app/data/mockRMAs';
 import type { LinkedFinancialRecord } from '@/app/data/invoiceLinkedRecords';
 import { PAY_TO_ACCOUNTS, type PayFromAccount } from '@/app/data/mockPayments';
 import {
-  rmaFxVariance,
   rmaSettlementBase,
   rmaSettlementParts,
   type RMAGLRates,
@@ -10,8 +9,9 @@ import {
   type RMASettlementParts,
 } from '@/app/data/rmaGLEntries';
 import { BASE_CURRENCY, isBaseCurrency } from './currencies';
-import { RATE_PROVIDER, rateOn, todayIso, toBase, type MoneyFx, type RateType } from './rates';
-import { returnFx, rmaCurrency, rmaCurrencyPO, rmaPORateType } from './returnCurrency';
+import { getRMALinkedRecords } from '@/app/data/rmaLinkedRecords';
+import { RATE_PROVIDER, midRateOn, rateOn, todayIso, toBase, type MoneyFx, type RateType } from './rates';
+import { returnFx, returnReceipts, rmaCurrency, rmaCurrencyPO, rmaPORateType } from './returnCurrency';
 
 /* ── What a return settles at (Currency Touchpoints Map, 2026-11-24) ────
  * A return's goods reverse at the receiving rate, the rate their receipt was
@@ -24,6 +24,23 @@ import { returnFx, rmaCurrency, rmaCurrencyPO, rmaPORateType } from './returnCur
  *
  * Open return: unlocked. Settled (or refused): locked, at the settlement
  * day's rate.
+ *
+ * Since 2 Dec 2026 (the vendor returns spec, points 6–22; proposed): the rate
+ * the return is booked at is the ship date's, because that's when the credit
+ * is created. Until the return ships its base amounts are estimates at
+ * today's rate ("≈"); once shipped they're fixed. Then:
+ *  - Stock leaves at the cost it came in at, its receipt's rate (as Oracle).
+ *  - A bill not paid yet: the payable drops in the vendor's currency at the
+ *    bill's rate.
+ *  - The rest (a refund owed, a vendor credit) at the ship date's rate.
+ *  - The gap between what comes back and the stock's cost is the currency
+ *    gain or loss (as PeopleSoft).
+ *  - A refund that lands converts at the bank's rate; its gap against the
+ *    rate the return was booked at is a gain or loss of its own, each part
+ *    refund at its own rate.
+ *  - A vendor credit stays in the vendor's currency; used on a later invoice,
+ *    its rate gap goes to gain or loss there (as NetSuite).
+ *  - A restocking fee is in the vendor's currency at the return's rate.
  *
  * "Deposited to" is an account, not a bare currency. The return's currency
  * configuration ("You receive in") can name any bank or cash account, in any
@@ -81,22 +98,37 @@ export interface ReturnSettlementFx extends RMAGLRates {
   rateDate: string;
   rateSource: string;
   rateFellBack: boolean;
-  /** The vendor has settled (or refused): the rate is fixed. */
+  /** Shipped (or refused): the rate the return is booked at is fixed. */
   locked: boolean;
-  /** The settlement (or refusal) day. */
+  /** The ship (or refusal) day. */
   settledOn: string | null;
+  /** The return has shipped. */
+  shipped: boolean;
+  /** The receipt the goods came in on, for "From receipt REC-…". */
+  receiptLabel: string | null;
+  /** What comes back at the receipt rate: "Original cost". */
+  originalCost: number;
+  /** The part of what comes back that clears a bill not paid yet, in the
+   *  return's currency, and that bill's rate. */
+  billShare: number;
+  billRate: number;
+  /** Each refund logged, at the bank's rate, against the booked rate. */
+  refunds: { id: string; amount: number; date: string; rate: number; fx: number }[];
+  /** The refunds' gains or losses added up. */
+  refundFx: number;
   account: PayFromAccount | null;
   accountCurrency: string;
   parts: RMASettlementParts;
   /** The parts in PKR at the receiving rate. */
   base: RMASettlementBase;
-  /** What the vendor settles, in PKR at the settle rate: "Comes back today". */
+  /** What the vendor settles, in PKR: a bill not paid yet at its rate, the
+   *  rest at the booked rate ("Value today", fixed once shipped). */
   settlesNow: number;
   /** What comes back, in the deposit account's currency. */
   comesBack: { amount: number; currency: string };
   /** PKR, where the deposit account isn't in it. */
   baseEquivalent: number | null;
-  /** + gain, − loss, in PKR. */
+  /** settlesNow − originalCost: the currency gain (+) or loss (−). */
   fxVariance: number;
 }
 
@@ -105,26 +137,15 @@ export interface SettlementDraft {
   accountId?: string | null | undefined;
 }
 
-/** The rate the vendor settled at once settled: the rates the settlement
- *  entries recorded, weighted by amount, else the settlement day's rate of
- *  the configured type (a seeded return logged none). */
-function settledRate(rma: RMA, code: string, type: RateType, day: string) {
-  const withRate = (rma.settlementEntries ?? []).filter((e) => e.amount > 0 && e.rate);
-  if (withRate.length > 0) {
-    const weight = withRate.reduce((s, e) => s + e.amount, 0);
-    const rate = Math.round((withRate.reduce((s, e) => s + e.amount * e.rate!, 0) / weight) * 10_000) / 10_000;
-    const last = withRate[withRate.length - 1]!;
-    const recordedType = last.rateType ?? type;
-    return {
-      rate,
-      type: recordedType,
-      date: last.date.slice(0, 10),
-      source: recordedType === 'corporate' ? rateOn(code, last.date, 'corporate').source : RATE_PROVIDER,
-      fellBack: false,
-    };
-  }
-  const q = rateOn(code, day, type);
-  return { rate: q.rate, type: q.type, date: q.date, source: q.source, fellBack: !!q.fellBack };
+/** The bill's rate for goods invoiced and not paid: the linked invoices'
+ *  days' daily market rates, weighted by amount; the receipt's rate where
+ *  there's no invoice on file. */
+function billRateOf(rma: RMA, code: string, fallback: number): number {
+  const invoices = getRMALinkedRecords(rma).filter((r) => r.type === 'Vendor Invoice' && (r.amount ?? 0) > 0);
+  if (invoices.length === 0) return fallback;
+  const weight = invoices.reduce((s, r) => s + (r.amount ?? 0), 0);
+  const rate = invoices.reduce((s, r) => s + (r.amount ?? 0) * midRateOn(code, r.date), 0) / weight;
+  return Math.round(rate * 10_000) / 10_000;
 }
 
 export function returnSettlementFx(rma: RMA, draft?: SettlementDraft): ReturnSettlementFx {
@@ -134,17 +155,17 @@ export function returnSettlementFx(rma: RMA, draft?: SettlementDraft): ReturnSet
   const receivingRate = receiving?.rate ?? 1;
   const poRateType = rmaPORateType(rma);
   const chosenType = draft?.rateType ?? rma.settlementRateType ?? poRateType;
-  const settledOn = (rma.refusedDate ?? rma.settledDate ?? null)?.slice(0, 10) ?? null;
+  // Booked at the ship date's rate (2 Dec 2026): the credit is created then.
+  const shipped = !!rma.shippedDate;
+  const settledOn = (rma.shippedDate ?? rma.refusedDate ?? null)?.slice(0, 10) ?? null;
   const locked = !!settledOn;
 
   const quote = !foreign
     ? { rate: 1, type: chosenType, date: settledOn ?? todayIso(), source: 'Base currency', fellBack: false }
-    : locked
-      ? settledRate(rma, currency, chosenType, settledOn!)
-      : (() => {
-          const q = rateOn(currency, todayIso(), chosenType);
-          return { rate: q.rate, type: q.type, date: q.date, source: q.source, fellBack: !!q.fellBack };
-        })();
+    : (() => {
+        const q = rateOn(currency, settledOn ?? todayIso(), chosenType);
+        return { rate: q.rate, type: q.type, date: q.date, source: q.source, fellBack: !!q.fellBack };
+      })();
 
   // Where it lands: the account the settlement was logged into, else the one
   // picked here, else the return's own, else 1010.
@@ -156,7 +177,24 @@ export function returnSettlementFx(rma: RMA, draft?: SettlementDraft): ReturnSet
 
   const parts = rmaSettlementParts(rma);
   const base = rmaSettlementBase(parts, receivingRate);
-  const settlesNow = toBase(parts.settles, quote.rate);
+  // A bill not paid yet drops at its own rate; the rest at the booked rate.
+  const billRate = foreign ? billRateOf(rma, currency, receivingRate) : 1;
+  const openBill = parts.takesCreditOnPaid
+    ? parts.credit + parts.paid > 0.004
+      ? Math.round(((parts.settlesCredit * parts.credit) / (parts.credit + parts.paid)) * 100) / 100
+      : 0
+    : parts.settlesCredit;
+  const billShare = foreign ? Math.min(parts.settles, Math.max(0, openBill)) : 0;
+  const settlesNow = Math.round((toBase(billShare, billRate) + toBase(Math.round((parts.settles - billShare) * 100) / 100, quote.rate)) * 100) / 100;
+  // Each refund that landed, at the bank's rate, against the booked rate.
+  const refunds = foreign
+    ? (rma.settlementEntries ?? [])
+        .filter((e) => e.amount > 0)
+        .map((e) => {
+          const rate = e.rate ?? quote.rate;
+          return { id: e.id, amount: e.amount, date: e.date.slice(0, 10), rate, fx: Math.round((toBase(e.amount, rate) - toBase(e.amount, quote.rate)) * 100) / 100 };
+        })
+    : [];
   const inBase = isBaseCurrency(acctCode);
   return {
     currency,
@@ -177,6 +215,13 @@ export function returnSettlementFx(rma: RMA, draft?: SettlementDraft): ReturnSet
     accountCurrency: acctCode,
     parts,
     base,
+    shipped,
+    receiptLabel: returnReceipts(rma)[0]?.grnNumber ?? null,
+    originalCost: base.settles,
+    billShare,
+    billRate,
+    refunds,
+    refundFx: Math.round(refunds.reduce((sum, r) => sum + r.fx, 0) * 100) / 100,
     settlesNow,
     // An account in a third currency: what comes back, at that currency's
     // mid-market rate on the same day.
@@ -186,7 +231,7 @@ export function returnSettlementFx(rma: RMA, draft?: SettlementDraft): ReturnSet
         ? { amount: parts.settles, currency: acctCode }
         : { amount: Math.round((settlesNow / rateOn(acctCode, quote.date, 'mid').rate) * 100) / 100, currency: acctCode },
     baseEquivalent: inBase ? null : settlesNow,
-    fxVariance: foreign ? rmaFxVariance(parts, base, quote.rate) : 0,
+    fxVariance: foreign ? Math.round((settlesNow - base.settles) * 100) / 100 : 0,
   };
 }
 
@@ -197,8 +242,8 @@ export function settlementMoneyFx(s: ReturnSettlementFx): MoneyFx {
     rateType: s.rateType,
     rateDate: s.rateDate,
     source: s.rateSource,
-    dateLabel: s.locked ? 'settlement date' : 'today',
-    ...(s.locked ? {} : { provisional: true, note: 'Not settled yet: at today’s rate until the vendor settles.' }),
+    dateLabel: s.locked ? (s.shipped ? 'ship date' : 'refusal date') : 'today',
+    ...(s.locked ? {} : { provisional: true, note: 'Not shipped yet: at today’s rate until it ships.' }),
   };
 }
 
