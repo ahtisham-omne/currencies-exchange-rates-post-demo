@@ -49,6 +49,7 @@ import { ItemImageWithPreview, ItemQuickViewModal } from '@/app/components/invoi
 import { imageForSku } from '@/app/lib/itemImages';
 import { palette } from '@/styles/tokens';
 import { toBase } from '@/app/currency/rates';
+import { BASE_CURRENCY } from '@/app/currency/currencies';
 import { returnFx, rmaCurrency, rmaCurrencyPO } from '@/app/currency/returnCurrency';
 import { BaseMoney, Money } from '@/app/components/currency/Money';
 import { CurrencyCodeCell } from '@/app/components/currency/CurrencyCodeCell';
@@ -570,7 +571,8 @@ export const RMA_COLUMNS: ColumnDef<RMA>[] = [
     // equivalent, so returns in different currencies still compare.
     key: 'expectedBack',
     label: 'Expected back',
-    tooltip: "What the vendor is expected to send back, as a credit or a refund, in the vendor's currency. Sorting and filters use the base currency.",
+    // Wording from the product owner's feedback, 3 Dec 2026.
+    tooltip: "The amount the vendor will credit or refund, in the vendor's currency. Use Base equivalent to compare or add up rows in different currencies.",
     minWidth: 140,
     defaultWidth: 160,
     sortable: true,
@@ -591,7 +593,9 @@ export const RMA_COLUMNS: ColumnDef<RMA>[] = [
     // gives the base amount, "From £…", the rate and its date.
     key: 'baseEquivalent',
     label: 'Base equivalent',
-    tooltip: "In the base currency. An estimate at today's rate until the return ships; then fixed at the ship date's rate, when the credit is created.",
+    // Wording from the product owner's feedback, 3 Dec 2026; the base
+    // currency from the kit.
+    tooltip: `This amount in your base currency (${BASE_CURRENCY}), so you can compare and total rows. ≈ until the return ships, then fixed at the ship date's rate.`,
     minWidth: 150,
     defaultWidth: 170,
     sortable: true,

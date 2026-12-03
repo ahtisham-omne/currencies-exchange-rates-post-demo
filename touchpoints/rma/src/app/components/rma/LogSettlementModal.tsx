@@ -24,6 +24,14 @@
  * nothing converts. The gap against the rate the return was booked at (the
  * ship date's) is a currency gain or loss, each part refund at its own rate.
  * A charge added here (a restocking fee) is at the return's rate.
+ *
+ * Since 3 Dec 2026 (product owner: refunds follow the same rules as
+ * payments): the bank's rate is filled in with today's rate, with "Amount the
+ * bank received" linked to it (type either, the other is worked out); an
+ * optional "Bank fees" posts to 6900 Bank Charges, never to the currency
+ * loss; a rate 5% or more from the daily market rate is warned about, not
+ * blocked; an optional proof (the bank advice) can be attached; and the
+ * currency gain or loss is against the credit's rate.
  */
 
 import { formatMoney as moneyIn, formatRateDate, moneyPrefix, rateSentence } from '@/app/currency/money';
@@ -32,7 +40,7 @@ import { RATE_TYPE_LABEL, rateOn, toBase, type MoneyFx, type RateType } from '@/
 import { receiveInAccountsFor } from '@/app/currency/returnSettlement';
 import { localISODate } from '@/app/data/mockRMAs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Banknote, ChevronRight, FileText, Plus, Upload, X } from 'lucide-react';
+import { AlertTriangle, Banknote, ChevronRight, FileText, Paperclip, Plus, RotateCcw, Upload, X } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -81,6 +89,12 @@ export interface LogSettlementPayload {
   rateType?: RateType;
   /** The bank or cash account the refund landed in. Required when money came. */
   depositedToAccountId?: string;
+  /** What the bank kept, in the deposit account's currency, and in base
+   *  (3 Dec 2026): posts to Bank Charges. */
+  bankFees?: number;
+  bankFeesBase?: number;
+  /** Proof of the bank's rate, such as the bank advice. */
+  proofFileName?: string;
   description?: string;
   fileName?: string;
   notify: boolean;
@@ -176,6 +190,12 @@ export function LogSettlementModal({
   /** The bank's rate as typed: in the deposit account's currency per one
    *  unit of the return's. Empty keeps today's. */
   const [bankRateText, setBankRateText] = useState<string | null>(null);
+  /** "Amount the bank received", as typed, in the deposit account's
+   *  currency. Typing it works the rate out; typing the rate works it out. */
+  const [receivedText, setReceivedText] = useState<string | null>(null);
+  const [rateEdited, setRateEdited] = useState<'rate' | 'received'>('rate');
+  const [feesText, setFeesText] = useState('');
+  const [proof, setProof] = useState<File | null>(null);
   const [date, setDate] = useState(todayIso);
   const [method, setMethod] = useState(METHODS[0] as string);
   const [depositTo, setDepositTo] = useState('');
@@ -225,6 +245,10 @@ export function LogSettlementModal({
     // return's currency; else the first account in PKR (1010), as the
     // configuration defaults.
     setBankRateText(null);
+    setReceivedText(null);
+    setRateEdited('rate');
+    setFeesText('');
+    setProof(null);
     {
       const eligible = receiveInAccountsFor(currency);
       setDepositTo(
@@ -307,7 +331,29 @@ export function LogSettlementModal({
   /** The direct pair, account currency per one unit, from the two day rates. */
   const dayPair = third ? Math.round((quote.rate / rateOn(depositCurrency, date, 'mid').rate) * 10_000) / 10_000 : quote.rate;
   const bankRateParsed = bankRateText != null && bankRateText.trim() !== '' ? Number(bankRateText) : null;
-  const bankRate = converts ? (bankRateText == null ? dayPair : bankRateParsed != null && bankRateParsed > 0 ? bankRateParsed : null) : null;
+  const receivedParsed = receivedText != null && receivedText.trim() !== '' ? Number(receivedText) : null;
+  // The rate as typed, or worked out from what the bank received (to 4
+  // decimals, as every rate shows).
+  const bankRate = !converts
+    ? null
+    : rateEdited === 'received' && receivedText != null
+      ? receivedParsed != null && receivedParsed > 0 && amount > 0
+        ? Math.round((receivedParsed / amount) * 10_000) / 10_000
+        : null
+      : bankRateText == null
+        ? dayPair
+        : bankRateParsed != null && bankRateParsed > 0
+          ? bankRateParsed
+          : null;
+  /** What the bank received, in the deposit account's currency. */
+  const accountReceived =
+    converts && amount > 0
+      ? rateEdited === 'received' && receivedParsed != null
+        ? receivedParsed
+        : bankRate != null
+          ? Math.round(amount * bankRate * 100) / 100
+          : null
+      : null;
   // PKR per one unit the refund came to: the bank's from a PKR account; from
   // a third currency, the pair at that currency's day rate; else the day's.
   const settleRate = !foreign
@@ -318,8 +364,29 @@ export function LogSettlementModal({
         ? (bankRate ?? dayPair) * rateOn(depositCurrency, date, 'mid').rate
         : bankRate ?? quote.rate;
   /** In PKR at the refund's rate: what comes back. */
-  const pk = (n: number) => moneyIn(toBase(n, settleRate), BASE_CURRENCY);
-  const bankReceived = foreign && amount > 0 && converts ? toBase(amount, settleRate) : null;
+  /** The refund itself into a base account: what the bank received, as typed. */
+  const typedBase = converts && isBaseCurrency(depositCurrency) ? accountReceived : null;
+  const pk = (n: number) => moneyIn(n === amount && amount > 0 && typedBase != null ? typedBase : toBase(n, settleRate), BASE_CURRENCY);
+  const bankReceived =
+    foreign && amount > 0 && converts
+      ? isBaseCurrency(depositCurrency) && accountReceived != null
+        ? accountReceived
+        : toBase(amount, settleRate)
+      : null;
+  // Bank fees (optional, 3 Dec 2026), in the deposit account's currency;
+  // in base at that currency's rate on the day. They go to Bank Charges.
+  const feesParsed = feesText.trim() === '' ? 0 : Number(feesText);
+  const feesError = foreign && feesText.trim() !== '' && (!Number.isFinite(feesParsed) || feesParsed < 0) ? 'Bank fees cannot be negative.' : null;
+  const fees = foreign && converts && !feesError && amount > 0 ? Math.round(feesParsed * 100) / 100 : 0;
+  const feeRate = isBaseCurrency(depositCurrency)
+    ? 1
+    : depositCurrency === currency.toUpperCase()
+      ? settleRate
+      : rateOn(depositCurrency, date, 'mid').rate;
+  const feesBase = fees > 0.004 ? toBase(fees, feeRate) : 0;
+  /** 5% or more from the daily market rate: a warning, never a block
+   *  (3 Dec 2026, as payments). */
+  const RATE_WARN_PCT = 5;
   // How far the bank's rate is from the day's daily market rate (the pair's).
   const midPair = third
     ? rateOn(currency, date, 'mid').rate / rateOn(depositCurrency, date, 'mid').rate
@@ -331,6 +398,7 @@ export function LogSettlementModal({
     (amount <= 0 || !!depositTo) &&
     !referenceError &&
     (!converts || amount <= 0 || bankRate != null) &&
+    !feesError &&
     (amount > 0 || (isShort && lossAck));
   const writesOffLoss = isShort && lossAck;
 
@@ -341,7 +409,9 @@ export function LogSettlementModal({
   // booked at (the ship date's), as is a charge kept back (a restocking fee,
   // spec 22); a shortfall written off at the receiving rate. The gap on the
   // cash is the currency gain or loss.
-  const cashAtSettle = toBase(amount, settleRate);
+  // Into a base account, what the bank received is the base figure as typed.
+  const receivedInBase = converts && isBaseCurrency(depositCurrency) && accountReceived != null ? accountReceived : null;
+  const cashAtSettle = receivedInBase ?? toBase(amount, settleRate);
   const cashAtReceiving = toBase(amount, booked);
   const lossAtReceiving = writesOffLoss ? toBase(outstanding, receivingRate) : 0;
   const chargesAtReceiving = toBase(addedTotal, booked);
@@ -364,6 +434,8 @@ export function LogSettlementModal({
       ...(amount > 0 && depositTo ? { depositedToAccountId: depositTo } : {}),
       ...(bankReceived != null ? { bankReceived } : {}),
       ...(amount > 0 && foreign ? { rate: settleRate, rateType: quote.type } : {}),
+      ...(feesBase > 0.004 ? { bankFees: fees, bankFeesBase: feesBase } : {}),
+      ...(proof && converts ? { proofFileName: proof.name } : {}),
       ...(description.trim() ? { description: description.trim() } : {}),
       ...(file ? { fileName: file.name } : {}),
       notify,
@@ -622,51 +694,218 @@ export function LogSettlementModal({
             )}
           </div>
 
-          {/* The bank's rate (2 Dec 2026, spec 16–18): filled in with today's
-              rate of the return's type; the direct pair into an account in a
-              third currency. None into an account in the return's currency. */}
+          {/* The bank's rate (2 Dec 2026, spec 16–18; 3 Dec 2026, as
+              payments): filled in with today's rate of the return's type, or
+              worked out from "Amount the bank received"; the direct pair
+              into an account in a third currency. None into an account in the
+              return's currency. Bank fees are optional and go to Bank
+              Charges; a rate 5% or more from the daily market rate warns. */}
           {foreign && depositTo && converts && (
-            <div className="space-y-1.5">
-              <Label htmlFor="rma-settle-bank-rate" className="text-[11px] text-slate-500 flex items-center gap-1" style={{ fontWeight: 500 }}>
-                Bank's rate
-                <span style={{ color: '#DC2626' }}>*</span>
-              </Label>
-              <div
-                className={`h-9 w-full rounded-md px-3 flex items-center gap-1 text-[12px] bg-white border ${
-                  bankRate == null ? 'border-red-300' : Math.abs(ratePct) > 1 + 1e-9 ? 'border-amber-300' : 'border-input'
-                }`}
-              >
-                <span className="text-slate-500 whitespace-nowrap shrink-0">1 {currency} = {moneyPrefix(depositCurrency).trim()}</span>
-                <input
-                  id="rma-settle-bank-rate"
-                  inputMode="decimal"
-                  aria-label={`Bank's rate, ${depositCurrency} per 1 ${currency}`}
-                  value={bankRateText ?? String(dayPair)}
-                  onChange={(e) => setBankRateText(e.target.value.replace(/[^\d.]/g, ''))}
-                  className="flex-1 min-w-0 bg-transparent outline-none tabular-nums text-slate-700"
-                  style={{ fontWeight: 500 }}
-                />
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="rma-settle-bank-rate" className="text-[11px] text-slate-500 flex items-center gap-1" style={{ fontWeight: 500 }}>
+                    Bank's rate
+                    <span style={{ color: '#DC2626' }}>*</span>
+                  </Label>
+                  <div
+                    className={`h-9 w-full rounded-md px-3 flex items-center gap-1 text-[12px] bg-white border ${
+                      bankRate == null && (rateEdited === 'rate' || amount > 0)
+                        ? 'border-red-300'
+                        : Math.abs(ratePct) >= RATE_WARN_PCT - 1e-9
+                          ? 'border-amber-300'
+                          : 'border-input'
+                    }`}
+                  >
+                    <span className="text-slate-500 whitespace-nowrap shrink-0">1 {currency} = {moneyPrefix(depositCurrency).trim()}</span>
+                    <input
+                      id="rma-settle-bank-rate"
+                      inputMode="decimal"
+                      aria-label={`Bank's rate, ${depositCurrency} per 1 ${currency}`}
+                      value={rateEdited === 'received' ? (bankRate != null ? String(bankRate) : '') : bankRateText ?? String(dayPair)}
+                      onChange={(e) => {
+                        setRateEdited('rate');
+                        setReceivedText(null);
+                        setBankRateText(e.target.value.replace(/[^\d.]/g, ''));
+                      }}
+                      className="flex-1 min-w-0 bg-transparent outline-none tabular-nums text-slate-700"
+                      style={{ fontWeight: 500 }}
+                    />
+                    {(rateEdited === 'received' || (bankRateText != null && bankRate !== dayPair)) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRateEdited('rate');
+                          setReceivedText(null);
+                          setBankRateText(null);
+                        }}
+                        className="shrink-0 text-slate-400 hover:text-primary cursor-pointer"
+                        title={`Back to ${date === todayIso() ? "today's" : `the ${formatRateDate(date)}`} rate, ${dayPair}`}
+                        aria-label="Back to today's rate"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="rma-settle-bank-received" className="text-[11px] text-slate-500 flex items-center gap-1" style={{ fontWeight: 500 }}>
+                    Amount the bank received
+                  </Label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[12px] text-slate-400 tabular-nums">
+                      {moneyPrefix(depositCurrency).trim()}
+                    </span>
+                    <Input
+                      id="rma-settle-bank-received"
+                      inputMode="decimal"
+                      value={rateEdited === 'received' ? receivedText ?? '' : accountReceived != null ? accountReceived.toFixed(2) : ''}
+                      onChange={(e) => {
+                        setRateEdited('received');
+                        setReceivedText(e.target.value.replace(/[^\d.]/g, ''));
+                      }}
+                      disabled={amount <= 0}
+                      placeholder={amount > 0 ? '0.00' : 'Enter the amount first'}
+                      className="h-9 text-[12px] tabular-nums pl-7 bg-white"
+                    />
+                  </div>
+                </div>
               </div>
-              {bankRate == null ? (
-                <p className="text-[10px] text-red-600 mt-1">Enter the bank's rate, above zero.</p>
+              {bankRate == null && (rateEdited === 'rate' || amount > 0) ? (
+                <p className="text-[10px] text-red-600 -mt-1.5">
+                  {rateEdited === 'received' ? 'Enter what the bank received, above zero.' : "Enter the bank's rate, above zero."}
+                </p>
               ) : (
-                <p className="text-[10px] text-slate-400 mt-1 leading-snug">
-                  Enter the rate your bank used. Filled in with {date === todayIso() ? "today's" : `the ${formatRateDate(date)}`}{' '}
-                  {RATE_TYPE_LABEL[quote.type].toLowerCase()}.
+                <p className="text-[10px] text-slate-400 -mt-1.5 leading-snug">
+                  Enter the rate your bank used, or what it received, and the other is worked out. Filled in with{' '}
+                  {date === todayIso() ? "today's" : `the ${formatRateDate(date)}`} {RATE_TYPE_LABEL[quote.type].toLowerCase()}.
                 </p>
               )}
-              {bankRate != null && Math.abs(ratePct) > 1 + 1e-9 && (
-                <p className="text-[10px] text-amber-800 mt-1 leading-snug">
-                  This rate is {Math.abs(ratePct).toFixed(2)}% {ratePct > 0 ? 'higher' : 'lower'} than the daily market rate for {formatRateDate(date)}.
-                </p>
-              )}
-              {amount > 0 && bankRate != null && Math.abs(fxOnCash) >= 0.005 && (
-                <p className="text-[10px] mt-1 leading-snug tabular-nums" style={{ color: fxOnCash > 0 ? '#047857' : '#B91C1C', fontWeight: 600 }}>
-                  Currency {fxOnCash > 0 ? 'gain' : 'loss'}: {moneyIn(Math.abs(fxOnCash), BASE_CURRENCY)}
-                  <span className="text-slate-500" style={{ fontWeight: 400 }}>
-                    {' '}· against the rate the return was booked at, {rateSentence(currency, booked)}
+              {bankRate != null && Math.abs(ratePct) >= RATE_WARN_PCT - 1e-9 && (
+                <p className="text-[10px] text-amber-800 -mt-1.5 leading-snug flex items-start gap-1">
+                  <AlertTriangle className="w-3 h-3 mt-px shrink-0" />
+                  <span>
+                    This rate is {Math.abs(ratePct).toFixed(2)}% {ratePct > 0 ? 'higher' : 'lower'} than the daily market rate for {formatRateDate(date)}.
                   </span>
                 </p>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="rma-settle-bank-fees" className="text-[11px] text-slate-500 flex items-center gap-1" style={{ fontWeight: 500 }}>
+                    Bank fees
+                    <span className="text-slate-400" style={{ fontWeight: 400 }}>
+                      (optional)
+                    </span>
+                  </Label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[12px] text-slate-400 tabular-nums">
+                      {moneyPrefix(depositCurrency).trim()}
+                    </span>
+                    <Input
+                      id="rma-settle-bank-fees"
+                      inputMode="decimal"
+                      value={feesText}
+                      onChange={(e) => setFeesText(e.target.value.replace(/[^\d.]/g, ''))}
+                      placeholder="0.00"
+                      className={`h-9 text-[12px] tabular-nums pl-7 bg-white ${feesError ? 'border-red-300' : ''}`}
+                    />
+                  </div>
+                  {feesError ? (
+                    <p className="text-[10px] text-red-600">{feesError}</p>
+                  ) : (
+                    <p className="text-[10px] text-slate-400 leading-snug">
+                      Posts to {GL_ACCOUNTS.bankCharges.code} {GL_ACCOUNTS.bankCharges.name}, not to currency loss.
+                    </p>
+                  )}
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-[11px] text-slate-500 flex items-center gap-1" style={{ fontWeight: 500 }}>
+                    Proof
+                    <span className="text-slate-400" style={{ fontWeight: 400 }}>
+                      (optional)
+                    </span>
+                  </Label>
+                  {proof ? (
+                    <div className="h-9 flex items-center justify-between gap-2 px-3 rounded-md border border-slate-200 bg-slate-50/60">
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <Paperclip className="w-3 h-3 text-slate-400 shrink-0" />
+                        <span className="text-[11px] text-foreground truncate" style={{ fontWeight: 500 }}>
+                          {proof.name}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setProof(null)}
+                        className="w-5 h-5 rounded flex items-center justify-center text-slate-400 hover:text-foreground hover:bg-white transition-colors shrink-0 cursor-pointer"
+                        aria-label="Remove proof"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ) : (
+                    <label
+                      htmlFor="rma-settle-proof"
+                      className="h-9 flex items-center gap-1.5 px-3 rounded-md border border-dashed border-slate-300 bg-white text-[11px] text-slate-600 hover:border-slate-400 hover:bg-slate-50/60 transition-colors cursor-pointer"
+                    >
+                      <Paperclip className="w-3 h-3 text-slate-400" />
+                      <span className="text-primary" style={{ fontWeight: 600 }}>
+                        Attach proof
+                      </span>
+                      <input
+                        id="rma-settle-proof"
+                        type="file"
+                        accept="application/pdf,image/*"
+                        className="hidden"
+                        onChange={(e) => setProof(e.target.files?.[0] || null)}
+                      />
+                    </label>
+                  )}
+                  <p className="text-[10px] text-slate-400 leading-snug">Such as the bank advice.</p>
+                </div>
+              </div>
+
+              {amount > 0 && bankRate != null && (
+                <div className="rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2.5 space-y-1.5">
+                  <div className="flex items-center justify-between gap-3 text-[11px]">
+                    <span className="text-slate-500 min-w-0">Credit at its rate · {rateSentence(currency, booked)}</span>
+                    <span className="tabular-nums text-slate-700 whitespace-nowrap" style={{ fontWeight: 600 }}>
+                      {moneyIn(cashAtReceiving, BASE_CURRENCY)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 text-[11px]">
+                    <span className="text-slate-500 min-w-0">
+                      Refund at the bank's rate · 1 {currency} = {moneyPrefix(depositCurrency).trim()}
+                      {bankRate}
+                    </span>
+                    <span className="tabular-nums text-slate-700 whitespace-nowrap" style={{ fontWeight: 600 }}>
+                      {moneyIn(cashAtSettle, BASE_CURRENCY)}
+                    </span>
+                  </div>
+                  {feesBase > 0.004 && (
+                    <div className="flex items-center justify-between gap-3 text-[11px]">
+                      <span className="text-slate-500 min-w-0">Bank fees, to {GL_ACCOUNTS.bankCharges.name}</span>
+                      <span className="tabular-nums text-slate-700 whitespace-nowrap" style={{ fontWeight: 600 }}>
+                        −{moneyIn(feesBase, BASE_CURRENCY)}
+                      </span>
+                    </div>
+                  )}
+                  <div className="pt-1.5 border-t border-slate-200">
+                    <p
+                      className="text-[11px] tabular-nums"
+                      style={{ fontWeight: 700, color: Math.abs(fxOnCash) < 0.005 ? '#334155' : fxOnCash > 0 ? '#047857' : '#B91C1C' }}
+                    >
+                      {Math.abs(fxOnCash) < 0.005
+                        ? 'No currency gain or loss'
+                        : `Currency ${fxOnCash > 0 ? 'gain' : 'loss'}: ${moneyIn(Math.abs(fxOnCash), BASE_CURRENCY)}`}
+                    </p>
+                    {Math.abs(fxOnCash) >= 0.005 && (
+                      <p className="text-[10px] text-slate-500 mt-0.5 leading-snug">
+                        This refund came to {fxOnCash > 0 ? 'more' : 'less'} in your base currency than the credit.
+                      </p>
+                    )}
+                  </div>
+                </div>
               )}
             </div>
           )}
@@ -949,7 +1188,10 @@ export function LogSettlementModal({
                     at the receiving rate, and the gap on the cash as the FX
                     variance, to FX Gain or FX Loss. */}
                 {[
-                  ...(amount > 0 ? [{ key: 'dr', side: 'Debit', ...debitAccount, value: cashAtSettle }] : []),
+                  ...(amount > 0
+                    ? [{ key: 'dr', side: 'Debit', ...debitAccount, value: Math.round((cashAtSettle - feesBase) * 100) / 100 }]
+                    : []),
+                  ...(feesBase > 0.004 ? [{ key: 'fees', side: 'Debit', ...GL_ACCOUNTS.bankCharges, value: feesBase }] : []),
                   ...(writesOffLoss
                     ? [{ key: 'loss', side: 'Debit', ...GL_ACCOUNTS.settlementLoss, value: lossAtReceiving }]
                     : []),

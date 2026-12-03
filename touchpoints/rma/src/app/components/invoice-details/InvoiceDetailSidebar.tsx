@@ -1165,7 +1165,9 @@ export function InvoiceDetailSidebar({ invoice, numbers, status, statusPalette, 
                   ? s.locked
                     ? "at the ship date's rate"
                     : "≈ at today's rate"
-                  : 'at receiving rate';
+                  : s.unlinked
+                    ? 'at current average cost'
+                    : 'at receiving rate';
             const settlement = rma.creditTerms?.refundOrCredit ?? null;
             const settledSplit = [
               p.paid > 0.004 ? `${settlement === 'Credit' ? 'Credit' : 'Refund'} ${moneyIn(p.paid, code)} (already paid for)` : null,
@@ -1193,12 +1195,20 @@ export function InvoiceDetailSidebar({ invoice, numbers, status, statusPalette, 
               rows.push({
                 key: 'settled',
                 label: 'Settled by vendor',
-                sub: `${other(p.settles, s.foreign ? s.settlesNow : p.settles)}${at('today') ? ` ${at('today')}` : ''}`,
+                sub: `${other(s.creditAmount, s.foreign ? s.settlesNow : s.creditAmount)}${at('today') ? ` ${at('today')}` : ''}`,
                 tooltip: `${settledSplit ? `${settledSplit[0]!.toUpperCase()}${settledSplit.slice(1)}` : 'What was invoiced'}${
                   deductions > 0.004 ? `, less ${moneyIn(deductions, code)} kept back or unpaid` : ''
-                }. The credit note and the refund are booked at ${s.locked ? "the ship date's rate, when the credit was created" : "today's rate until the return ships"}.`,
-                value: p.settles,
-                base: s.foreign ? s.settlesNow : p.settles,
+                }${
+                  Math.abs(s.priceDiff) >= 0.005
+                    ? `, ${s.priceDiff > 0 ? 'plus' : 'less'} ${moneyIn(Math.abs(s.priceDiff), code)} the vendor credits ${s.priceDiff > 0 ? 'over' : 'under'} the receipt's price (purchase price variance)`
+                    : ''
+                }. ${
+                  s.billShare > 0.004
+                    ? "A credit made from the bill is at the bill's rate, paid or not; a refund"
+                    : 'The credit note and the refund are'
+                } booked at ${s.locked ? "the ship date's rate, when the credit was created" : "today's rate until the return ships"}.`,
+                value: s.creditAmount,
+                base: s.foreign ? s.settlesNow : s.creditAmount,
                 fx: settleFx,
                 strong: true,
               });
@@ -1209,7 +1219,9 @@ export function InvoiceDetailSidebar({ invoice, numbers, status, statusPalette, 
                 key: 'reversed',
                 label: 'Reversed, not invoiced',
                 sub: `${other(p.reverses, s.base.reverses)}${at('receiving') ? ` ${at('receiving')}` : ''}`,
-                tooltip: "Goods we hadn't been invoiced for. The receipt's accrual reverses at the rate it was booked at, so nothing comes back and there's no FX.",
+                // 3 Dec 2026: not billed yet uses the receipt's rate, with no
+                // gain or loss, and lowers what's left to bill on the PO.
+                tooltip: `Not billed yet · uses the receipt's rate${s.receiptLabel ? ` (${s.receiptLabel})` : ''}, no currency gain or loss. Reduces what's left to bill on ${s.po} by ${moneyIn(p.reverses, code)}.`,
                 value: p.reverses,
                 base: s.base.reverses,
                 fx: summaryFx,
@@ -1276,7 +1288,7 @@ export function InvoiceDetailSidebar({ invoice, numbers, status, statusPalette, 
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="text-[10px] uppercase tracking-wider text-slate-400 tabular-nums" style={{ fontWeight: 600 }}>
-                      Return value{s.foreign ? ` · receiving rate ${formatRate(s.receivingRate)}` : ''}
+                      Return value{s.unlinked ? ' · current average cost' : s.foreign ? ` · receiving rate ${formatRate(s.receivingRate)}` : ''}
                     </p>
                     <p className="text-[22px] text-foreground tabular-nums mt-0.5" style={{ fontWeight: 700, lineHeight: 1.1 }}>
                       <Money value={Math.round(rmaReturnValue * 100) / 100} currency={code} fx={summaryFx} role="Return currency" card />

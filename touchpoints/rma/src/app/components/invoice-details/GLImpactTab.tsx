@@ -786,8 +786,9 @@ function RMAGLImpact({ rma, currency }: { rma: RMA; currency: string }) {
             <div className="text-[11px] text-slate-600 leading-snug">
               <p>
                 In <span style={{ fontWeight: 600 }}>{BASE_CURRENCY}</span>, the base currency, with the {currency} amount on hover. The
-                goods ship back at the cost they came in at, their receipt's rate. What comes back is booked at the ship date's rate
-                (a bill not paid yet at its own rate), and the gap is the currency gain or loss. A refund lands at the bank's rate.
+                goods ship back at the cost they came in at, their receipt's rate{settle.unlinked ? ' (with no receipt linked, the current average cost)' : ''}. What comes back is booked at the ship date's rate
+                (a credit made from a bill at the bill's rate, paid or not). The gap splits: the rate's part is the currency gain or
+                loss, a price or amount difference goes to {GL_ACCOUNTS.ppv.name}{settle.unlinked ? ', which takes all of it here' : ''}. A refund lands at the bank's rate.
               </p>
               {receipts.map((r) => (
                 <p key={r.grnNumber} className="tabular-nums mt-0.5 text-slate-500">
@@ -835,7 +836,7 @@ function RMAGLImpact({ rma, currency }: { rma: RMA; currency: string }) {
               >
                 {settlement.received === null
                   ? 'Not recorded'
-                  : <GLMoney base={settle.foreign ? settle.settlesNow : settle.parts.settles} doc={settle.parts.settles} currency={currency} fx={settleFx} />}
+                  : <GLMoney base={settle.foreign ? settle.settlesNow : settle.creditAmount} doc={settle.creditAmount} currency={currency} fx={settleFx} />}
               </p>
               <p className="text-[10px] text-slate-400 mt-px">
                 {settlement.kind === 'refused'
@@ -843,7 +844,9 @@ function RMAGLImpact({ rma, currency }: { rma: RMA; currency: string }) {
                   : settlement.received === null
                     ? 'No amount captured against the credit'
                     : settle.foreign
-                      ? "Credit note and refund, at the ship date's rate"
+                      ? settle.billShare > 0.004
+                        ? "Credit at the bill's rate, refund at the ship date's"
+                        : "Credit note and refund, at the ship date's rate"
                       : 'Recorded against the return'}
               </p>
             </div>
@@ -858,12 +861,20 @@ function RMAGLImpact({ rma, currency }: { rma: RMA; currency: string }) {
                   {signedBase(settle.fxVariance + settle.refundFx)}
                 </p>
                 <p className="text-[10px] text-slate-400 mt-px">
-                  {Math.abs(settle.fxVariance + settle.refundFx) < 0.005
-                    ? 'The rates agree'
-                    : settle.fxVariance + settle.refundFx > 0
-                      ? GL_ACCOUNTS.fxGain.name
-                      : GL_ACCOUNTS.fxLoss.name}
+                  {settle.unlinked
+                    ? 'No receipt linked'
+                    : Math.abs(settle.fxVariance + settle.refundFx) < 0.005
+                      ? 'The rates agree'
+                      : settle.fxVariance + settle.refundFx > 0
+                        ? GL_ACCOUNTS.fxGain.name
+                        : GL_ACCOUNTS.fxLoss.name}
                 </p>
+                {/* The price part of the gap (3 Dec 2026). */}
+                {Math.abs(settle.ppv) >= 0.005 && (
+                  <p className="text-[10px] mt-1 tabular-nums" style={{ color: fxVarianceColor(settle.ppv), fontWeight: 600 }}>
+                    {signedBase(settle.ppv)} <span className="text-slate-400" style={{ fontWeight: 400 }}>{GL_ACCOUNTS.ppv.name}</span>
+                  </p>
+                )}
               </div>
             )}
             <div className="min-w-0">

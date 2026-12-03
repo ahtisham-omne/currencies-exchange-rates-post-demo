@@ -1,9 +1,9 @@
 import { mockVendors } from '@/app/data/mockVendors';
-import type { RMA } from '@/app/data/mockRMAs';
+import { authorizedQty, type RMA, type RMALineItem } from '@/app/data/mockRMAs';
 import { getRMALinkedRecords } from '@/app/data/rmaLinkedRecords';
 import { BASE_CURRENCY, isBaseCurrency } from './currencies';
 import { formatMoney } from './money';
-import { DEFAULT_RATE_TYPE, fxOn, fxToday, midRateOn, toBase, type MoneyFx, type RateType } from './rates';
+import { DEFAULT_RATE_TYPE, fxOn, fxToday, midRateOn, todayIso, toBase, type MoneyFx, type RateType } from './rates';
 import { PO_CURRENCY, PO_RATE_TYPE, VENDOR_CURRENCY } from './poCurrencySeed';
 
 /* ── A return's currency ──────────────────────────────────────────────
@@ -88,15 +88,62 @@ export function returnReceipts(rma: RMA): ReturnReceipt[] {
   return out;
 }
 
+/* ── A return with no receipt linked (3 Dec 2026) ─────────────────────
+ * There's no receipt cost for its stock to leave at, so it leaves at the
+ * items' current average cost, in the base currency. Whatever the vendor's
+ * credit comes to against that cost is purchase price variance: with no
+ * receipt rate there's no currency gain or loss to measure. */
+
+/** No receipt behind the return at all. */
+export function isUnlinkedReturn(rma: RMA): boolean {
+  return returnReceipts(rma).length === 0;
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** An item's current average cost, base per unit: the seed's, else derived
+ *  from its price at the daily market rate a month before the return was
+ *  raised, less a little (stock bought over time, at older rates). */
+export function lineAverageUnitCost(rma: RMA, li: RMALineItem): number {
+  if (li.averageUnitCost != null) return li.averageUnitCost;
+  const code = rmaCurrency(rma);
+  const price = li.originalUnitPrice ?? li.unitPrice;
+  if (isBaseCurrency(code)) return round2(price * 0.97);
+  const monthBefore = new Date(new Date(rma.createdDate).getTime() - 30 * 86_400_000).toISOString().slice(0, 10);
+  return round2(price * midRateOn(code, monthBefore) * 0.97);
+}
+
+/** The return's goods at their current average cost, in base. */
+export function averageCostOf(rma: RMA): number {
+  return round2(rma.items.reduce((s, li) => s + round2(authorizedQty(li) * lineAverageUnitCost(rma, li)), 0));
+}
+
+/** The goods at the price they were bought at, in the return's currency. */
+function valueAtPrice(rma: RMA): number {
+  return round2(rma.items.reduce((s, li) => s + authorizedQty(li) * (li.originalUnitPrice ?? li.unitPrice), 0));
+}
+
 /** The rate a return's amounts convert to dollars at, for the hovers: its
  *  receipt's, or, across receipts from different days, each receipt's share at
- *  its own rate. Null for a return in dollars. */
+ *  its own rate. Null for a return in dollars. With no receipt linked, the
+ *  items' current average cost as a rate (base per unit of the return's
+ *  currency), so the goods leave at that cost everywhere they're shown. */
 export function returnFx(rma: RMA): MoneyFx | null {
   const code = rmaCurrency(rma);
   if (isBaseCurrency(code)) return null;
   const receipts = returnReceipts(rma);
   const days = [...new Set(receipts.map((r) => r.date))];
-  if (receipts.length === 0) return fxToday(code);
+  if (receipts.length === 0) {
+    const value = valueAtPrice(rma);
+    if (value <= 0.004) return fxToday(code);
+    return {
+      rate: Math.round((averageCostOf(rma) / value) * 10_000) / 10_000,
+      rateType: 'mid',
+      rateDate: todayIso(),
+      source: 'Current average cost',
+      dateLabel: 'current average cost, no receipt linked',
+    };
+  }
   if (days.length === 1) {
     const r = receipts[0]!;
     return fxOn(code, r.date, receipts.length === 1 ? `receiving date, ${r.grnNumber}` : 'receiving date');

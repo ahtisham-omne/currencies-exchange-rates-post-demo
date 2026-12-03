@@ -153,6 +153,10 @@ export interface RMAActionPayload {
      *  money landed (2026-11-24). */
     rate?: number;
     rateType?: 'mid' | 'corporate';
+    /** What the bank kept (3 Dec 2026): in the account's currency and in base. */
+    bankFees?: number;
+    bankFeesBase?: number;
+    proofFileName?: string;
     description?: string;
     fileName?: string;
     /** The user confirmed a short settlement should be written off. */

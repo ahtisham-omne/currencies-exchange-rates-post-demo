@@ -17,20 +17,22 @@ import { BaseMoney } from './Money';
  *  cancelled or refused return. */
 export function expectedBackOf(rma: RMA): number {
   const s = returnSettlementFx(rma);
-  return rma.status === 'Cancelled' || s.parts.refused ? 0 : s.parts.settles;
+  // What the vendor will credit or refund: at the receipt's price plus any
+  // price difference on their credit note (3 Dec 2026).
+  return rma.status === 'Cancelled' || s.parts.refused ? 0 : s.creditAmount;
 }
 
 /** Expected back in base, and whether that's an estimate (not shipped). */
 export function returnBaseOf(rma: RMA): { base: number; estimate: boolean } {
   const s = returnSettlementFx(rma);
   if (expectedBackOf(rma) <= 0.004) return { base: 0, estimate: false };
-  return { base: s.foreign ? s.settlesNow : s.parts.settles, estimate: s.foreign && !s.locked };
+  return { base: s.foreign ? s.settlesNow : s.creditAmount, estimate: s.foreign && !s.locked };
 }
 
 export function ExpectedBackCell({ rma }: { rma: RMA }) {
   const s = returnSettlementFx(rma);
   if (expectedBackOf(rma) <= 0.004) return null;
-  return <span className="tabular-nums text-foreground whitespace-nowrap">{formatMoney(s.parts.settles, s.currency)}</span>;
+  return <span className="tabular-nums text-foreground whitespace-nowrap">{formatMoney(s.creditAmount, s.currency)}</span>;
 }
 
 export function ReturnBaseCell({ rma }: { rma: RMA }) {
@@ -40,10 +42,10 @@ export function ReturnBaseCell({ rma }: { rma: RMA }) {
   const text = formatMoney(base, BASE_CURRENCY);
   if (!s.foreign) return <span className="tabular-nums text-foreground whitespace-nowrap">{formatMoney(base, BASE_CURRENCY)}</span>;
   // The rate the base figure is at, so the card's lines agree with it.
-  const fx = { ...settlementMoneyFx(s), rate: s.parts.settles > 0 ? base / s.parts.settles : s.settleRate };
+  const fx = { ...settlementMoneyFx(s), rate: s.creditAmount > 0 ? base / s.creditAmount : s.settleRate };
   return (
     <BaseMoney
-      value={s.parts.settles}
+      value={s.creditAmount}
       currency={s.currency}
       fx={fx}
       role="From"

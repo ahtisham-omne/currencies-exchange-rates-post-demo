@@ -1410,7 +1410,9 @@ function InventoryLineItems({ invoice, subtotal, isPending: _isPending, rma, rea
         subtotalLabel={
           rma
             ? returnRate
-              ? `Return value · ${returnRate.provisional ? "today's rate" : 'receiving rate'} ${formatRate(returnRate.rate)}`
+              ? returnRate.source === 'Current average cost'
+                ? 'Return value · current average cost, no receipt linked'
+                : `Return value · ${returnRate.provisional ? "today's rate" : 'receiving rate'} ${formatRate(returnRate.rate)}`
               : 'Return value'
             : 'Invoice line subtotal'
         }

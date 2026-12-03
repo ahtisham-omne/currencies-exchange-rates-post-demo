@@ -11,7 +11,7 @@ import {
 import { BASE_CURRENCY, isBaseCurrency } from './currencies';
 import { getRMALinkedRecords } from '@/app/data/rmaLinkedRecords';
 import { RATE_PROVIDER, midRateOn, rateOn, todayIso, toBase, type MoneyFx, type RateType } from './rates';
-import { returnFx, returnReceipts, rmaCurrency, rmaCurrencyPO, rmaPORateType } from './returnCurrency';
+import { averageCostOf, isUnlinkedReturn, returnFx, returnReceipts, rmaCurrency, rmaCurrencyPO, rmaPORateType } from './returnCurrency';
 
 /* ── What a return settles at (Currency Touchpoints Map, 2026-11-24) ────
  * A return's goods reverse at the receiving rate, the rate their receipt was
@@ -41,6 +41,24 @@ import { returnFx, returnReceipts, rmaCurrency, rmaCurrencyPO, rmaPORateType } f
  *  - A vendor credit stays in the vendor's currency; used on a later invoice,
  *    its rate gap goes to gain or loss there (as NetSuite).
  *  - A restocking fee is in the vendor's currency at the return's rate.
+ *
+ * Since 3 Dec 2026 (product owner's feedback on vendor returns):
+ *  - A credit made from a bill uses the bill's rate, whether or not the bill
+ *    is paid (as NetSuite and Dynamics). A refund owed stays at the ship
+ *    date's rate.
+ *  - The gap is split. gap = (credit at its rate) − (stock leaving at its
+ *    receipt cost):
+ *      currency part = the amount at the receipt's price, in the vendor's
+ *        currency × (its rate − the receipt's rate) → currency gain or loss;
+ *      price part = (credit − amount at the receipt's price), in the vendor's
+ *        currency × the credit's rate → 5210 Purchase Price Variance.
+ *  - Goods returned before they're billed use the receipt's rate, with no
+ *    gain or loss, and reduce what's left to bill on the PO.
+ *  - A return with no receipt linked leaves at the items' current average
+ *    cost, and the whole gap is purchase price variance.
+ *  - A refund follows the payments' pattern: the bank's rate (or what the
+ *    bank received), bank fees to bank charges, a warning at 5% from the
+ *    daily market rate (LogSettlementModal).
  *
  * "Deposited to" is an account, not a bare currency. The return's currency
  * configuration ("You receive in") can name any bank or cash account, in any
@@ -108,12 +126,32 @@ export interface ReturnSettlementFx extends RMAGLRates {
   receiptLabel: string | null;
   /** What comes back at the receipt rate: "Original cost". */
   originalCost: number;
-  /** The part of what comes back that clears a bill not paid yet, in the
-   *  return's currency, and that bill's rate. */
+  /** The part of what comes back that is a credit made from a bill, in the
+   *  return's currency, and that bill's rate: paid or not (3 Dec 2026; it was
+   *  only a bill not paid yet). */
   billShare: number;
   billRate: number;
-  /** Each refund logged, at the bank's rate, against the booked rate. */
-  refunds: { id: string; amount: number; date: string; rate: number; fx: number }[];
+  /** No receipt linked: the stock leaves at the items' current average cost
+   *  and the whole gap is purchase price variance (3 Dec 2026). */
+  unlinked: boolean;
+  /** The goods' current average cost, in base: unlinked returns only. */
+  averageCost: number | null;
+  /** The vendor's credit less the goods at the receipt's price, in the
+   *  return's currency (a credit note only). */
+  priceDiff: number;
+  /** What the vendor will credit or refund, in its currency: the amount at
+   *  the receipt's price plus the price difference. "Expected back". */
+  creditAmount: number;
+  /** The rate the credit note is valued at: the bill's, else the booked. */
+  creditRate: number;
+  /** Purchase price variance, in base: + a credit (the vendor gave back more
+   *  than the cost), − a debit. */
+  ppv: number;
+  /** settlesNow − originalCost: the whole gap, fxVariance + ppv. */
+  gap: number;
+  /** Each refund logged, at the bank's rate, against the booked rate; what
+   *  the bank kept, in base. */
+  refunds: { id: string; amount: number; date: string; rate: number; fx: number; fees?: number }[];
   /** The refunds' gains or losses added up. */
   refundFx: number;
   account: PayFromAccount | null;
@@ -121,15 +159,56 @@ export interface ReturnSettlementFx extends RMAGLRates {
   parts: RMASettlementParts;
   /** The parts in PKR at the receiving rate. */
   base: RMASettlementBase;
-  /** What the vendor settles, in PKR: a bill not paid yet at its rate, the
-   *  rest at the booked rate ("Value today", fixed once shipped). */
+  /** What the vendor settles, in PKR: a credit made from a bill at the
+   *  bill's rate, the rest at the booked rate ("Value today", fixed once
+   *  shipped), with the price difference. */
   settlesNow: number;
   /** What comes back, in the deposit account's currency. */
   comesBack: { amount: number; currency: string };
   /** PKR, where the deposit account isn't in it. */
   baseEquivalent: number | null;
-  /** settlesNow − originalCost: the currency gain (+) or loss (−). */
+  /** The currency part of the gap: the amount at the receipt's price × (its
+   *  rate − the receipt's rate). Gain (+) or loss (−). Zero when unlinked. */
   fxVariance: number;
+}
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/** The gap between what the vendor credits and what the stock cost, split
+ *  into its currency part and its price part (3 Dec 2026). All in base.
+ *
+ *  - `atBillRate` of the amount at the receipt's price is a credit made from
+ *    a bill, at `billRate`; the rest is at `bookedRate`.
+ *  - `priceDiff` (vendor's currency) is at `creditRate`.
+ *  - `cost` is the stock leaving, at its receipt's cost (or the average cost
+ *    when unlinked, where the whole gap is price variance). */
+export function settlementGapSplit({
+  atReceiptPrice,
+  atBillRate,
+  billRate,
+  bookedRate,
+  priceDiff,
+  creditRate,
+  cost,
+  unlinked = false,
+}: {
+  atReceiptPrice: number;
+  atBillRate: number;
+  billRate: number;
+  bookedRate: number;
+  priceDiff: number;
+  creditRate: number;
+  cost: number;
+  unlinked?: boolean;
+}): { atReceiptPriceNow: number; priceNow: number; settlesNow: number; gap: number; fx: number; ppv: number } {
+  const bill = Math.min(atReceiptPrice, Math.max(0, atBillRate));
+  const atReceiptPriceNow = r2(toBase(bill, billRate) + toBase(r2(atReceiptPrice - bill), bookedRate));
+  const priceNow = Math.abs(priceDiff) < 0.005 ? 0 : priceDiff > 0 ? toBase(priceDiff, creditRate) : -toBase(-priceDiff, creditRate);
+  const settlesNow = r2(atReceiptPriceNow + priceNow);
+  const gap = r2(settlesNow - cost);
+  if (unlinked) return { atReceiptPriceNow, priceNow, settlesNow, gap, fx: 0, ppv: gap };
+  const fx = r2(atReceiptPriceNow - cost);
+  return { atReceiptPriceNow, priceNow, settlesNow, gap, fx, ppv: r2(gap - fx) };
 }
 
 export interface SettlementDraft {
@@ -152,7 +231,12 @@ export function returnSettlementFx(rma: RMA, draft?: SettlementDraft): ReturnSet
   const currency = rmaCurrency(rma).toUpperCase();
   const foreign = !isBaseCurrency(currency);
   const receiving = foreign ? returnFx(rma) : null;
-  const receivingRate = receiving?.rate ?? 1;
+  const unlinked = isUnlinkedReturn(rma);
+  const parts = rmaSettlementParts(rma);
+  // Unlinked: the stock leaves at its current average cost (3 Dec 2026); a
+  // foreign return's returnFx already carries it as a rate.
+  const averageCost = unlinked ? averageCostOf(rma) : null;
+  const receivingRate = receiving?.rate ?? (unlinked && parts.value > 0.004 ? Math.round(((averageCost ?? 0) / parts.value) * 10_000) / 10_000 : 1);
   const poRateType = rmaPORateType(rma);
   const chosenType = draft?.rateType ?? rma.settlementRateType ?? poRateType;
   // Booked at the ship date's rate (2 Dec 2026): the credit is created then.
@@ -175,24 +259,40 @@ export function returnSettlementFx(rma: RMA, draft?: SettlementDraft): ReturnSet
   const account = eligible.find((a) => a.id === wanted) ?? defaultDepositAccount(rma);
   const acctCode = accountCurrency(account);
 
-  const parts = rmaSettlementParts(rma);
   const base = rmaSettlementBase(parts, receivingRate);
-  // A bill not paid yet drops at its own rate; the rest at the booked rate.
-  const billRate = foreign ? billRateOf(rma, currency, receivingRate) : 1;
-  const openBill = parts.takesCreditOnPaid
-    ? parts.credit + parts.paid > 0.004
-      ? Math.round(((parts.settlesCredit * parts.credit) / (parts.credit + parts.paid)) * 100) / 100
-      : 0
-    : parts.settlesCredit;
-  const billShare = foreign ? Math.min(parts.settles, Math.max(0, openBill)) : 0;
-  const settlesNow = Math.round((toBase(billShare, billRate) + toBase(Math.round((parts.settles - billShare) * 100) / 100, quote.rate)) * 100) / 100;
+  // A credit made from a bill drops at the bill's rate, paid or not (3 Dec
+  // 2026; NetSuite and Dynamics); the rest at the booked rate. No bill
+  // behind an unlinked return.
+  const billRate = foreign && !unlinked ? billRateOf(rma, currency, receivingRate) : 1;
+  const billShare = foreign && !unlinked ? Math.min(parts.settles, Math.max(0, parts.settlesCredit)) : 0;
+  const priceDiff = parts.settlesCredit > 0.004 ? r2(rma.creditPriceDifference ?? 0) : 0;
+  const creditRate = !foreign ? 1 : billShare > 0.004 ? billRate : quote.rate;
+  const split = settlementGapSplit({
+    atReceiptPrice: parts.settles,
+    atBillRate: billShare,
+    billRate,
+    bookedRate: foreign ? quote.rate : 1,
+    priceDiff,
+    creditRate,
+    cost: base.settles,
+    unlinked,
+  });
+  const settlesNow = split.settlesNow;
+  const creditAmount = r2(parts.settles + priceDiff);
   // Each refund that landed, at the bank's rate, against the booked rate.
   const refunds = foreign
     ? (rma.settlementEntries ?? [])
         .filter((e) => e.amount > 0)
         .map((e) => {
           const rate = e.rate ?? quote.rate;
-          return { id: e.id, amount: e.amount, date: e.date.slice(0, 10), rate, fx: Math.round((toBase(e.amount, rate) - toBase(e.amount, quote.rate)) * 100) / 100 };
+          return {
+            id: e.id,
+            amount: e.amount,
+            date: e.date.slice(0, 10),
+            rate,
+            fx: Math.round((toBase(e.amount, rate) - toBase(e.amount, quote.rate)) * 100) / 100,
+            ...(e.bankFeesBase ? { fees: e.bankFeesBase } : {}),
+          };
         })
     : [];
   const inBase = isBaseCurrency(acctCode);
@@ -220,6 +320,13 @@ export function returnSettlementFx(rma: RMA, draft?: SettlementDraft): ReturnSet
     originalCost: base.settles,
     billShare,
     billRate,
+    unlinked,
+    averageCost,
+    priceDiff,
+    creditAmount,
+    creditRate,
+    ppv: split.ppv,
+    gap: split.gap,
     refunds,
     refundFx: Math.round(refunds.reduce((sum, r) => sum + r.fx, 0) * 100) / 100,
     settlesNow,
@@ -228,10 +335,10 @@ export function returnSettlementFx(rma: RMA, draft?: SettlementDraft): ReturnSet
     comesBack: inBase
       ? { amount: settlesNow, currency: BASE_CURRENCY }
       : acctCode === currency
-        ? { amount: parts.settles, currency: acctCode }
+        ? { amount: creditAmount, currency: acctCode }
         : { amount: Math.round((settlesNow / rateOn(acctCode, quote.date, 'mid').rate) * 100) / 100, currency: acctCode },
     baseEquivalent: inBase ? null : settlesNow,
-    fxVariance: foreign ? Math.round((settlesNow - base.settles) * 100) / 100 : 0,
+    fxVariance: foreign ? split.fx : 0,
   };
 }
 

@@ -71,9 +71,36 @@ export function settleRateLine(s: ReturnSettlementFx): string {
 
 /** What the currency gain or loss compares, for its tooltip. */
 export function fxVarianceTitle(s: ReturnSettlementFx): string {
-  return `${formatMoney(s.parts.settles, s.currency)} at ${s.locked ? "the ship date's rate" : "today's rate"}, ${formatRate(s.settleRate)}, against the receipt's rate, ${formatRate(
-    s.receivingRate,
-  )}. A gain posts to FX Gain, a loss to FX Loss.`;
+  const at = s.billShare > 0.004 && s.billShare >= s.parts.settles - 0.004 ? "the bill's rate" : s.locked ? "the ship date's rate" : "today's rate";
+  return `${formatMoney(s.parts.settles, s.currency)} at the receipt's price, at ${at}, ${formatRate(
+    s.billShare >= s.parts.settles - 0.004 && s.billShare > 0.004 ? s.billRate : s.settleRate,
+  )}, against the receipt's rate, ${formatRate(s.receivingRate)}. A gain posts to FX Gain, a loss to FX Loss.`;
+}
+
+/** What the purchase price variance compares, for its tooltip. */
+export function ppvTitle(s: ReturnSettlementFx): string {
+  return s.unlinked
+    ? `${formatMoney(s.creditAmount, s.currency)} credited, at ${s.locked ? "the ship date's rate" : "today's rate"}, against the goods' current average cost, ${formatMoney(
+        s.originalCost,
+        BASE_CURRENCY,
+      )}. Posts to 5210 Purchase Price Variance.`
+    : `${formatMoney(s.priceDiff, s.currency)} (the credit less the goods at the receipt's price) at the credit's rate, ${formatRate(s.creditRate)}. Posts to 5210 Purchase Price Variance.`;
+}
+
+/** Goods returned before they're billed (3 Dec 2026): the receipt's rate,
+ *  no gain or loss, and less left to bill on the PO. */
+export function NotBilledNote({ s, size = 'block' }: { s: ReturnSettlementFx; size?: 'block' | 'dialog' }) {
+  const receipt = s.receiptLabel ? ` (${s.receiptLabel})` : '';
+  return (
+    <div className={size === 'dialog' ? 'space-y-0.5 text-[11px] text-slate-500 leading-relaxed' : 'space-y-0.5 text-slate-500 leading-snug'} style={size === 'dialog' ? undefined : { fontSize: 10.5 }}>
+      <p>
+        <span className="text-slate-700" style={{ fontWeight: 500 }}>Not billed yet</span> · uses the receipt's rate{receipt}, no currency gain or loss
+      </p>
+      <p>
+        Reduces what's left to bill on {s.po} by {formatMoney(s.parts.reverses, s.currency)}
+      </p>
+    </div>
+  );
 }
 
 /* ── Return Summary: CURRENCY INFORMATION ─────────────────────────────
@@ -163,22 +190,29 @@ export function ReturnCurrencyBlock({ rma, onViewConfig }: { rma: RMA; onViewCon
           const someBill = s.billShare > 0.004 && !allBill;
           const type = RATE_TYPE_LABEL[s.rateType].toLowerCase();
           const valueNote = allBill
-            ? `At the bill's rate, ${rateSentence(s.currency, s.billRate)}`
+            ? `A credit made from the bill: at the bill's rate, ${rateSentence(s.currency, s.billRate)}, paid or not`
             : s.locked
-              ? `At the ship date's ${type}, ${formatRateDate(s.rateDate)}${someBill ? '; the unpaid bill at its rate' : ''}`
-              : `At today's ${type}${someBill ? '; the unpaid bill at its rate' : ''}`;
+              ? `At the ship date's ${type}, ${formatRateDate(s.rateDate)}${someBill ? "; the credit made from the bill at the bill's rate" : ''}`
+              : `At today's ${type}${someBill ? "; the credit made from the bill at the bill's rate" : ''}`;
           const kind = Math.abs(s.fxVariance) < 0.005 ? 'none' : s.fxVariance > 0 ? 'gain' : 'loss';
           const whose = allBill ? "The bill's rate is" : s.locked ? "The ship date's rate was" : "Today's rate is";
+          const showPpv = s.unlinked || Math.abs(s.ppv) >= 0.005;
           return (
             <>
               <Row label="Expected back" code={s.currency} title="In the vendor's currency, never converted">
-                {withCode(s.parts.settles, s.currency)}
+                {withCode(s.creditAmount, s.currency)}
               </Row>
               <div className="flex items-start justify-between gap-2">
                 <p className="text-slate-400 shrink-0 pt-0.5" style={{ fontSize: 10, fontWeight: 500 }}>Original cost</p>
                 <div className="flex flex-col items-end min-w-0">
                   <p className="text-slate-700 tabular-nums text-right" style={{ fontSize: 12, fontWeight: 500 }}>{withCode(s.originalCost, BASE_CURRENCY)}</p>
-                  {s.receiptLabel && <p className="text-slate-400 text-right" style={{ fontSize: 10 }}>From receipt {s.receiptLabel}</p>}
+                  {s.unlinked ? (
+                    <p className="text-slate-400 text-right" style={{ fontSize: 10 }}>
+                      No receipt linked · leaves at current average cost {formatMoney(s.originalCost, BASE_CURRENCY)}
+                    </p>
+                  ) : (
+                    s.receiptLabel && <p className="text-slate-400 text-right" style={{ fontSize: 10 }}>From receipt {s.receiptLabel}</p>
+                  )}
                 </div>
               </div>
               <div className="flex items-start justify-between gap-2">
@@ -191,22 +225,48 @@ export function ReturnCurrencyBlock({ rma, onViewConfig }: { rma: RMA; onViewCon
                   <p className="text-slate-400 text-right" style={{ fontSize: 10 }}>{valueNote}</p>
                 </div>
               </div>
-              <div className="flex items-start justify-between gap-2">
-                <p className="text-slate-400 shrink-0 pt-0.5" style={{ fontSize: 10, fontWeight: 500 }}>
-                  {approx ? '≈ ' : ''}
-                  {kind === 'none' ? 'Currency gain or loss' : `Currency ${kind}`}
-                </p>
-                <div className="flex flex-col items-end min-w-0">
-                  <p className="tabular-nums text-right" style={{ fontSize: 12, fontWeight: 600, color: fxVarianceColor(s.fxVariance) }} title={fxVarianceTitle(s)}>
-                    {formatMoney(Math.abs(s.fxVariance), BASE_CURRENCY)}
+              {/* The gap, split (3 Dec 2026): the rate's part to currency
+                  gain or loss, a price or amount difference to purchase price
+                  variance. Unlinked: all of it is price variance. */}
+              {!s.unlinked && (
+                <div className="flex items-start justify-between gap-2">
+                  <p className="text-slate-400 shrink-0 pt-0.5" style={{ fontSize: 10, fontWeight: 500 }}>
+                    {approx ? '≈ ' : ''}
+                    {kind === 'none' ? 'Currency gain or loss' : `Currency ${kind}`}
                   </p>
+                  <div className="flex flex-col items-end min-w-0">
+                    <p className="tabular-nums text-right" style={{ fontSize: 12, fontWeight: 600, color: fxVarianceColor(s.fxVariance) }} title={fxVarianceTitle(s)}>
+                      {formatMoney(Math.abs(s.fxVariance), BASE_CURRENCY)}
+                    </p>
+                  </div>
                 </div>
-              </div>
-              {kind !== 'none' && (
+              )}
+              {!s.unlinked && kind !== 'none' && (
                 <p className="text-slate-500 leading-snug" style={{ fontSize: 10.5 }}>
                   {whose} {kind === 'gain' ? 'higher' : 'lower'} than when you received these goods.
                 </p>
               )}
+              {showPpv && (
+                <div className="flex items-start justify-between gap-2">
+                  <p className="text-slate-400 shrink-0 pt-0.5" style={{ fontSize: 10, fontWeight: 500 }}>
+                    {approx ? '≈ ' : ''}
+                    Purchase price variance
+                  </p>
+                  <div className="flex flex-col items-end min-w-0">
+                    <p className="tabular-nums text-right" style={{ fontSize: 12, fontWeight: 600, color: fxVarianceColor(s.ppv) }} title={ppvTitle(s)}>
+                      {signedBase(s.ppv)}
+                    </p>
+                  </div>
+                </div>
+              )}
+              {showPpv && (
+                <p className="text-slate-500 leading-snug" style={{ fontSize: 10.5 }}>
+                  {s.unlinked
+                    ? 'With no receipt linked there is no receipt rate, so the whole gap goes to purchase price variance, with no currency gain or loss.'
+                    : `The vendor credits ${formatMoney(Math.abs(s.priceDiff), s.currency)} ${s.priceDiff > 0 ? 'more' : 'less'} than the goods at the receipt's price.`}
+                </p>
+              )}
+              {s.parts.reverses > 0.004 && <NotBilledNote s={s} />}
             </>
           );
         })()
@@ -454,7 +514,7 @@ export function ReturnCurrencyConfigDialog({
         <div className="px-5 py-4 space-y-4 max-h-[70vh] overflow-y-auto" style={{ backgroundColor: '#FAFBFC' }}>
           <Section label="Expected back">
             <AmountRow
-              amount={s.parts.settles}
+              amount={s.creditAmount}
               code={code}
               side={
                 <div className={LOCKED_FIELD}>
@@ -495,17 +555,51 @@ export function ReturnCurrencyConfigDialog({
                     {signedBase(s.fxVariance)}
                   </span>
                   <span className="text-[11px] text-slate-500 tabular-nums text-right">
-                    receipt's rate {formatRate(s.receivingRate)} → {s.locked ? "ship date's" : "today's"} {formatRate(s.settleRate)}
-                    {receipts > 1 ? ` · ${receipts} receipts` : ''}
+                    {s.unlinked ? (
+                      'no receipt linked'
+                    ) : s.billShare > 0.004 && s.billShare >= s.parts.settles - 0.004 ? (
+                      <>
+                        receipt's rate {formatRate(s.receivingRate)} → bill's {formatRate(s.billRate)}
+                      </>
+                    ) : (
+                      <>
+                        receipt's rate {formatRate(s.receivingRate)} → {s.locked ? "ship date's" : "today's"} {formatRate(s.settleRate)}
+                      </>
+                    )}
+                    {!s.unlinked && receipts > 1 ? ` · ${receipts} receipts` : ''}
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-500 leading-relaxed">
-                  {formatMoney(s.parts.settles, code)} expected back, at {s.locked ? "the ship date's rate" : "today's rate until it ships"}, against the cost it came in at
-                  {s.billShare > 0.004 ? ` (${formatMoney(s.billShare, code)} clears a bill not paid yet, at its rate, ${formatRate(s.billRate)})` : ''}. A gain posts to FX
-                  Gain, a loss to FX Loss.
-                  {s.parts.reverses > 0.004 ? ` The ${formatMoney(s.parts.reverses, code)} not invoiced reverses at the receiving rate, with no FX.` : ''}
+                  {s.unlinked
+                    ? 'No receipt linked, so there is no receipt rate and no currency gain or loss.'
+                    : s.billShare > 0.004 && s.billShare >= s.parts.settles - 0.004
+                      ? `${formatMoney(s.parts.settles, code)} at the receipt's price is a credit made from the bill, so it's at the bill's rate, ${formatRate(s.billRate)}, paid or not, against the cost it came in at. A gain posts to FX Gain, a loss to FX Loss.`
+                      : `${formatMoney(s.parts.settles, code)} at the receipt's price, at ${s.locked ? "the ship date's rate" : "today's rate until it ships"}, against the cost it came in at${
+                          s.billShare > 0.004 ? ` (${formatMoney(s.billShare, code)} is a credit made from the bill, at the bill's rate, ${formatRate(s.billRate)}, paid or not)` : ''
+                        }. A gain posts to FX Gain, a loss to FX Loss.`}
                 </p>
+                {s.parts.reverses > 0.004 && <NotBilledNote s={s} size="dialog" />}
               </Section>
+
+              {(s.unlinked || Math.abs(s.ppv) >= 0.005) && (
+                <Section label="Purchase price variance">
+                  <div className="flex items-baseline justify-between gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2.5">
+                    <span className="text-[15px] tabular-nums" style={{ fontWeight: 700, color: fxVarianceColor(s.ppv) }}>
+                      {signedBase(s.ppv)}
+                    </span>
+                    <span className="text-[11px] text-slate-500 tabular-nums text-right">
+                      {s.unlinked
+                        ? `against current average cost ${formatMoney(s.originalCost, BASE_CURRENCY)}`
+                        : `${formatMoney(s.priceDiff, code)} × ${formatRate(s.creditRate)}`}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    {s.unlinked
+                      ? 'No receipt linked · leaves at current average cost. The whole gap between the credit and that cost posts to 5210 Purchase Price Variance.'
+                      : `The vendor credits ${formatMoney(Math.abs(s.priceDiff), code)} ${s.priceDiff > 0 ? 'more' : 'less'} than the goods at the receipt's price. That part posts to 5210 Purchase Price Variance, not to currency gain or loss.`}
+                  </p>
+                </Section>
+              )}
 
               <Section
                 label="Exchange rate"

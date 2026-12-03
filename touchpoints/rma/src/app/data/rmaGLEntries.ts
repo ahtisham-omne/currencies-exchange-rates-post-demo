@@ -86,6 +86,13 @@ export const GL_ACCOUNTS = {
    *  accounts, never "FX Gain/Loss" (Mahreen). */
   fxGain: { code: '4910', name: 'FX Gain' },
   fxLoss: { code: '6910', name: 'FX Loss' },
+  /** The vendor credits at another price than the receipt's, or the stock of
+   *  a return with no receipt leaves at its average cost: the price part of
+   *  the gap (3 Dec 2026), as Vendor Invoicing's chart names it. */
+  ppv: { code: '5210', name: 'Purchase Price Variance' },
+  /** What the bank kept from a refund (3 Dec 2026, as payments): never a
+   *  currency loss. */
+  bankCharges: { code: '6900', name: 'Bank Charges' },
 } as const satisfies Record<string, GLAccount>;
 
 /**
@@ -525,8 +532,16 @@ export interface RMAGLRates {
    *  its rate (2 Dec 2026). Absent: none. */
   billShare?: number;
   billRate?: number;
-  /** Each refund that landed, at the bank's rate. */
-  refunds?: { id: string; amount: number; date: string; rate: number; fx: number }[];
+  /** Each refund that landed, at the bank's rate, with what the bank kept
+   *  (in base). */
+  refunds?: { id: string; amount: number; date: string; rate: number; fx: number; fees?: number }[];
+  /** The vendor's credit less the goods at the receipt's price, in the
+   *  return's currency, and the rate it's at (3 Dec 2026). */
+  priceDiff?: number;
+  creditRate?: number;
+  /** No receipt linked: `receivingRate` is the average cost, and the whole
+   *  gap is purchase price variance. */
+  unlinked?: boolean;
 }
 
 /** The FX variance on what the vendor settles, split between the payable (the
@@ -574,13 +589,18 @@ export function buildRMAGLEntries(rma: RMA, rates: RMAGLRates): GLEntry[] {
   if (parts.value <= 0.004) return [];
   const code = rates.currency.toUpperCase();
   const foreign = !isBaseCurrency(code);
-  const r = foreign ? rates.receivingRate : 1;
+  const unlinked = !!rates.unlinked;
+  const r = foreign || unlinked ? rates.receivingRate : 1;
   const base = rmaSettlementBase(parts, r);
 
   const shipped = Boolean(rma.shippedDate);
   const settled = Boolean(rma.settledDate);
   const refunded = Boolean(rma.cashRefundedDate);
-  const atReceiving = foreign ? ` at the receiving rate, ${rateSentence(code, r)}` : '';
+  const atReceiving = unlinked
+    ? ` at the current average cost (no receipt linked)`
+    : foreign
+      ? ` at the receiving rate, ${rateSentence(code, r)}`
+      : '';
 
   const entries: GLEntry[] = [
     {
@@ -623,22 +643,39 @@ export function buildRMAGLEntries(rma: RMA, rates: RMAGLRates): GLEntry[] {
   const billRate = foreign ? rates.billRate ?? r : 1;
   const billShare = foreign ? Math.min(parts.settlesCredit, rates.billShare ?? parts.settlesCredit) : parts.settlesCredit;
   const creditOther = round2(parts.settlesCredit - billShare);
+  // The vendor credits at another price than the receipt's (3 Dec 2026): the
+  // difference is on the credit note, at the credit's rate.
+  const priceDiff = parts.settlesCredit > 0.004 ? round2(rates.priceDiff ?? 0) : 0;
+  const creditRate = foreign ? rates.creditRate ?? (billShare > 0.004 ? billRate : booked) : 1;
+  /** An amount in base at a rate; a base-currency return's figures as they are. */
+  const at = (n: number, rate: number) => (foreign ? (n < 0 ? -toBase(-n, rate) : toBase(n, rate)) : round2(n));
   const invoiced = round2(parts.settles + parts.charges + parts.loss);
   if (invoiced > 0.004) {
     const postings: GLPosting[] = [];
     const cleared = round2(base.settlesCredit + base.settlesCash + base.charges + base.loss);
-    const apDebit = foreign ? round2(toBase(billShare, billRate) + toBase(creditOther, booked)) : base.settlesCredit;
-    const cashDebit = foreign ? toBase(parts.settlesCash, booked) : base.settlesCash;
-    const chargesDebit = foreign ? toBase(parts.charges, booked) : base.charges;
-    if (apDebit > 0.004) postings.push({ account: GL_ACCOUNTS.apTrade, debit: apDebit, doc: parts.settlesCredit });
+    const atReceiptPrice = round2(at(billShare, billRate) + at(creditOther, booked));
+    const priceNow = at(priceDiff, creditRate);
+    const apDebit = round2(atReceiptPrice + priceNow);
+    const cashDebit = at(parts.settlesCash, booked);
+    const chargesDebit = at(parts.charges, booked);
+    if (apDebit > 0.004) postings.push({ account: GL_ACCOUNTS.apTrade, debit: apDebit, doc: round2(parts.settlesCredit + priceDiff) });
     if (cashDebit > 0.004) postings.push({ account: GL_ACCOUNTS.vendorCredits, debit: cashDebit, doc: parts.settlesCash });
     if (chargesDebit > 0.004) postings.push({ account: GL_ACCOUNTS.vendorCharges, debit: chargesDebit, doc: parts.charges });
     if (base.loss > 0.004) postings.push({ account: GL_ACCOUNTS.settlementLoss, debit: base.loss, doc: parts.loss });
     postings.push({ account: GL_ACCOUNTS.inventoryAtVendor, credit: cleared, doc: invoiced });
+    // The gap, split (3 Dec 2026): the price part to Purchase Price
+    // Variance, the rest (the rate) to currency gain or loss. Unlinked: no
+    // receipt rate, so it's all price variance.
     const gap = round2(apDebit + cashDebit + chargesDebit + base.loss - cleared);
-    if (Math.abs(gap) >= 0.005) {
+    const ppv = unlinked ? gap : round2(priceNow);
+    const fxGap = round2(gap - ppv);
+    if (Math.abs(fxGap) >= 0.005) {
       // Owed more in base than the stock cost: a gain (credit); less: a loss.
-      postings.push(gap > 0 ? { account: GL_ACCOUNTS.fxGain, credit: gap } : { account: GL_ACCOUNTS.fxLoss, debit: -gap });
+      postings.push(fxGap > 0 ? { account: GL_ACCOUNTS.fxGain, credit: fxGap } : { account: GL_ACCOUNTS.fxLoss, debit: -fxGap });
+    }
+    if (Math.abs(ppv) >= 0.005) {
+      // Credited more than the cost: the variance is a credit; less: a debit.
+      postings.push(ppv > 0 ? { account: GL_ACCOUNTS.ppv, credit: ppv } : { account: GL_ACCOUNTS.ppv, debit: -ppv });
     }
     const said: string[] = [`Clears 1255${atReceiving}.`];
     if (parts.settlesCredit > 0.004 && parts.settlesCash > 0.004)
@@ -650,7 +687,12 @@ export function buildRMAGLEntries(rma: RMA, rates: RMAGLRates): GLEntry[] {
           : 'A credit note lowers the payable. No cash moves.',
       );
     else if (parts.settlesCash > 0.004) said.push('The invoice was already paid, so the credit is owed back as a refund.');
-    if (foreign && billShare > 0.004) said.push(`The bill not paid yet drops by ${formatMoney(billShare, code)} at its rate, ${rateSentence(code, billRate)}.`);
+    if (foreign && billShare > 0.004)
+      said.push(`The credit is made from the bill, so ${formatMoney(billShare, code)} drops at the bill's rate, ${rateSentence(code, billRate)}, paid or not.`);
+    if (Math.abs(priceDiff) >= 0.005)
+      said.push(
+        `The vendor credits ${formatMoney(Math.abs(priceDiff), code)} ${priceDiff > 0 ? 'more' : 'less'} than the goods at the receipt's price; that part goes to ${GL_ACCOUNTS.ppv.name}.`,
+      );
     if (foreign && round2(parts.settles - billShare) > 0.004)
       said.push(`${formatMoney(round2(parts.settles - billShare), code)} is booked at the ship date's rate, ${rateSentence(code, booked)}.`);
     if (parts.charges > 0.004)
@@ -660,10 +702,16 @@ export function buildRMAGLEntries(rma: RMA, rates: RMAGLRates): GLEntry[] {
         `They settled ${formatMoney(parts.settlesCash, code)} of ${formatMoney(round2(parts.settlesCash + parts.loss), code)} in cash, so the gap is a loss.`,
       );
     if (Math.abs(gap) >= 0.005)
-      said.push(`It comes to ${formatMoney(Math.abs(gap), BASE_CURRENCY)} ${gap > 0 ? 'more' : 'less'} than the stock cost: a currency ${gap > 0 ? 'gain' : 'loss'}.`);
+      said.push(
+        unlinked
+          ? `It comes to ${formatMoney(Math.abs(gap), BASE_CURRENCY)} ${gap > 0 ? 'more' : 'less'} than the stock's average cost. With no receipt linked, all of it goes to ${GL_ACCOUNTS.ppv.name}, with no currency gain or loss.`
+          : `It comes to ${formatMoney(Math.abs(gap), BASE_CURRENCY)} ${gap > 0 ? 'more' : 'less'} than the stock cost${
+              Math.abs(fxGap) >= 0.005 ? `: a currency ${fxGap > 0 ? 'gain' : 'loss'} of ${formatMoney(Math.abs(fxGap), BASE_CURRENCY)}` : ''
+            }${Math.abs(ppv) >= 0.005 ? `${Math.abs(fxGap) >= 0.005 ? ' and' : ':'} a price variance of ${formatMoney(Math.abs(ppv), BASE_CURRENCY)}` : ''}.`,
+      );
     entries.push({
       id: 'settle',
-      title: `Vendor settles ${formatMoney(parts.settles, code)}`,
+      title: `Vendor settles ${formatMoney(round2(parts.settles + priceDiff), code)}`,
       trigger: said.join(' '),
       posted: settled,
       ...(settled && rma.settledDate ? { date: rma.settledDate } : {}),
@@ -681,8 +729,12 @@ export function buildRMAGLEntries(rma: RMA, rates: RMAGLRates): GLEntry[] {
         const cash = toBase(refund.amount, refund.rate);
         const clears = toBase(refund.amount, booked);
         const gap = round2(cash - clears);
+        // What the bank kept goes to bank charges, not to the currency loss
+        // (3 Dec 2026, as payments).
+        const fees = round2(Math.min(cash, refund.fees ?? 0));
         const postings: GLPosting[] = [
-          { account: bank, debit: cash, doc: refund.amount },
+          { account: bank, debit: round2(cash - fees), doc: refund.amount },
+          ...(fees > 0.004 ? [{ account: GL_ACCOUNTS.bankCharges, debit: fees }] : []),
           { account: GL_ACCOUNTS.vendorCredits, credit: clears, doc: refund.amount },
         ];
         if (Math.abs(gap) >= 0.005) postings.push(gap > 0 ? { account: GL_ACCOUNTS.fxGain, credit: gap } : { account: GL_ACCOUNTS.fxLoss, debit: -gap });
@@ -691,7 +743,7 @@ export function buildRMAGLEntries(rma: RMA, rates: RMAGLRates): GLEntry[] {
           title: landed.length > 1 ? `Vendor refunds ${formatMoney(refund.amount, code)} (${i + 1} of ${landed.length})` : 'Vendor refunds cash',
           trigger: `Lands at the bank's rate, ${rateSentence(code, refund.rate)}, and clears the receivable at the ship date's, ${rateSentence(code, booked)}${
             Math.abs(gap) >= 0.005 ? `: a currency ${gap > 0 ? 'gain' : 'loss'} of ${formatMoney(Math.abs(gap), BASE_CURRENCY)}` : ''
-          }.`,
+          }.${fees > 0.004 ? ` The bank kept ${formatMoney(fees, BASE_CURRENCY)} in fees, posted to ${GL_ACCOUNTS.bankCharges.code} ${GL_ACCOUNTS.bankCharges.name}.` : ''}`,
           posted: true,
           date: refund.date,
           postings,
@@ -721,7 +773,7 @@ export function buildRMAGLEntries(rma: RMA, rates: RMAGLRates): GLEntry[] {
     entries.push({
       id: 'accrual-settle',
       title: 'Accrual reversed',
-      trigger: `The goods were never invoiced, so the goods-receipt accrual comes off instead${atReceiving}. No FX: nothing is settled for them.`,
+      trigger: `Not billed yet, so the goods-receipt accrual comes off instead${atReceiving}, with no currency gain or loss. It reduces what's left to bill on the PO by ${formatMoney(parts.reverses, code)}.`,
       posted: settled,
       ...(settled && rma.settledDate ? { date: rma.settledDate } : {}),
       postings: [

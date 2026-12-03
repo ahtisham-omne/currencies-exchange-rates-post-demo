@@ -267,6 +267,11 @@ export interface RMALineItem {
   attachments?: { name: string }[];
   /** What the PO priced this at, when the price was corrected on the return. */
   originalUnitPrice?: number;
+  /** The item's current average cost, in the base currency per unit. Only a
+   *  return with no receipt behind it reads it: its stock leaves at this
+   *  cost, not at a receipt's (3 Dec 2026). Absent: derived from the price
+   *  (`currency/returnCurrency.ts` `lineAverageUnitCost`). */
+  averageUnitCost?: number;
   /** Vendor site the goods were received from. Fixed by the receipt and never
    *  edited — routing is resolved against it. */
   originId: string;
@@ -408,6 +413,13 @@ export interface RMASettlementEntry {
   rate?: number | undefined;
   /** Which rate that was. */
   rateType?: RateType | undefined;
+  /** What the bank kept, in the deposit account's currency, and in base
+   *  (3 Dec 2026, as payments): it posts to Bank Charges, not to the
+   *  currency loss. */
+  bankFees?: number | undefined;
+  bankFeesBase?: number | undefined;
+  /** Proof of the bank's rate, such as the bank advice (optional). */
+  proofFileName?: string | undefined;
   description?: string;
   fileName?: string;
   /** Set when the entry came in short of what was agreed and the user
@@ -557,6 +569,12 @@ export interface RMA {
    *  Absent is the PO's type (`rmaPORateType`). The rate is today's until the
    *  vendor settles, then the settlement day's (2026-11-24). */
   settlementRateType?: RateType;
+  /** The vendor credited at a price other than the receipt's: their credit
+   *  note less the goods at the receipt's price, in the vendor's currency
+   *  (− they credited less, + more). It goes to purchase price variance, not
+   *  to currency gain or loss (3 Dec 2026). Absent: they credit the
+   *  receipt's price. */
+  creditPriceDifference?: number;
   /** Revision history. Every version carries a full snapshot of the return as
    *  it stood when the version was cut, so a revert is a copy rather than a
    *  replay. Seeded lazily, since a return created before versioning has none. */
@@ -1386,8 +1404,52 @@ function generateRMAs(): RMA[] {
  *  return behind one never happens. */
 const WITHDRAWN_RMA_NUMBERS = new Set(['RMA-01019', 'RMA-01022']);
 
-export const mockRMAs: RMA[] = generateRMAs().filter(
-  (r) => !WITHDRAWN_RMA_NUMBERS.has(r.rmaNumber),
+/** Seed adjustments for the currency feedback of 3 Dec 2026.
+ *
+ *  - RMA-01006 (EUR, a credit): the vendor credits €23.41 less than the goods
+ *    at the receipt's price, so its gap splits into a currency loss and a
+ *    purchase price variance.
+ *  - RMA-01025 (new): RMA-01024's goods sent back with no receipt linked.
+ *    The stock leaves at the items' current average cost, and the whole gap
+ *    is purchase price variance. */
+function withCurrencyFeedbackSeed(list: RMA[]): RMA[] {
+  const out = list.map((r) => (r.rmaNumber === 'RMA-01006' ? { ...r, creditPriceDifference: -23.41 } : r));
+  if (out.some((r) => r.receivingNumbers?.length === 0)) return out;
+  const from = out.find((r) => r.rmaNumber === 'RMA-01024');
+  if (!from) return out;
+  const items = from.items.map((li, k) => {
+    const { ties: _t, settlements: _s, lots, ...rest } = li;
+    const qty = authorizedQty(li);
+    return {
+      ...rest,
+      id: `${li.id}-nolink`,
+      untied: true,
+      ties: [],
+      // Billed and paid on an order nobody can point at: it comes back as a
+      // credit on the vendor's account.
+      paidQty: qty,
+      // PKR per unit: about 3% under what a receipt at today's rate would say.
+      averageUnitCost: Math.round((li.originalUnitPrice ?? li.unitPrice) * (296.4 + k * 1.7) * 100) / 100,
+      ...(lots ? { lots: lots.map(({ grnNumber: _g, ...l }) => l) } : {}),
+    };
+  });
+  const unlinked: RMA = {
+    ...from,
+    id: 'rma-0025',
+    rmaNumber: 'RMA-01025',
+    receivingNumbers: [],
+    returnLegs: from.returnLegs.map((leg) => ({ ...leg, receivingNumbers: [] })),
+    items,
+    vendorRMANumber: 'V-RMA-070175',
+    notes: 'Found in stock with no receipt to tie it to. The vendor agreed to take it back for a credit.',
+  };
+  delete unlinked.versions;
+  delete unlinked.currentVersion;
+  return [...out, unlinked];
+}
+
+export const mockRMAs: RMA[] = withCurrencyFeedbackSeed(
+  generateRMAs().filter((r) => !WITHDRAWN_RMA_NUMBERS.has(r.rmaNumber)),
 );
 
 export interface VendorReturnsContact {
