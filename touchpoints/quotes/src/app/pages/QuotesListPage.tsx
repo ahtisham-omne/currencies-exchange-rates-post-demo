@@ -104,8 +104,11 @@ import { format } from 'date-fns';
 import { BaseMoney, Money } from '@/app/components/currency/Money';
 import { useColumnCurrencyViews } from '@/app/components/currency/columnCurrencyView';
 import { currentRateFor, customerCurrency, quoteFx, stampQuoteRate, toQuoteBase } from '@/app/currency/qFx';
-import { BASE_CURRENCY } from '@/app/currency/currencies';
-import { formatMoney } from '@/app/currency/money';
+import { BASE_CURRENCY, isBaseCurrency } from '@/app/currency/currencies';
+import { QuoteSettingsDialog, RateLockedTag, activeRateLock } from '@/app/components/currency/RateLock';
+import { QUOTE_ACTOR } from '@/app/components/currency/changeRate';
+import { Settings2 } from 'lucide-react';
+import { formatMoney, formatRate } from '@/app/currency/money';
 import { restateDesign } from '@/app/currency/quoteMoney';
 import { QuoteDocCurrency } from '@/app/components/currency/QuoteDocCurrency';
 
@@ -145,6 +148,13 @@ const MAIN_STATUS_PILLS: { key: QuickFilter; label: string; showCount: boolean }
    on every row. Quote No anchors at 260 since it has to host both
    the number and the version badge plus an optional description
    line in relaxed mode. */
+/* The money columns' info tips (product owner's feedback, 3 Dec 2026),
+   word for word; {base currency} is the company's, from the kit. */
+const HEADER_TIPS: Record<string, string> = {
+  totalValue: "The total in this quote's own currency, as the customer sees it. Use Base equivalent to compare or add up rows in different currencies.",
+  baseEquivalent: `This amount in your base currency (${BASE_CURRENCY}), so you can compare and total rows. Uses this quote's exchange rate. It's an estimate until the invoice posts.`,
+};
+
 const COLUMN_DEFS: (ColSelectorConfig & { minWidth: string; sortable?: boolean; align?: 'left' | 'right' })[] = [
   { key: 'quoteNumber', label: 'Quote No', minWidth: '260px', sortable: true },
   { key: 'customer', label: 'Customer Name', minWidth: '210px', sortable: true },
@@ -167,7 +177,7 @@ const COLUMN_DEFS: (ColSelectorConfig & { minWidth: string; sortable?: boolean; 
      Orders list has Amount and Base Equivalent). Both sort on the base
      figure, so mixed currencies compare. */
   { key: 'totalValue', label: 'Quote Value', minWidth: '150px', sortable: true, align: 'right' },
-  { key: 'baseEquivalent', label: 'Base Equivalent', minWidth: '180px', sortable: true, align: 'right' }, // fits base amounts in the billions (≈ ₨1,234,567,890.12) without an ellipsis
+  { key: 'baseEquivalent', label: 'Base equivalent', minWidth: '180px', sortable: true, align: 'right' }, // fits base amounts in the billions (≈ ₨1,234,567,890.12) without an ellipsis
   { key: 'deliveryLocation', label: 'Delivery Location', minWidth: '180px', sortable: true },
   { key: 'requestedDate', label: 'Requested On', minWidth: '120px', sortable: true },
   { key: 'respondBy', label: 'Respond By', minWidth: '120px', sortable: true },
@@ -543,6 +553,7 @@ export function QuotesListPage() {
   const importNotice = useImportNotice();
   /* Export runs through UAC's export modal: pick a format, pick the columns. */
   const [exportOpen, setExportOpen] = useState(false);
+  const [quoteSettingsOpen, setQuoteSettingsOpen] = useState(false);
   const [exportRows, setExportRows] = useState<ExportRecord[]>([]);
   /* Seed from the mock catalogue AND the module-level `createdQuotes`
      store so quotes created during this session survive an in-app
@@ -1115,6 +1126,17 @@ export function QuotesListPage() {
       paymentTerms: draft.commercial?.paymentTerms,
       paymentMethod: draft.commercial?.paymentMethod,
     };
+    /* "Lock this rate" on the create flow (3 Dec 2026): locked from the
+       start, with the rep's reason, and a history entry. */
+    if (draft.rateLock && !isBaseCurrency(newQuote.currency ?? BASE_CURRENCY)) {
+      const at = now.toISOString();
+      newQuote.rateLock = { locked: true, by: QUOTE_ACTOR, at, reason: draft.rateLock.reason };
+      newQuote.rateLockHistory = [{ action: 'locked', by: QUOTE_ACTOR, at, reason: draft.rateLock.reason }];
+      newQuote.statusHistory = [
+        { timestamp: at, label: 'Draft created', detail: 'Quote drafted', tone: 'neutral' },
+        { timestamp: at, label: 'Rate locked', detail: `${QUOTE_ACTOR} · 1 ${newQuote.currency} = ${formatRate(newQuote.exchangeRate ?? 1)} ${BASE_CURRENCY} · ${draft.rateLock.reason}`, tone: 'info' },
+      ];
+    }
     setQuotes(prev => [newQuote, ...prev]);
     addCreatedQuote(newQuote, draft.lineItems);
     setCurrentPage(1); setSearchQuery(''); setActiveStates(new Set()); setShowArchived(false);
@@ -1224,6 +1246,22 @@ export function QuotesListPage() {
               </DropdownMenuContent>
             </DropdownMenu>
             )}
+            {/* Quote settings (3 Dec 2026): the company's setting for locking
+                a quote's rate. Quotes has no settings surface of its own yet. */}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  aria-label="Quote settings"
+                  onClick={() => setQuoteSettingsOpen(true)}
+                  className="inline-flex items-center justify-center h-9 w-9 rounded-lg border border-border bg-white text-slate-600 shadow-sm hover:bg-slate-50 transition-colors cursor-pointer"
+                >
+                  <Settings2 className="w-4 h-4" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">Quote settings</TooltipContent>
+            </Tooltip>
+            <QuoteSettingsDialog open={quoteSettingsOpen} onOpenChange={setQuoteSettingsOpen} />
             <Button onClick={() => setIsCreateQuoteModalOpen(true)} className="bg-primary text-primary-foreground shrink-0">
               <Plus className="w-4 h-4 mr-1.5" /> Create New Quote
             </Button>
@@ -1669,6 +1707,18 @@ export function QuotesListPage() {
                                   onCurrencyViewChange={MONEY_COLUMNS.has(key) ? (view) => columnCurrency.setView(key, view) : undefined}>
                                   <div className={`inline-flex items-center gap-1 ${def.align === 'right' ? 'w-full justify-end' : ''}`}>
                                     <span className="text-[13px]" style={currentColSort || hasFilter ? { color: 'var(--primary)' } : undefined}>{def.label}</span>
+                                    {HEADER_TIPS[key] && (
+                                      <Tooltip delayDuration={150}>
+                                        <TooltipTrigger asChild>
+                                          <span className="inline-flex shrink-0 cursor-help" aria-label={`About ${def.label}`} onClick={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()}>
+                                            <Info className="w-3 h-3 text-muted-foreground/70" />
+                                          </span>
+                                        </TooltipTrigger>
+                                        <TooltipContent side="top" className="max-w-[280px] text-[11px] font-normal normal-case whitespace-normal text-left">
+                                          {HEADER_TIPS[key]}
+                                        </TooltipContent>
+                                      </Tooltip>
+                                    )}
                                     {hasFilter && !currentColSort && <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: 'var(--primary)' }} />}
                                     {/* Sort arrow — always visible for sortable columns; muted slate by
                                         default, flips to primary blue once the user clicks to sort.
@@ -1839,7 +1889,7 @@ export function QuotesListPage() {
                                 </TableCell>
                               );
                             }
-                            case 'currency': { const code = quoteFx(quote).currency; return <TableCell key={colKey}><span className="inline-flex whitespace-nowrap max-w-full" style={{ fontSize: '13px' }}><CurrencyCodeCell code={code} title="The quote's currency. Quote Value is in it; Base Equivalent is in the base currency." /></span></TableCell>; }
+                            case 'currency': { const code = quoteFx(quote).currency; return <TableCell key={colKey}><span className="inline-flex whitespace-nowrap max-w-full" style={{ fontSize: '13px' }}><CurrencyCodeCell code={code} title="The quote's currency. Quote Value is in it; Base equivalent is in the base currency." />{!isBaseCurrency(code) && activeRateLock(quote.rateLock) && <span className="ml-1.5 inline-flex items-center"><RateLockedTag lock={activeRateLock(quote.rateLock)!} size="xs" /></span>}</span></TableCell>; }
                             case 'deliveryLocation':
                               return (
                                 <TableCell key={colKey}>

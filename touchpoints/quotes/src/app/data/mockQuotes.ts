@@ -428,6 +428,7 @@ export const mockQuotes = (() => {
   base.splice(2, 0, hero);
   applySparseCustomerSample(base);
   base.forEach(inCustomerCurrency);
+  lockSampleQuoteRate(base);
   pinFirstQuoteAsLatest(base);
   return base;
 })();
@@ -488,3 +489,19 @@ function applySparseCustomerSample(quotes: Quote[]) {
   q.versions = [{ version: 1, versionStatus: 'draft', date: dStr, author: 'Current User', summary: 'Initial quote' }];
 }
 export { SALES_REPS, CUSTOMERS, STATUSES, PRIORITIES, TAGS, CANCELLATION_REASONS };
+/* A quote with its rate locked (3 Dec 2026), so the "Rate locked" tag, its
+   hover, unlocking and a locked conversion to a sales order can be seen:
+   the first quote sent to its customer in a foreign currency on the first
+   page. Patched after generation, so every other quote is unchanged. */
+function lockSampleQuoteRate(quotes: Quote[]) {
+  const q = quotes.slice(0, 25).find((x) => x.status === 'Sent to Customer' && x.currency && x.currency !== 'PKR');
+  if (!q) return;
+  const at = new Date(q.createdDate.getTime() + 2 * 60 * 60 * 1000).toISOString();
+  const reason = 'Customer accepted the prices at this rate; keep it for the order.';
+  q.rateLock = { locked: true, by: 'Ahtisham Ahmad', at, reason };
+  q.rateLockHistory = [{ action: 'locked', by: 'Ahtisham Ahmad', at, reason }];
+  q.statusHistory = [
+    ...(q.statusHistory ?? []),
+    { timestamp: at, label: 'Rate locked', detail: `Ahtisham Ahmad · ${reason}`, tone: 'info' as const },
+  ].sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+}

@@ -1,8 +1,9 @@
 import { useState, useRef, useCallback, useMemo, useEffect } from 'react';
 import {
   X, FileCheck, Upload, FileText, Trash2, Plus, AlertCircle, Package,
-  Calendar, Truck, ChevronDown, ChevronUp, ArrowLeftRight, Lock,
+  Calendar, Truck, ChevronDown, ChevronUp, ArrowLeftRight, Lock, AlertTriangle,
 } from 'lucide-react';
+import { RateLockedTag, activeRateLock, type QuoteRateLock } from '@/app/components/currency/RateLock';
 import { TitledSection } from '../shared/TitledSection';
 import { DatePickerField } from '../quote-creation/date-picker-field';
 import { useDesignMoney, useDocCurrency } from '@/app/components/currency/docCurrencyContext';
@@ -14,7 +15,7 @@ import { resolveAccount } from '@/app/currency/companyAccounts';
 import { formatRateDate, rateSentence } from '@/app/currency/money';
 import { currentRateFor, localTodayIso } from '@/app/currency/qFx';
 import { formatWhole } from '@/app/currency/quoteMoney';
-import { RATE_PROVIDER, RATE_TYPE_LABEL, toBase } from '@/app/currency/rates';
+import { RATE_PROVIDER, RATE_TYPE_LABEL, rateOn, toBase } from '@/app/currency/rates';
 import { todaysRateType, type VersionRateChoice } from '@/app/data/quoteStore';
 import type { ConvertRateChoice } from '@/app/data/quoteToSalesOrder';
 
@@ -51,6 +52,9 @@ interface ConvertToSOModalProps {
   /** The quote's total in its currency, after pricing rules and one-time
    *  adjustments: what the order carries over. */
   orderTotal?: number;
+  /** The quote's rate lock (3 Dec 2026): a locked rate passes on to the
+   *  order with no choice. */
+  rateLock?: QuoteRateLock | null;
 }
 
 /** A quote line as the order takes it, in the quote's currency. */
@@ -153,7 +157,7 @@ function SectionLabel({ icon: Icon, label }: { icon: any; label: string }) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════
-export function ConvertToSOModal({ isOpen, onClose, onConfirm, quoteNumber, customerName, payToAccount, settlementCurrency, lines, orderTotal }: ConvertToSOModalProps) {
+export function ConvertToSOModal({ isOpen, onClose, onConfirm, quoteNumber, customerName, payToAccount, settlementCurrency, lines, orderTotal, rateLock }: ConvertToSOModalProps) {
   /* The order keeps the quote's currency configuration: its currency (no
      change possible), its rate type and pay-to account, and the rate the
      rep picks here, the quote's or today's (Currency Touchpoints Map,
@@ -169,8 +173,14 @@ export function ConvertToSOModal({ isOpen, onClose, onConfirm, quoteNumber, cust
   const fx = doc.fx;
   const foreign = !!fx && !isBaseCurrency(doc.currency);
   const account = resolveAccount(doc.currency, payToAccount, settlementCurrency);
-  const [rateChoice, setRateChoice] = useState<VersionRateChoice>('locked');
-  const todayType = todaysRateType(rateChoice);
+  /* A locked quote passes its rate on, with no choice (3 Dec 2026). An
+     unlocked one starts on today's rate, of the quote's type when today has
+     one; keeping the quote's rate warns. */
+  const lock = foreign ? activeRateLock(rateLock) : null;
+  const [rateChoice, setRateChoice] = useState<VersionRateChoice>(() =>
+    fx?.rateType === 'corporate' && rateOn(doc.currency, localTodayIso(), 'corporate').rate != null ? 'current-corporate' : 'current-mid',
+  );
+  const todayType = lock ? null : todaysRateType(rateChoice);
   const chosen: ConvertRateChoice = !foreign || !fx
     ? { rateChoice: 'quote', exchangeRate: 1, rateType: fx?.rateType ?? 'mid', rateDate: fx?.rateDate ?? doc.rateDate ?? localTodayIso() }
     : todayType
@@ -376,7 +386,27 @@ export function ConvertToSOModal({ isOpen, onClose, onConfirm, quoteNumber, cust
                 </div>
               </div>
             </div>
-            {rateOptions ? (
+            {lock && fx ? (
+              /* Locked: the quote's rate, read-only, with the Rate locked tag. */
+              <div style={{ marginTop: '12px' }}>
+                <label style={{ ...labelStyle, fontSize: '10px' }}>Exchange rate</label>
+                <div style={{ ...readOnlyBox, height: 'auto', minHeight: '40px', padding: '8px 12px', alignItems: 'flex-start' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0, flex: 1 }}>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <span style={{ fontWeight: 600, color: 'var(--foreground)', fontVariantNumeric: 'tabular-nums' }}>{rateSentence(doc.currency, fx.rate)}</span>
+                      <RateLockedTag lock={lock} />
+                    </span>
+                    <span style={{ fontSize: '11px', color: 'var(--muted-foreground)' }}>
+                      {RATE_TYPE_LABEL[fx.rateType]} · {formatRateDate(fx.rateDate)} · the quote's locked rate
+                    </span>
+                  </div>
+                  <Lock style={{ width: '12px', height: '12px', color: '#CBD5E1', marginTop: '4px', flexShrink: 0 }} />
+                </div>
+                <p style={{ fontSize: '11px', color: 'var(--muted-foreground)', margin: '8px 0 0', lineHeight: '1.4' }}>
+                  The quote's rate is locked, so the sales order takes it.
+                </p>
+              </div>
+            ) : rateOptions ? (
               <div style={{ marginTop: '12px' }}>
                 <RateChoiceCards
                   copy={{
@@ -389,6 +419,15 @@ export function ConvertToSOModal({ isOpen, onClose, onConfirm, quoteNumber, cust
                   value={rateChoice}
                   onChange={setRateChoice}
                 />
+                {rateChoice === 'locked' && fx && (
+                  <p style={{ display: 'flex', alignItems: 'flex-start', gap: '6px', fontSize: '11px', color: '#92400E', backgroundColor: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: '8px', padding: '8px 10px', margin: '8px 0 0', lineHeight: '1.45' }}>
+                    <AlertTriangle style={{ width: '13px', height: '13px', flexShrink: 0, marginTop: '1px' }} />
+                    <span>
+                      This quote's rate isn't locked. Keeping it means the order uses the rate of {formatRateDate(fx.rateDate)}, not today's, so its base amounts
+                      won't follow today's daily market rate.
+                    </span>
+                  </p>
+                )}
               </div>
             ) : (
               <p style={{ fontSize: '11px', color: 'var(--muted-foreground)', margin: '8px 0 0', lineHeight: '1.4' }}>

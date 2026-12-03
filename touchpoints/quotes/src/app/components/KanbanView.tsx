@@ -586,6 +586,7 @@ export function KanbanView({
             customerName={q?.customer.name ?? ''}
             payToAccount={q?.payToAccount}
             settlementCurrency={q?.settlementCurrency}
+            rateLock={q?.rateLock}
             onClose={() => setConvertModal(null)}
             onConfirm={(data) => {
               /* The order keeps the quote's currency configuration and the

@@ -7,7 +7,11 @@ import { ConfirmDiscardModal } from '@/app/components/shared/ConfirmDiscardModal
 import { toast } from 'sonner';
 import { DocCurrencyProvider } from '@/app/components/currency/DocCurrency';
 import { isBaseCurrency } from '@/app/currency/currencies';
-import { convertOn, customerCurrency, localTodayIso, todayFx } from '@/app/currency/qFx';
+import { convertOn, customerCurrency, localTodayIso, stampQuoteRate, todayFx } from '@/app/currency/qFx';
+import { LockThisRateField, useAllowQuoteRateLock, type DraftRateLock } from '@/app/components/currency/RateLock';
+import { BASE_CURRENCY } from '@/app/currency/currencies';
+import { moneyPrefix } from '@/app/currency/money';
+import { RATE_TYPE_LABEL } from '@/app/currency/rates';
 
 interface CreateQuoteModalProps {
   open: boolean;
@@ -81,6 +85,8 @@ export interface QuoteDraft {
     paymentTerms: string;
     paymentMethod: string;
   };
+  /** "Lock this rate" (3 Dec 2026): the rep locked today's rate, with why. */
+  rateLock?: { reason: string };
   lastSaved: Date;
 }
 
@@ -121,6 +127,10 @@ export function CreateQuoteModal({ open: isOpen, onOpenChange, onQuoteCreated, o
      modal expands to fill the viewport so users can see more of the
      line-item grid / recipient picker without scrolling. */
   const [isFullView, setIsFullView] = useState(false);
+  /* "Lock this rate" (3 Dec 2026), offered for a quote in a foreign
+     currency; locking needs a reason. */
+  const [draftLock, setDraftLock] = useState<DraftRateLock>({ lock: false, reason: '' });
+  const allowLock = useAllowQuoteRateLock();
   
   const [quoteDraft, setQuoteDraft] = useState<QuoteDraft>({
     id: `D-${Math.random().toString(36).substr(2, 9).toUpperCase()}`,
@@ -167,6 +177,7 @@ export function CreateQuoteModal({ open: isOpen, onOpenChange, onQuoteCreated, o
       setCreatedQuoteNumber(null);
       setIsCreating(false);
       setShowErrors(false);
+      setDraftLock({ lock: false, reason: '' });
       setQuoteDraft({
         id: `D-${Math.random().toString(36).substr(2, 9).toUpperCase()}`,
         customer: null,
@@ -313,6 +324,11 @@ export function CreateQuoteModal({ open: isOpen, onOpenChange, onQuoteCreated, o
       setCurrentStep(1);
       return;
     }
+    const locking = allowLock && !isBaseCurrency(draftCurrency) && draftLock.lock;
+    if (locking && draftLock.reason.trim() === '') {
+      setShowErrors(true);
+      return;
+    }
     /* Line items are optional at creation: the quote lands as a Draft
        and lines can be added on the detail page. */
     setCreatingLabel(mode);
@@ -322,7 +338,7 @@ export function CreateQuoteModal({ open: isOpen, onOpenChange, onQuoteCreated, o
       let newQuoteId: string | undefined;
       let newQuoteNumber: string | undefined;
       if (onQuoteCreated) {
-        const result = onQuoteCreated(quoteDraft);
+        const result = onQuoteCreated(locking ? { ...quoteDraft, rateLock: { reason: draftLock.reason.trim() } } : quoteDraft);
         newQuoteId = result.quoteId;
         newQuoteNumber = result.quoteNumber;
       }
@@ -330,6 +346,7 @@ export function CreateQuoteModal({ open: isOpen, onOpenChange, onQuoteCreated, o
       toast.success(`Quote ${newQuoteNumber || quoteDraft.id} created successfully`, { duration: 5000 });
       if (mode === 'another') {
         setQuoteDraft(freshDraft());
+        setDraftLock({ lock: false, reason: '' });
         setCurrentStep(1);
         setShowErrors(false);
         setIsCreating(false);
@@ -591,6 +608,27 @@ export function CreateQuoteModal({ open: isOpen, onOpenChange, onQuoteCreated, o
             {/* Step Component */}
             {renderStepContent()}
           </div>
+
+          {/* "Lock this rate" (3 Dec 2026): a quote in a foreign currency, on
+              the step that creates it. */}
+          {currentStep === 2 && !isBaseCurrency(draftCurrency) && (() => {
+            const stamp = stampQuoteRate(draftCurrency, new Date());
+            const r = stamp.exchangeRate;
+            const rateText = `1 ${draftCurrency} = ${moneyPrefix(BASE_CURRENCY)}${
+              Math.abs(r) >= 1 ? r.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : r.toFixed(4)
+            } · ${RATE_TYPE_LABEL[stamp.rateType]}, today`;
+            return (
+              <div className="shrink-0 border-t border-border bg-slate-50/60 px-4 sm:px-6 py-3">
+                <LockThisRateField
+                  value={draftLock}
+                  onChange={(next) => { setDraftLock(next); setHasUnsavedChanges(true); }}
+                  rateText={rateText}
+                  showErrors={showErrors}
+                  popoverClassName="z-[12500]"
+                />
+              </div>
+            );
+          })()}
 
           {/* Footer — Partners action bar */}
           <div className="shrink-0 border-t border-border bg-white px-3 sm:px-4 lg:px-5 py-2.5 sm:py-3 flex items-center justify-end gap-2 sm:gap-2.5 sm:rounded-b-2xl">

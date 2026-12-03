@@ -163,3 +163,27 @@ npm run touchpoints:build -- quotes
 ```
 
 Files the currency work changed (§2–§5) can conflict with upstream changes. Keep both sides, then rebuild the copy.
+
+## Feedback of 3 Dec 2026
+
+The product owner's feedback on Quotes. Paths are under `touchpoints/quotes/src/app/`. The rate lock lives in `components/currency/RateLock.tsx` (types, the company setting, the "Rate locked" tag and its hover, "Learn more", "Lock this rate" and Quote settings).
+
+| Item | Status | Where |
+|---|---|---|
+| "Lock this rate" when the quote is created, with a reason | Built. On the create flow's Add Line Items step, for a customer in a foreign currency: a checkbox, today's rate ("1 AED = Rs75.84 · Daily market rate, today. The sales order keeps it."), "Learn more", and a required Reason once ticked (Create is blocked with "Enter a reason to lock the rate." until one is typed). The new quote is saved locked, with a history entry | `components/CreateQuoteModal.tsx`, `pages/QuotesListPage.tsx` `handleQuoteCreated` |
+| A company setting allows or blocks locking | Built. Quotes had no settings surface, so a gear button "Quote settings" on the list's header opens a dialog with "Allow locking a quote's exchange rate" (on by default, kept in local storage). Off: the lock option is hidden on the create flow and in Currency configuration, and a line says "Your company doesn't allow locking quote rates." A rate already locked stays locked and can still be unlocked | `RateLock.tsx` `QuoteSettingsDialog`, `useAllowQuoteRateLock`; `pages/QuotesListPage.tsx` header |
+| "Rate locked" tag, with who, when and why on hover | Built. Green tag with a lock icon; hover: "Locked by Ahtisham Ahmad on Oct 04, 2026." / "Reason: …" / "The sales order takes this rate." On Currency information's Exchange rate row (Base equivalent row when received into a third currency), in Currency configuration's new Rate lock section, in Convert to sales order, and on the list in the Currency column after the currency pill | `RateLock.tsx` `RateLockedTag`; `QuoteCurrencyConfig.tsx`; `pages/QuotesListPage.tsx` |
+| Tooltips on the list's money columns | Built, word for word, on an info icon in the headers. Quote Value keeps its name; the base column is now "Base equivalent". The base currency in the tip comes from the kit (`BASE_CURRENCY`) | `pages/QuotesListPage.tsx` `HEADER_TIPS` |
+| Lock or unlock until the quote becomes a sales order | Built. Currency configuration has a Rate lock section: "Lock this rate" or "Unlock rate", each asking for a Reason before "Lock rate" / "Unlock rate". It works on a sent or confirmed quote too, though the rest of the configuration is read-only then. After conversion (and on cancelled, archived, expired quotes or an old version) it is read-only. Each lock and unlock is kept on the quote (`rateLock`, `rateLockHistory` in `types/quote.ts`), listed under History in the section and added to the status timeline ("Rate locked" / "Rate unlocked"). While locked, the currency, Change rate and Reset are disabled ("The rate is locked. Unlock it to change the rate or the currency."); a new or restored version keeps the locked rate, and picking today's rate there unlocks it with a history entry | `QuoteCurrencyConfig.tsx`, `pages/QuoteDetails.tsx` `applyRateLock`, `applyVersionRate` |
+| "Learn more" guide | Built as a popover next to the lock option (create flow and Currency configuration), titled "Locking a quote's rate", with the three paragraphs as given | `RateLock.tsx` `RateLockLearnMore` |
+| Pricing rule limits at the quote's own rate | Not built (to decide) | |
+| Wiki's 23 Nov "no locks" ruling | Not code; the lead handles it | |
+
+**Convert to sales order** (`components/quote-details/ConvertToSOModal.tsx`, from the quote page and the board):
+- An unlocked quote now starts on "Use today's rate" (of the quote's type when today has one). Picking "Keep the quote's rate" shows an amber warning: "This quote's rate isn't locked. Keeping it means the order uses the rate of Aug 15, 2026, not today's, so its base amounts won't follow today's daily market rate." Until now it started on the quote's rate, with no warning.
+- A locked quote shows no choice: the Exchange rate box is read-only with the rate, the Rate locked tag and "Daily market rate · Oct 04, 2026 · the quote's locked rate", then "The quote's rate is locked, so the sales order takes it."
+- The record handed to Sales Orders (`data/quoteToSalesOrder.ts`) has a new optional `rateLock: { by, at, reason }`, present when the quote's rate was locked; then `rateChoice` is always "quote" and the rate is the quote's, whatever the caller passed.
+
+**Seed:** Q-000-000-005 (Eagle County Sheriff's Office, USD, Sent to Customer) is locked from its quote date, so the tag, its hover, unlocking and a locked conversion can be seen (`data/mockQuotes.ts` `lockSampleQuoteRate`).
+
+Checks: `tsc` 23 errors before and after (all upstream); the one test passes; `npm run touchpoints:build -- quotes` builds.

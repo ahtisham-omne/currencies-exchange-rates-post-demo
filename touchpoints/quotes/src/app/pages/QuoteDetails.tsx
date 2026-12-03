@@ -77,6 +77,8 @@ import { summarizeQuote } from '../data/summarizeQuote';
 import { DocCurrencyProvider } from '@/app/components/currency/DocCurrency';
 import type { QuoteCurrencyChange, QuoteCurrencyTotals } from '@/app/components/currency/QuoteCurrencyFields';
 import { QuoteCurrencyConfigDialog } from '@/app/components/currency/QuoteCurrencyConfig';
+import { activeRateLock, type QuoteRateLock, type QuoteRateLockEvent } from '@/app/components/currency/RateLock';
+import { QUOTE_ACTOR } from '@/app/components/currency/changeRate';
 import { ShowInSwitch } from '@/app/components/currency/ShowInSwitch';
 import { pageViewFor, receiveView, setShowIn, useShowIn } from '@/app/components/currency/showIn';
 import { CurrencyTag } from '@/app/components/currency/CurrencyChip';
@@ -187,6 +189,11 @@ export function QuoteDetails({ quoteId: propQuoteId, onBack }: QuoteDetailsProps
     payToAccount: quote?.payToAccount, rateChange: quote?.rateChange ?? null,
   }));
   const fx = quoteFx({ ...fxFields, createdDate: quote?.createdDate, customer: quote?.customer });
+  /* The rate lock (3 Dec 2026): who locked the rate, when and why, and
+     every lock and unlock. Written back onto the record so the listing,
+     the board and Convert to sales order follow. */
+  const [rateLock, setRateLockState] = useState<QuoteRateLock | null>(() => activeRateLock(quote?.rateLock));
+  const [rateLockHistory, setRateLockHistory] = useState<QuoteRateLockEvent[]>(() => quote?.rateLockHistory ?? []);
   /* The quote date. The design's USD figures convert on it, also once a
      version has applied today's rate (the rate date moves then), so the
      customer's amounts for them stay as they are. */
@@ -353,11 +360,41 @@ export function QuoteDetails({ quoteId: propQuoteId, onBack }: QuoteDetailsProps
     if (rawQuote) Object.assign(rawQuote, fields);
   };
 
+  /** Lock or unlock the quote's rate, with the reason (3 Dec 2026): the
+   *  record, its history and the status timeline follow. */
+  const applyRateLock = (action: 'locked' | 'unlocked', reason: string) => {
+    const at = new Date().toISOString();
+    const event: QuoteRateLockEvent = { action, by: QUOTE_ACTOR, at, reason };
+    const lock: QuoteRateLock | null = action === 'locked' ? { locked: true, by: QUOTE_ACTOR, at, reason } : null;
+    const history = [...rateLockHistory, event];
+    setRateLockState(lock);
+    setRateLockHistory(history);
+    if (rawQuote) {
+      rawQuote.rateLock = lock;
+      rawQuote.rateLockHistory = history;
+      rawQuote.statusHistory = [
+        ...(rawQuote.statusHistory ?? []),
+        {
+          timestamp: at,
+          label: action === 'locked' ? 'Rate locked' : 'Rate unlocked',
+          detail: `${QUOTE_ACTOR} · ${action === 'locked' ? `1 ${fx.currency} = ${formatRate(fx.rate)} ${BASE_CURRENCY} · ` : ''}${reason}`,
+          tone: 'info',
+        },
+      ];
+    }
+  };
+
   /** The rate a new version (no `fromVersion`) or a version reverted to
    *  takes: the one locked in (the quote's, or that version's), or today's
    *  of the same type. */
   const applyVersionRate = (choice: VersionRateChoice, fromVersion?: number) => {
     if (fx.isBase) return;
+    // A locked rate (3 Dec 2026) stays on every version unless today's is
+    // picked, which unlocks it.
+    if (rateLock) {
+      if (!todaysRateType(choice)) return;
+      applyRateLock('unlocked', "A new version took today's rate");
+    }
     const own = rateStamp;
     const onRecord = fromVersion != null && viewKey ? getVersionRate(viewKey, fromVersion) : undefined;
     const locked = onRecord && onRecord.currency === fx.currency ? onRecord : own;
@@ -913,7 +950,7 @@ export function QuoteDetails({ quoteId: propQuoteId, onBack }: QuoteDetailsProps
   /* The quote as the page has it now (its currency, rate and pay-to
      account), for Duplicate and Convert to sales order. */
   const quoteNow: Quote | undefined = quote
-    ? { ...quote, ...fxFields, currency: fx.currency, exchangeRate: fx.rate, rateType: fx.rateType, rateDate: fx.rateDate }
+    ? { ...quote, ...fxFields, currency: fx.currency, exchangeRate: fx.rate, rateType: fx.rateType, rateDate: fx.rateDate, rateLock, rateLockHistory }
     : undefined;
 
   /** Called when user confirms auto-version creation from the confirmation modal */
@@ -2389,6 +2426,7 @@ export function QuoteDetails({ quoteId: propQuoteId, onBack }: QuoteDetailsProps
                 quoteFxInfo={fx}
                 currencyRateEdited={!!fxFields.rateEdited}
                 currencyRateChange={fxFields.rateChange}
+                currencyRateLock={rateLock}
                 currencyLocked={quoteStatus !== 'draft'}
                 currencySettlement={fxFields.settlementCurrency}
                 currencyPayToAccount={fxFields.payToAccount}
@@ -2537,6 +2575,7 @@ export function QuoteDetails({ quoteId: propQuoteId, onBack }: QuoteDetailsProps
             total: Number(l?.subtotal ?? l?.total ?? 0),
           }))}
           orderTotal={summaryTotal}
+          rateLock={rateLock}
           onConfirm={(data) => {
             setShowConvertToSOModal(false);
             /* The order number the dialog announced, so the quote and the
@@ -2848,6 +2887,16 @@ export function QuoteDetails({ quoteId: propQuoteId, onBack }: QuoteDetailsProps
         settlementCurrency={fxFields.settlementCurrency}
         rateEdited={!!fxFields.rateEdited}
         rateChange={fxFields.rateChange}
+        rateLock={rateLock}
+        rateLockHistory={rateLockHistory}
+        /* Lock or unlock until the quote becomes a sales order (3 Dec 2026),
+           whatever else about the configuration is read-only. */
+        canLock={!isFullyReadOnly}
+        converted={quoteStatus === 'converted'}
+        onRateLock={(action, reason) => {
+          applyRateLock(action, reason);
+          toast.success(action === 'locked' ? 'Rate locked' : 'Rate unlocked', { position: 'top-right' });
+        }}
         quoteDay={quoteDay}
         open={currencyConfigOpen}
         onOpenChange={setCurrencyConfigOpen}

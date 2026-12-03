@@ -167,6 +167,12 @@ export interface Quote {
   /** Change rate (2 Dec 2026): the rate was changed for this quote, with
    *  why, who and when. The quote shows "Changed for this quote". */
   rateChange?: import("@/app/components/currency/changeRate").QuoteRateChange | null;
+  /** The rate is locked (3 Dec 2026): who, when and why. The sales order
+   *  takes this rate with no choice. Lockable until the quote becomes a
+   *  sales order. */
+  rateLock?: import("@/app/components/currency/RateLock").QuoteRateLock | null;
+  /** Every lock and unlock, oldest first. */
+  rateLockHistory?: import("@/app/components/currency/RateLock").QuoteRateLockEvent[];
   /** "You receive": the currency the quote is settled in, the currency of
    *  `payToAccount`. The base currency unless set in the quote's currency
    *  configuration. */

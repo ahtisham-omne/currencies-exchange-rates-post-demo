@@ -64,6 +64,10 @@ export interface QuoteToSalesOrder {
   baseCurrency: string;
   /** The quote's lines, when the convert dialog had them (the quote page). */
   lines?: QuoteToSalesOrderLine[];
+  /** Present when the quote's rate was locked (3 Dec 2026): who locked it,
+   *  when (ISO) and why. The order then takes the quote's rate
+   *  (`rateChoice` "quote"), with no choice. */
+  rateLock?: { by: string; at: string; reason: string };
 }
 
 /** The rate the convert dialog settled on (ConvertToSOModal). */
@@ -81,7 +85,12 @@ export function quoteConversionEntry(
 ): QuoteToSalesOrder {
   const fx = quoteFx(quote);
   const account = resolveAccount(fx.currency, quote.payToAccount, quote.settlementCurrency);
-  const keep = args.choice.rateChoice === 'quote';
+  const lock = !fx.isBase && quote.rateLock?.locked ? quote.rateLock : null;
+  /* A locked rate passes on with no choice: the quote's own. */
+  const choice: ConvertRateChoice = lock
+    ? { rateChoice: 'quote', exchangeRate: fx.rate, rateType: fx.rateType, rateDate: fx.rateDate }
+    : args.choice;
+  const keep = choice.rateChoice === 'quote';
   return {
     soNumber: args.soNumber,
     quoteId: quote.id,
@@ -92,18 +101,19 @@ export function quoteConversionEntry(
     customerPO: args.customerPO || undefined,
     notes: args.notes || undefined,
     currency: fx.currency,
-    rateChoice: args.choice.rateChoice,
-    exchangeRate: args.choice.exchangeRate,
-    rateType: args.choice.rateType,
-    rateDate: args.choice.rateDate,
+    rateChoice: choice.rateChoice,
+    exchangeRate: choice.exchangeRate,
+    rateType: choice.rateType,
+    rateDate: choice.rateDate,
     rateEdited: keep && !!quote.rateEdited,
     quoteRate: { exchangeRate: fx.rate, rateType: fx.rateType, rateDate: fx.rateDate },
     payToAccount: account.id,
     settlementCurrency: account.currency,
     total: args.total,
-    totalBase: toBase(args.total, args.choice.exchangeRate),
+    totalBase: toBase(args.total, choice.exchangeRate),
     baseCurrency: BASE_CURRENCY,
     ...(args.lines && args.lines.length > 0 && { lines: args.lines }),
+    ...(lock && { rateLock: { by: lock.by, at: lock.at, reason: lock.reason } }),
   };
 }
 

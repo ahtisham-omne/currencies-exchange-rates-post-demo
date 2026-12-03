@@ -601,6 +601,8 @@ interface RightSidebarProps {
   currencyRateEdited?: boolean;
   /** Change rate (2 Dec 2026): "Changed for this quote". */
   currencyRateChange?: import('@/app/components/currency/changeRate').QuoteRateChange | null;
+  /** The rate lock (3 Dec 2026): "Rate locked". */
+  currencyRateLock?: import('@/app/components/currency/RateLock').QuoteRateLock | null;
   /** The quote has left Draft: its rate is locked. */
   currencyLocked?: boolean;
   /** "You receive": the base currency unless set. */
@@ -651,6 +653,7 @@ export function RightSidebar({
   quoteFxInfo,
   currencyRateEdited,
   currencyRateChange,
+  currencyRateLock,
   currencyLocked,
   currencySettlement,
   currencyPayToAccount,
@@ -1685,6 +1688,7 @@ export function RightSidebar({
               locked={!!currencyLocked}
               rateEdited={currencyRateEdited}
               rateChange={currencyRateChange}
+              rateLock={currencyRateLock}
               quoteDay={currencyQuoteDay}
               onViewConfig={onViewCurrencyConfig}
             />
