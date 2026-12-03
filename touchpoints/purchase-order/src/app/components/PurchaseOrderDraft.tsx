@@ -6572,6 +6572,12 @@ export default function PurchaseOrderDraft() {
                 <VendorInfoCard
                   vendor={po.vendor}
                   poCurrency={fx.currency}
+                  poTotal={poPricing?.total ?? po.total}
+                  payFrom={(() => {
+                    // A prepayment is in the vendor's currency whatever the account's (3 Dec 2026).
+                    const account = resolvePayFrom(fx.currency, po.payFromAccount, po.settlementCurrency, po.vendor.name);
+                    return { label: account.label, currency: account.currency };
+                  })()}
                   recipient={po.recipient}
                   payment={po.payment}
                   canEdit={canEdit}
@@ -7535,6 +7541,7 @@ export default function PurchaseOrderDraft() {
            name so the existing payment store shape is unchanged. ── */}
       <BrowsePaymentTermsModal
         open={paymentEditOpen}
+        prepaymentCurrency={fx.currency}
         onOpenChange={setPaymentEditOpen}
         selectedId={
           PAYMENT_TERM_PRESETS.find((t) => t.name === po.payment.paymentTerms)

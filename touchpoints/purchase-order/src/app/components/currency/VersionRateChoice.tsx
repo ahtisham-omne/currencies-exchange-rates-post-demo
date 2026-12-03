@@ -117,6 +117,7 @@ export function VersionRateChoice({
 /** The options' lines for a PO; null on a base-currency PO. */
 export function versionRateOptions(po: PoFxFields, total: number): VersionRateOptions | null {
   const fx = poFx(po);
-  if (fx.isBase) return null;
+  // A locked rate (3 Dec 2026) stays on every version: no choice to offer.
+  if (fx.isBase || po.rateLock?.locked) return null;
   return buildOptions(fx.currency, fx, (type) => currentRateFor(po, type), total);
 }

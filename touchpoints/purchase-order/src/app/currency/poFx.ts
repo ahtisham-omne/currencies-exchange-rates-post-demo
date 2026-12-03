@@ -45,8 +45,28 @@ export interface PORateChange {
 export const COMPANY_RATE_TYPE: RateType = DEFAULT_RATE_TYPE;
 
 /** How far a changed rate may be from the daily market rate on the PO date
- *  before Change rate warns, in percent either side. */
-export const PO_RATE_VARIANCE_LIMIT_PCT = 2;
+ *  before Change rate warns, in percent either side (5% or more warns,
+ *  feedback of 3 Dec 2026; it was ±2% until then). */
+export const PO_RATE_VARIANCE_LIMIT_PCT = 5;
+
+/** A typed rate more than this far from the daily market rate on the PO
+ *  date can't be used: Save is disabled (3 Dec 2026). */
+export const PO_RATE_BLOCK_LIMIT_PCT = 10;
+
+/** "Lock this rate" (3 Dec 2026): the user locks the PO's rate so the
+ *  receipt and bill use it instead of the rate on their own date. Offered
+ *  when the PO is created, and lockable or unlockable later until the first
+ *  receipt completes or bill posts. A field on the order, as SAP and
+ *  Dynamics keep it. */
+export interface PORateLock {
+  locked: boolean;
+  /** Who locked (or last unlocked) it. */
+  by: string;
+  /** ISO date-time. */
+  at: string;
+  reason: string;
+  attachments?: { name: string; size?: string; type?: string }[];
+}
 
 /** "Daily market rate", "Corporate rate" or "Entered rate". */
 export const poRateLabel = (fx: Pick<PoFx, 'rateType' | 'entered'>) => (fx.entered ? 'Entered rate' : RATE_TYPE_LABEL[fx.rateType]);
@@ -59,6 +79,8 @@ export interface PoFxFields {
   rateEdited?: boolean;
   /** Set by Change rate: the rate was changed for this PO. */
   rateChange?: PORateChange | null;
+  /** "Lock this rate" (3 Dec 2026). */
+  rateLock?: PORateLock | null;
   orderDate?: string;
   vendor?: { name?: string } | null;
 }

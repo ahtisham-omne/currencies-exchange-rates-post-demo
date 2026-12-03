@@ -7,8 +7,9 @@ import {
   Check, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight,
   GripVertical, AlignJustify, List, LayoutGrid, Eye, EyeOff, RotateCcw, Lock,
   Send, CheckCircle2, PackageCheck, Package, Copy,
-  Printer, Download, Archive, ArchiveRestore, User, ChartColumn,
+  Printer, Download, Archive, ArchiveRestore, User, ChartColumn, Info,
 } from "lucide-react";
+import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent,
   DropdownMenuItem, DropdownMenuSeparator,
@@ -85,6 +86,9 @@ export interface ColumnDef {
   minWidth: number;
   align?: "left" | "right";
   sortable?: boolean;
+  /** An explanation, shown on an info icon after the header (3 Dec 2026),
+   *  as the vendor invoice list's headers have it. */
+  tooltip?: string;
 }
 
 interface TabDef { value: string; label: string; }
@@ -333,6 +337,22 @@ function DraggableHeader({
         onClick={() => col.sortable && onSort(col.id)}
       >
         {col.label}
+        {col.tooltip && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span
+                className="inline-flex items-center justify-center cursor-help shrink-0"
+                onClick={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
+              >
+                <Info className="w-3 h-3 text-slate-300 hover:text-slate-500 transition-colors" aria-label={`About ${col.label}`} />
+              </span>
+            </TooltipTrigger>
+            <TooltipContent side="top" className="max-w-[260px] text-[11px] leading-[1.5] z-[300] normal-case tracking-normal" style={{ fontWeight: 400 }}>
+              {col.tooltip}
+            </TooltipContent>
+          </Tooltip>
+        )}
         {col.sortable && (
           isSorted
             ? sortDir === "asc"

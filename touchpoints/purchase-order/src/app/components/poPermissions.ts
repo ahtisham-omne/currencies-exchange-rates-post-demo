@@ -151,7 +151,7 @@ export const PO_PERMISSIONS: readonly POPermissionSpec[] = [
     label: "Change a PO's exchange rate",
     group: "Pricing",
     grants:
-      "Shows Change rate in a PO's currency configuration: switch to the other rate type or type a rate, with a reason. The PO then shows Changed for this PO.",
+      "Shows Change rate in a PO's currency configuration: switch to the other rate type or type a rate, with a reason. The PO then shows Changed for this PO. Also lets the user lock or unlock a PO's rate, with a reason, until its first receipt or bill posts.",
     restrict:
       "Off by default. Finance and senior buyers who agree a rate with the vendor.",
     requires: ["po.create_edit"],

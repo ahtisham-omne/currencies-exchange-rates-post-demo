@@ -48,6 +48,9 @@ import type { PaymentTermTemplate } from "./PaymentTermsDialog";
 import { resolvePaymentMethodByName } from "./PaymentMethodDialog";
 import type { PaymentMethod, PaymentMethodType } from "./PaymentMethodDialog";
 import { PARTNER_LOCATION_ITEMS } from "./partnerLocationData";
+import { CurrencyPill } from "./currency/CurrencyChip";
+import { formatMoney } from "@/app/currency/money";
+import { roundTo } from "@/app/currency/poFx";
 
 /* ═══════════════════════════════════════════════════════════════
    TYPOGRAPHY — CSS variable-bound, Inter only
@@ -352,7 +355,9 @@ export function VendorInfoCard({
   shippedToVendors,
   fundedByVendors,
   defaultOpen = true,
-  poCurrency: _poCurrency,
+  poCurrency,
+  poTotal,
+  payFrom,
 }: {
   vendor: POVendor;
   recipient: PORecipient;
@@ -371,6 +376,10 @@ export function VendorInfoCard({
   defaultOpen?: boolean;
   /** The PO's currency, to say whether it is still the vendor's default. */
   poCurrency?: string;
+  /** The PO's total, in its currency: a prepayment's amount. */
+  poTotal?: number;
+  /** The pay-from account ("1010 · JPMorgan Operating", PKR). */
+  payFrom?: { label: string; currency: string };
 }) {
   const contacts = getVendorContacts(vendor.name);
   const vendorInitials = getInitials(vendor.name);
@@ -706,11 +715,16 @@ export function VendorInfoCard({
               canonical `PaymentTermCard` recipe. */}
           <InnerAccordion title="Payment Terms" defaultOpen={false}>
             {termInfo ? (
-              <PaymentTermCard
-                term={termInfo}
-                onClick={canEdit && onEditPaymentTerms ? onEditPaymentTerms : undefined}
-                showEditPencil={canEdit && !!onEditPaymentTerms}
-              />
+              <>
+                <PaymentTermCard
+                  term={termInfo}
+                  onClick={canEdit && onEditPaymentTerms ? onEditPaymentTerms : undefined}
+                  showEditPencil={canEdit && !!onEditPaymentTerms}
+                />
+                {poCurrency && (termInfo.type === "Pre" || termInfo.type === "Split") && (
+                  <PrepaymentCurrencyNote term={termInfo} currency={poCurrency} total={poTotal} payFrom={payFrom} />
+                )}
+              </>
             ) : (
               <FieldRow
                 label="Payment Terms"
@@ -766,6 +780,50 @@ export function VendorInfoCard({
         </div>
       </div>
     </CollapsibleSection>
+  );
+}
+
+/* ── A prepayment's currency (feedback of 3 Dec 2026) ──────────────────
+ * Any prepayment on a PO is in the vendor's currency, the PO's, the same as
+ * the bill, so the prepayment and the bill it is applied to match. Paid
+ * from an account in another currency, the amount is still stated in the
+ * vendor's currency; the bank converts it when it is paid. */
+function PrepaymentCurrencyNote({
+  term,
+  currency,
+  total,
+  payFrom,
+}: {
+  term: PaymentTermTemplate;
+  currency: string;
+  total?: number;
+  payFrom?: { label: string; currency: string };
+}) {
+  const code = currency.toUpperCase();
+  // The first percentage in the term's description ("30% is due at production start").
+  const pct = Number(term.description.match(/(\d+(?:\.\d+)?)%/)?.[1] ?? NaN);
+  const amount = total != null && pct > 0 ? roundTo(code, (total * pct) / 100) : null;
+  const otherAccount = payFrom && payFrom.currency.toUpperCase() !== code;
+  return (
+    <div className="mt-2 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-2" style={{ fontFamily: FONT }}>
+      {amount != null && (
+        <p className="flex items-center justify-between gap-2 text-slate-700 tabular-nums" style={{ fontSize: 12, fontWeight: 500 }}>
+          <span className="text-slate-500" style={{ fontWeight: 400 }}>Prepayment ({pct}%)</span>
+          <span className="inline-flex items-center gap-1.5">
+            {formatMoney(amount, code)}
+            <CurrencyPill code={code} />
+          </span>
+        </p>
+      )}
+      <p className={`text-slate-500 leading-snug ${amount != null ? "mt-1" : ""}`} style={{ fontSize: 11 }}>
+        Prepayments are in the vendor's currency ({code}), the same as the bill.
+      </p>
+      {otherAccount && (
+        <p className="text-slate-400 leading-snug mt-0.5" style={{ fontSize: 10.5 }}>
+          Paid from {payFrom!.label} ({payFrom!.currency}), the amount is still stated in {code}.
+        </p>
+      )}
+    </div>
   );
 }
 

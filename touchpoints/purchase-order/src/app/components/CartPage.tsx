@@ -20,6 +20,7 @@ import {
   Check,
   ExternalLink,
   CircleSlash,
+  Lock,
 } from "lucide-react";
 import { ImageWithFallback } from "./figma/ImageWithFallback";
 import { Checkbox } from "./ui/checkbox";
@@ -55,7 +56,10 @@ import {
   isCartItemDeactivated,
 } from "./cartStore";
 import type { GlobalCartItem } from "./cartStore";
-import { createPOFromVendorCheckout } from "./poStore";
+import { createPOFromVendorCheckout, setPORateLock } from "./poStore";
+import { RateLockDialog, type RateLockInput } from "./currency/RateLock";
+import { blockRateShort } from "./currency/CurrencyBlock";
+import { useCan } from "./poPermissions";
 import { FONT } from "./designTokens";
 import TruncatedItemName from "./TruncatedItemName";
 import QuickViewPanel, { type QuickViewData } from "./QuickViewPanel";
@@ -64,10 +68,10 @@ import ItemStatusChip from "./ItemStatusChip";
 import { lineOneTimeNet } from "./poOrderPricing";
 import { BaseMoney, Money } from "./currency/Money";
 import { VendorsTotalMoney, vendorParts } from "./currency/VendorsTotalMoney";
-import { BASE_CURRENCY } from "@/app/currency/currencies";
+import { BASE_CURRENCY, isBaseCurrency } from "@/app/currency/currencies";
 import { VendorCurrencyTag, vendorGroupAccent, vendorGroupHeaderBg } from "./currency/VendorCurrencyTag";
 import { poPerVendorLine } from "./currency/cartCurrency";
-import { formatMoney } from "@/app/currency/money";
+import { formatMoney, formatRateDate } from "@/app/currency/money";
 import { poFx, ruleAmountFactorToday, toBaseToday, todayFx, vendorCurrency, type PoFx } from "@/app/currency/poFx";
 
 /* ═══════════════════════════════════════════════════════════════
@@ -199,6 +203,21 @@ export default function CartPage() {
     });
   }, []);
   /* ── Multi-PO confirmation modal state ── */
+  /* Lock this rate (3 Dec 2026), offered when the PO is created: per
+     foreign vendor, a reason and optional attachments, applied to the PO
+     its Create PO makes. */
+  const canLockRate = useCan("po.change_exchange_rate");
+  const [rateLocks, setRateLocks] = useState<Record<string, RateLockInput>>({});
+  const [lockVendor, setLockVendor] = useState<string | null>(null);
+  const applyRateLock = (vendor: string, poId: string) => {
+    const lock = rateLocks[vendor];
+    if (!lock) return;
+    setPORateLock(poId, { locked: true, ...lock });
+    setRateLocks((prev) => {
+      const { [vendor]: _drop, ...rest } = prev;
+      return rest;
+    });
+  };
   const [multiPOModal, setMultiPOModal] = useState<{ created: Array<{ id: string; poNumber: string; vendor: string; total: number; currency: string; fx: PoFx; itemCount: number }> } | null>(null);
   const [multiPOChecked, setMultiPOChecked] = useState<Set<string>>(new Set());
 
@@ -503,6 +522,7 @@ export default function CartPage() {
       oneTimeAdjustments: c.oneTimeAdjustments,
     }));
     const po = createPOFromVendorCheckout(vendor, poLineItems);
+    applyRateLock(vendor, po.id);
     // Remove only checked items from cart
     vendorItems.forEach((c) => removeFromCart(c.catalogItem.id));
     toast.success(`PO ${po.poNumber} created for ${vendor}`, {
@@ -511,7 +531,7 @@ export default function CartPage() {
       duration: 4000,
     });
     navigate(`/purchase-orders/${po.id}`);
-  }, [cart, checkedItems, navigate]);
+  }, [cart, checkedItems, navigate, rateLocks]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ── Create all POs (checked items only) ── */
   const handleCreateAllPOs = useCallback(() => {
@@ -537,6 +557,7 @@ export default function CartPage() {
         oneTimeAdjustments: c.oneTimeAdjustments,
       }));
       const po = createPOFromVendorCheckout(vendor, poLineItems);
+      applyRateLock(vendor, po.id);
       /* Use the created PO's computed total (rules + one-times). */
       const total = po.total;
       created.push({ id: po.id, poNumber: po.poNumber, vendor, total, currency: po.currency ?? vendorCurrency(vendor), fx: poFx(po), itemCount: items.length });
@@ -554,7 +575,7 @@ export default function CartPage() {
       setMultiPOChecked(allIds);
       setMultiPOModal({ created });
     }
-  }, [cart, checkedItems, navigate]);
+  }, [cart, checkedItems, navigate, rateLocks]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ── Add suggestion to cart → open OrderFlow ── */
   const handleSuggestionClick = useCallback((item: CatalogItem) => {
@@ -1014,6 +1035,46 @@ export default function CartPage() {
                                 Discount {formatMoney(toBaseToday(group.checkedDiscount, group.currency), BASE_CURRENCY)}
                               </span>
                             )}
+                            {/* Lock this rate (3 Dec 2026): offered when the PO
+                                is created, for a vendor in another currency. */}
+                            {!isBaseCurrency(group.currency) && canLockRate && (
+                              rateLocks[group.vendor] ? (
+                                <span
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] whitespace-nowrap"
+                                  style={{ color: "#047857", backgroundColor: "#ECFDF5", borderColor: "#A7F3D0", fontWeight: 600, fontFamily: FONT }}
+                                  title={`Reason: ${rateLocks[group.vendor].reason}. The PO's receipt and bill will use its rate.`}
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <Lock style={{ width: 10, height: 10 }} />
+                                  Rate locked
+                                  <button
+                                    type="button"
+                                    aria-label="Don't lock the rate"
+                                    className="ml-0.5 cursor-pointer hover:text-emerald-900"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setRateLocks((prev) => {
+                                        const { [group.vendor]: _drop, ...rest } = prev;
+                                        return rest;
+                                      });
+                                    }}
+                                  >
+                                    <X style={{ width: 10, height: 10 }} />
+                                  </button>
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={(e) => { e.stopPropagation(); setLockVendor(group.vendor); }}
+                                  className="inline-flex items-center gap-1 text-primary hover:underline underline-offset-2 cursor-pointer"
+                                  style={{ fontSize: 12, fontWeight: 500, fontFamily: FONT, lineHeight: 1.4 }}
+                                  title="Lock the PO's rate so its receipt and bill use it"
+                                >
+                                  <Lock style={{ width: 12, height: 12 }} />
+                                  Lock this rate
+                                </button>
+                              )
+                            )}
                           </div>
                         </div>
 
@@ -1381,6 +1442,21 @@ export default function CartPage() {
 
       {/* ── Multi-PO Confirmation Modal — Partners white-card + icon-chip
               recipe matching the PO detail banners. */}
+      <RateLockDialog
+        open={!!lockVendor}
+        mode="lock"
+        rateText={
+          lockVendor
+            ? `${lockVendor} · ${blockRateShort(vendorCurrency(lockVendor), todayFx(vendorCurrency(lockVendor)).rate)} · the PO date's rate, today ${formatRateDate(todayFx(vendorCurrency(lockVendor)).rateDate)}`
+            : ""
+        }
+        onCancel={() => setLockVendor(null)}
+        onConfirm={(input) => {
+          if (lockVendor) setRateLocks((prev) => ({ ...prev, [lockVendor]: input }));
+          setLockVendor(null);
+        }}
+      />
+
       <Dialog open={!!multiPOModal} onOpenChange={(open) => { if (!open) setMultiPOModal(null); }}>
         <DialogContent
           className="sm:max-w-[520px] p-0 gap-0 overflow-hidden rounded-2xl"

@@ -5,7 +5,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { FONT } from "../designTokens";
 import { computePOPricing } from "../poOrderPricing";
-import { isPORateLocked, withPOCurrency, type POCurrencyChoice, type PurchaseOrderData } from "../poStore";
+import { isPORateLocked, setPORateLock, withPOCurrency, type POCurrencyChoice, type PurchaseOrderData } from "../poStore";
 import { BASE_CURRENCY, isBaseCurrency } from "@/app/currency/currencies";
 import {
   accountLine,
@@ -19,6 +19,7 @@ import { formatMoney, formatRate, formatRateDate, moneyPrefix, rateSentence } fr
 import {
   COMPANY_RATE_TYPE,
   PAY_FROM_ESTIMATE_NOTE,
+  PO_RATE_BLOCK_LIMIT_PCT,
   PO_RATE_VARIANCE_LIMIT_PCT,
   localTodayIso,
   payFromCross,
@@ -37,6 +38,7 @@ import { RateAttachments, type RateAttachment } from "./RateAttachments";
 import { CompareRatesLink } from "./CompareRates";
 import { linkProvider } from "./ProviderLink";
 import { CurrencyPicker, POCurrencyConfirmDialog, RateTypeToggle, type POCurrencyChange } from "./POCurrencyFields";
+import { RateLockDialog, RateLockSection, RateLockedTag, rateLockFrozen } from "./RateLock";
 
 export { RateTypeChip } from "./CurrencyBlock";
 
@@ -185,7 +187,15 @@ export function POCurrencySummary({ po, total, onViewConfig }: { po: PurchaseOrd
         isBase={fx.isBase && !cross}
         rateType={cross ? undefined : fx.rateType}
         rateEntered={fx.entered}
-        rateTag={!cross && fx.changed && po.rateChange ? <ChangedRateTag tip={changeTip(po.rateChange)} /> : null}
+        rateTag={
+          !cross && ((fx.changed && po.rateChange) || po.rateLock?.locked) ? (
+            <>
+              {fx.changed && po.rateChange && <ChangedRateTag tip={changeTip(po.rateChange)} />}
+              {/* Lock this rate (3 Dec 2026): who, when and why on hover. */}
+              {po.rateLock?.locked && <RateLockedTag lock={po.rateLock} />}
+            </>
+          ) : null
+        }
         rate={cross ? null : { code: fx.currency, rate: fx.rate }}
         rateTypeTip={poRateTip}
         lock={{ locked, title: poLockTitle(po, locked) }}
@@ -400,8 +410,9 @@ function RateCard({
 /* ── Change rate (Mahad, 2 Dec 2026) ───────────────────────────────────
  * Every PO starts with the company's rate type. A user with the permission
  * "Change a PO's exchange rate" can change it on one PO: switch to the other
- * rate type, or type a rate. Either needs a reason, warns past ±2% from the
- * PO date's daily market rate, and the PO shows "Changed for this PO". Picking
+ * rate type, or type a rate. Either needs a reason, warns at 5% or more from
+ * the PO date's daily market rate (a typed rate more than 10% away can't be
+ * used, 3 Dec 2026), and the PO shows "Changed for this PO". Picking
  * the company rate again undoes it. */
 
 type RateChoice = "company" | "other" | "entered";
@@ -502,6 +513,11 @@ export function POCurrencyConfigDialog({
   // shows no lock of its own anywhere (25 Nov 2026).
   const locked = isPORateLocked(po);
   const canChangeRate = useCan("po.change_exchange_rate");
+  // Lock this rate (3 Dec 2026): a locked rate can't be changed until it is
+  // unlocked; locking or unlocking is open until the first receipt or bill.
+  const rateLocked = !!po.rateLock?.locked;
+  const lockFrozen = rateLockFrozen(po);
+  const [lockMode, setLockMode] = React.useState<"lock" | "unlock" | null>(null);
 
   const [currency, setCurrency] = React.useState(fx.currency);
   const [accountId, setAccountId] = React.useState(savedAccount);
@@ -524,6 +540,7 @@ export function POCurrencyConfigDialog({
     setReason("");
     setAttachments([]);
     setConfirming(false);
+    setLockMode(null);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const corpQuote = poRateQuote(currency, fx.rateDate, "corporate");
@@ -566,7 +583,9 @@ export function POCurrencyConfigDialog({
   const changedDraft = rateDirty ? entered || type !== COMPANY_RATE_TYPE : fx.changed;
   const needsReason = rateDirty && changedDraft;
   const variance = foreign && changedDraft && midQuote.rate ? ((rate - midQuote.rate) / midQuote.rate) * 100 : null;
-  const pastLimit = variance != null && Math.abs(variance) > PO_RATE_VARIANCE_LIMIT_PCT + 1e-9;
+  // 5% or more away warns; a typed rate more than 10% away can't be used (3 Dec 2026).
+  const blocked = entered && variance != null && Math.abs(variance) > PO_RATE_BLOCK_LIMIT_PCT + 1e-9;
+  const pastLimit = !blocked && variance != null && Math.abs(variance) >= PO_RATE_VARIANCE_LIMIT_PCT - 1e-9;
   const choice: RateChoice = entered ? "entered" : type === COMPANY_RATE_TYPE ? "company" : "other";
   const pickChoice = (c: RateChoice) => {
     if (c === "entered") {
@@ -578,7 +597,7 @@ export function POCurrencyConfigDialog({
     setRateText(null);
     setType(c === "company" ? COMPANY_RATE_TYPE : OTHER_RATE_TYPE);
   };
-  const canSave = dirty && (!needsReason || reason.trim() !== "") && (!entered || typedRate != null);
+  const canSave = dirty && !blocked && (!needsReason || reason.trim() !== "") && (!entered || typedRate != null);
 
   const finish = (next: POCurrencyChoice, subject: string) => {
     onChange({ next, subject });
@@ -616,9 +635,11 @@ export function POCurrencyConfigDialog({
   };
 
   const reset = () => {
-    setCurrency(vendorDefault);
     // The vendor's default account (27 Nov 2026), else 1010.
     setAccountId(vendorPayFrom(po.vendor.name).id);
+    // A locked rate (and so the currency) stays until it is unlocked.
+    if (rateLocked) return;
+    setCurrency(vendorDefault);
     setType(COMPANY_RATE_TYPE);
     setEntered(false);
     setRateText(null);
@@ -628,7 +649,7 @@ export function POCurrencyConfigDialog({
 
   return (
     <>
-      <Dialog open={open && !confirming} onOpenChange={onOpenChange}>
+      <Dialog open={open && !confirming && !lockMode} onOpenChange={onOpenChange}>
         <DialogContent
           className="sm:max-w-[720px] p-0 gap-0 overflow-hidden !rounded-2xl border-0"
           style={{ fontFamily: FONT, boxShadow: "0 24px 48px -12px rgba(0,0,0,0.18), 0 0 0 1px rgba(0,0,0,0.05)" }}
@@ -647,7 +668,7 @@ export function POCurrencyConfigDialog({
                 </div>
                 <DialogDescription className="text-slate-500" style={{ fontSize: 12, marginTop: 4, lineHeight: 1.5 }}>
                   {locked
-                    ? "This PO is confirmed, so its currency configuration can't be changed."
+                    ? `This PO is confirmed, so its currency configuration can't be changed.${!lockFrozen && canChangeRate && po.status !== "Cancelled" && !fx.isBase ? " Its rate can still be locked or unlocked until the first receipt or bill posts." : ""}`
                     : readOnly
                       ? "This PO can't be changed now, so its currency configuration is read-only."
                       : "For this PO only. The vendor's currency stays the same."}
@@ -671,7 +692,7 @@ export function POCurrencyConfigDialog({
                       setReason("");
                       setAttachments([]);
                     }}
-                    disabled={readOnly}
+                    disabled={readOnly || rateLocked}
                     vendorDefault={vendorDefault}
                     ariaLabel="Vendor receives currency"
                     className="!mt-0 !h-10"
@@ -712,12 +733,12 @@ export function POCurrencyConfigDialog({
                   {!cross ? (
                     /* Change rate, only for a role with the permission (2 Dec
                        2026); everyone else sees the rate type. */
-                    !readOnly && canChangeRate && sameCurrency ? (
+                    !readOnly && !rateLocked && canChangeRate && sameCurrency ? (
                       <ChangeRateMenu currency={currency} rateDate={fx.rateDate} choice={choice} onPick={pickChoice} />
                     ) : (
                       <span className="ml-auto"><RateTypeChip type={type} entered={entered} /></span>
                     )
-                  ) : readOnly ? (
+                  ) : readOnly || rateLocked ? (
                     <span className="ml-auto"><RateTypeChip type={type} /></span>
                   ) : (
                     <RateTypeToggle
@@ -765,7 +786,7 @@ export function POCurrencyConfigDialog({
                           : `No corporate rate set for ${currency}. Finance sets one in Currency & Exchange Rates.`
                   }
                 />
-                {entered && !readOnly && canChangeRate && (
+                {entered && !readOnly && !rateLocked && canChangeRate && (
                   <label className="flex items-center gap-2 text-[12px] text-slate-600">
                     <span className="shrink-0 tabular-nums">1 {currency} = {moneyPrefix(BASE_CURRENCY)}</span>
                     <input
@@ -781,6 +802,13 @@ export function POCurrencyConfigDialog({
                   <p className="flex items-start gap-1.5 text-[11px] text-amber-800 leading-relaxed">
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
                     This rate is {Math.abs(variance).toFixed(2)}% {variance > 0 ? "higher" : "lower"} than the daily market rate for {formatRateDate(fx.rateDate)}.
+                  </p>
+                )}
+                {/* More than 10% away: Save is disabled (3 Dec 2026). */}
+                {blocked && variance != null && (
+                  <p className="flex items-start gap-1.5 text-[11px] text-red-700 leading-relaxed" role="alert">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
+                    This rate is {Math.abs(variance).toFixed(2)}% {variance > 0 ? "higher" : "lower"} than the daily market rate for {formatRateDate(fx.rateDate)}. Rates more than {PO_RATE_BLOCK_LIMIT_PCT}% away can't be used.
                   </p>
                 )}
                 {needsReason && (
@@ -800,9 +828,24 @@ export function POCurrencyConfigDialog({
                 {/* Switched to the other rate type or a rate typed: optional
                     proof, as Partners attaches files (2 Dec 2026). */}
                 {needsReason && <RateAttachments files={attachments} onChange={setAttachments} />}
+                {rateLocked && !readOnly && (
+                  <p className="text-[11px] text-slate-500 leading-relaxed">The rate is locked. Unlock it to change the rate or currency.</p>
+                )}
                 </>
                 )}
               </section>
+            )}
+
+            {/* Lock this rate (3 Dec 2026): until the first receipt or bill
+                posts, whatever the PO's status; read-only after, saying why. */}
+            {foreign && sameCurrency && !fx.isBase && (
+              <RateLockSection
+                po={po}
+                frozen={lockFrozen}
+                canChange={canChangeRate && po.status !== "Cancelled" && !dirty}
+                onLock={() => setLockMode("lock")}
+                onUnlock={() => setLockMode("unlock")}
+              />
             )}
           </div>
 
@@ -840,6 +883,17 @@ export function POCurrencyConfigDialog({
           </div>
         </DialogContent>
       </Dialog>
+
+      <RateLockDialog
+        open={open && !!lockMode}
+        mode={lockMode ?? "lock"}
+        rateText={`${blockRateShort(fx.currency, fx.rate)} · ${poRateLabel(fx)} · ${formatRateDate(fx.rateDate)}`}
+        onCancel={() => setLockMode(null)}
+        onConfirm={(input) => {
+          setPORateLock(po.id, { locked: lockMode === "lock", ...input });
+          setLockMode(null);
+        }}
+      />
 
       {open && confirming && (
         <POCurrencyConfirmDialog

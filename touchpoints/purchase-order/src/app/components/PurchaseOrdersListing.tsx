@@ -85,8 +85,15 @@ const AVAILABLE_COLUMNS: ColumnDef[] = [
   { id: "currency",         label: "Currency",           minWidth: 264, sortable: true },
   { id: "status",           label: "Status",             minWidth: 170 },
   // The PO's total in its own currency, then in base (Mahreen, 27 Nov 2026, PO-5).
-  { id: "amount",           label: "Amount",             minWidth: 140, align: "right", sortable: true },
-  { id: "baseEquivalent",   label: "Base Equivalent",    minWidth: 160, align: "right", sortable: true },
+  // Header tooltips (3 Dec 2026), word for word.
+  {
+    id: "amount", label: "Amount", minWidth: 140, align: "right", sortable: true,
+    tooltip: "The total in this PO's own currency, as the vendor sees it. Use Base equivalent to compare or add up rows in different currencies.",
+  },
+  {
+    id: "baseEquivalent", label: "Base equivalent", minWidth: 170, align: "right", sortable: true,
+    tooltip: `This amount in your base currency (${BASE_CURRENCY}), so you can compare and total rows. Uses this PO's exchange rate. It's an estimate until the bill posts.`,
+  },
   { id: "orderedItems",     label: "Ordered Item(s)",    minWidth: 180, sortable: true },
   { id: "pointOfContact",   label: "Point of Contact",   minWidth: 170, sortable: true },
   { id: "location",         label: "Location",           minWidth: 160 },
@@ -1307,7 +1314,7 @@ export default function PurchaseOrdersListing({ initialTopTab }: PurchaseOrdersL
       case "currency":
         return (
           <span className="inline-flex whitespace-nowrap max-w-full" style={s.cellText}>
-            <CurrencyCodeCell code={item.currency ?? BASE_CURRENCY} title="The PO's currency, the vendor's. Amount is in it; Base Equivalent is in the base currency." />
+            <CurrencyCodeCell code={item.currency ?? BASE_CURRENCY} title="The PO's currency, the vendor's. Amount is in it; Base equivalent is in the base currency." />
           </span>
         );
       case "status":

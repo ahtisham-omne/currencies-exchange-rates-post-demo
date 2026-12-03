@@ -159,6 +159,37 @@ As for Partners and Vendor Invoicing, it lives in `src/embedding.ts`:
 - `layout/AppShell.tsx` hides the app's own sidebar.
 - `touchpoints/touchpoints.json` points at the new repo. The shell's Supply Chain Management links (`/supply-chain/purchase-orders`, …) are unchanged.
 
+## 6a. Feedback of 3 Dec 2026
+
+Product owner feedback on purchase orders. Paths are under `touchpoints/purchase-order/src/app/`.
+
+| Item | Status | Where |
+|---|---|---|
+| Every PO starts at the company's rate; vendors have no rate of their own | Already matched. A PO is stamped with the company rate type on its PO date (`currency/poFx.ts` `stampPoRate`, `COMPANY_RATE_TYPE`); nothing reads a vendor or group rate | — |
+| Change one PO's rate with a reason (permission) | Already matched (2 Dec 2026) | `components/currency/POCurrencyConfig.tsx` |
+| "Lock this rate" when the PO is created, reason and optional attachment | Built. The cart offers "Lock this rate" on each vendor in another currency (next to its subtotal, for a user with "Change a PO's exchange rate"). It asks for a reason and optional attachments, shows a green "Rate locked" tag with an × to undo it, and applies the lock to the PO made by that vendor's Create PO or by Create Purchase Orders | `components/CartPage.tsx`, `components/currency/RateLock.tsx` (`RateLockDialog`) |
+| Typed rate: warn at 5%, block over 10% | Fixed. 5% or more from the PO date's daily market rate warns (amber, as before). An entered rate more than 10% away shows a red line, "This rate is 22.55% higher than the daily market rate for Dec 09, 2024. Rates more than 10% away can't be used.", and Save is disabled. Switching to the corporate rate warns but is never blocked, because it isn't typed | `currency/poFx.ts` (`PO_RATE_VARIANCE_LIMIT_PCT` = 5, `PO_RATE_BLOCK_LIMIT_PCT` = 10), `POCurrencyConfig.tsx` |
+| Tooltips on the list's Amount and Base equivalent | Fixed. An info icon after each header, with the exact wording (base currency from the kit's `BASE_CURRENCY`). The header now reads "Base equivalent" | `components/PODataTable.tsx` (`ColumnDef.tooltip`), `components/PurchaseOrdersListing.tsx` |
+| Lock or unlock later, until the first receipt or bill posts | Built. See below | `currency/RateLock.tsx`, `POCurrencyConfig.tsx`, `components/poStore.ts` |
+| Lock applying to both receipt and bill | To decide: not built. The copy says "The receipt and bill use this PO's rate", and nothing downstream reads the lock yet | — |
+| Prepayment in the vendor's currency | Built. See below | `components/POSidebarSections.tsx`, `components/BrowsePaymentTermsModal.tsx` |
+
+**The rate lock.**
+- **Data.** `PurchaseOrderData.rateLock?: { locked, by, at, reason, attachments? }` (`PORateLock` in `currency/poFx.ts`). It is a field on the order, as SAP and Dynamics keep it, and is not part of a version's snapshot.
+- **Locking and unlocking.** `setPORateLock` in `poStore.ts` sets the field and adds a "Rate locked" or "Rate unlocked" change (exchange rate type) to the current version's history: the rate, then "Reason: …" and the number of attachments. It doesn't make a new version.
+- **Currency configuration.** A "Rate lock" section sits under Exchange rate: the "Rate locked" tag, "The receipt and bill use this PO's rate." and "Locked by … on … · Reason: …", or "Not locked. The receipt and bill each use the rate on their own date." Its action is "Lock this rate" or "Unlock rate". Locking asks for a reason with optional attachments; unlocking asks for a reason. It works in any status, including a confirmed PO whose configuration is otherwise read-only (the dialog says "Its rate can still be locked or unlocked until the first receipt or bill posts."). It needs the "Change a PO's exchange rate" permission, which now mentions locking, and it doesn't work on a cancelled PO. The action is hidden while the dialog has unsaved changes.
+- **When it stops.** Once the PO has a completed receiving doc, the section is read-only with "Receipt REC-000210 completed on Aug 19, 2024, so the rate lock can't be changed." (`rateLockFrozen`). The PO module has no bills of its own (Invoices & Payments is a placeholder), so the first completed receipt is the event it checks.
+- **While locked.** Change rate, the currency picker and Reset's rate part are off ("The rate is locked. Unlock it to change the rate or currency."). New versions keep the rate, with no Keep or Use today's choice (`recordPOVersion`, `versionRateOptions`). A revert keeps the locked rate.
+- **Order Summary.** Currency information shows the green "Rate locked" tag on the Exchange rate row, after the rate type chip (and after "Changed for this PO" if there is one). Its hover gives who, when, why, any attachments and "The receipt and bill use this rate."
+- **Demo data.** 395-9829 (po-7, Lucid, USD, Confirmed) is locked and can be unlocked. 395-9832 (po-10, BMW, EUR, Fully Received) is locked and read-only because its receipt completed.
+
+**Prepayments.**
+- A PO's prepayment is set by its payment term: a Prepayment ("Pre") term or a Split term with an upfront part.
+- Under such a term, Vendor Information › Payment Terms shows the prepayment in the PO's own currency, the vendor's, with its pill: "Prepayment (30%) ¥469,920 [JPY]". Under it: "Prepayments are in the vendor's currency (JPY), the same as the bill."
+- When the pay-from account is in another currency, it adds "Paid from 1010 · JPMorgan Operating (PKR), the amount is still stated in JPY."
+- The payment terms picker shows the same line on its Prepayment and Split tabs.
+- Demo: 395-9823 (po-2, Toyota, JPY) has the 30/70 split term.
+
 ## 7. Not in this step
 
 - **Purchase Requests** and the **contacts directory** keep the design's `$`. Requests estimate in USD from each item's USD list price (`listPriceUsd`); a request turned into a PO is converted to the vendor's currency (`PurchaseRequestDetail.tsx`).

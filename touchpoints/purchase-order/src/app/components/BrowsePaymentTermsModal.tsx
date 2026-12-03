@@ -79,6 +79,9 @@ interface BrowsePaymentTermsModalProps {
   selectedId?: string | null;
   /** Called when the user picks a term to apply. */
   onSelect: (term: PaymentTermPreset) => void;
+  /** The PO's currency, the vendor's (3 Dec 2026): a prepayment is in it,
+   *  the same as the bill, so Prepayment and Split say so. */
+  prepaymentCurrency?: string;
 }
 
 type PtSortBy = "name" | "vendorsApplied" | "duration" | "category";
@@ -90,6 +93,7 @@ export function BrowsePaymentTermsModal({
   onOpenChange,
   selectedId,
   onSelect,
+  prepaymentCurrency,
 }: BrowsePaymentTermsModalProps) {
   const [ptSearch, setPtSearch] = useState("");
   const [ptTypeFilters, setPtTypeFilters] = useState<PtTypeFilter>("net");
@@ -192,6 +196,11 @@ export function BrowsePaymentTermsModal({
         <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
           <div className="flex-1 min-w-0 flex flex-col overflow-hidden bg-white">
             <div className="shrink-0 bg-white border-b border-[#EEF2F6] px-5 pt-4 pb-3 space-y-3">
+              {prepaymentCurrency && (ptTypeFilters === "prepayment" || ptTypeFilters === "split") && (
+                <p className="text-[11px] text-slate-500">
+                  Prepayments are in the vendor's currency ({prepaymentCurrency.toUpperCase()}), the same as the bill.
+                </p>
+              )}
               <div className="flex items-center gap-3">
                 <div className="relative shrink-0">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />

@@ -7,7 +7,7 @@ import { getVendorContacts, CATALOG, isItemFulfillableByVendor } from "./catalog
 import { computePOPricing, lineAdjustmentsToPO, type POAdjustment, type LineOneTimeAdjustment } from "./poOrderPricing";
 import { BASE_CURRENCY, isBaseCurrency } from "@/app/currency/currencies";
 import { formatMoney, formatRate, rateSentence } from "@/app/currency/money";
-import { crossRate, localTodayIso, poFx, poRateLabel, roundTo, stampPoRate, vendorCurrency, type PORateChange } from "@/app/currency/poFx";
+import { crossRate, localTodayIso, poFx, poRateLabel, roundTo, stampPoRate, vendorCurrency, type PORateChange, type PORateLock } from "@/app/currency/poFx";
 import { RATE_TYPE_LABEL, midRateOn, rateOn, type RateType } from "@/app/currency/rates";
 import { getCompanyAccount, resolvePayFrom } from "@/app/currency/companyAccounts";
 
@@ -311,6 +311,11 @@ export interface PurchaseOrderData {
   /** Set by Change rate (2 Dec 2026): the rate was changed for this PO,
    *  with why, who and when. The PO shows "Changed for this PO". */
   rateChange?: PORateChange | null;
+  /** "Lock this rate" (3 Dec 2026): a field on the order, as SAP and
+   *  Dynamics keep it. Set when the PO is created or later, until the first
+   *  receipt completes or bill posts; who, when and why. Unlocked when null
+   *  or `locked: false`. */
+  rateLock?: PORateLock | null;
   /** "You pay": the currency the PO is settled in, the currency of its
    *  pay-from account (`payFromAccount`): the base currency unless a
    *  foreign-currency account is chosen. */
@@ -823,6 +828,42 @@ export function setPOCurrency(poId: string, next: POCurrencyChoice): void {
   notify();
 }
 
+/** Lock or unlock a PO's rate (3 Dec 2026). Not a new version: the lock is a
+ *  field on the order, recorded in the current version's history with who,
+ *  when and why. Callers check `rateLockFrozen` first. */
+export function setPORateLock(
+  poId: string,
+  next: { locked: boolean; reason: string; by?: string; attachments?: PORateLock["attachments"] },
+): void {
+  const po = purchaseOrders.get(poId);
+  if (!po) return;
+  const by = next.by ?? po.createdBy;
+  const at = new Date().toISOString();
+  const lock: PORateLock = {
+    locked: next.locked,
+    by,
+    at,
+    reason: next.reason.trim(),
+    ...(next.attachments?.length ? { attachments: next.attachments } : {}),
+  };
+  const fx = poFx(po);
+  const files = lock.attachments?.length ?? 0;
+  const change: POChangeRecord = {
+    id: `chg-${po.id}-lock-${Date.now()}`,
+    type: "exchange-rate-changed",
+    action: next.locked ? "Added" : "Removed",
+    subject: next.locked ? "Rate locked" : "Rate unlocked",
+    subjectDetail: `1 ${fx.currency} = ${formatRate(fx.rate)} ${BASE_CURRENCY}`,
+    detail: `Reason: ${lock.reason}${files ? ` · ${files} attachment${files === 1 ? "" : "s"}` : ""}`,
+    timestamp: new Date().toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" }),
+    user: by,
+  };
+  const current = po.currentVersion || 1;
+  const versions = (po.versions ?? []).map((v) => (v.version === current ? { ...v, changes: [...v.changes, change] } : v));
+  purchaseOrders.set(poId, { ...po, rateLock: lock, versions });
+  notify();
+}
+
 /** Restate a price written in USD (the design's seed data) in another
  *  currency, at the mid-market rate on a day. */
 function fromUsd(amount: number, code: string, isoDate: string): number {
@@ -940,7 +981,8 @@ export function recordPOVersion(
   // type, else of the PO's own type.
   // A rate changed for this PO with Change rate stays unless today's is
   // picked (2 Dec 2026).
-  const keepChanged = !!po.rateChange && (payload.rateChoice ?? "locked") === "locked";
+  // A locked rate (3 Dec 2026) always stays.
+  const keepChanged = !!po.rateLock?.locked || (!!po.rateChange && (payload.rateChoice ?? "locked") === "locked");
   const rateChange = poFx(po).isBase || keepChanged ? null : applyCurrentRate(po, todaysRateType(payload.rateChoice ?? "locked") ?? undefined);
   if (rateChange) {
     applyComputedTotals(po);
@@ -1137,9 +1179,13 @@ export function revertPOToVersion(poId: string, version: number, reason: string,
     appliedTo: a.appliedTo?.map((id) => revertIdMap.get(id) ?? id),
   }));
   po.shippingFee = source.snapshot.shippingFee;
-  restoreRateFields(po, source.snapshot);
-  // A restored version takes today's rate too (25 Nov 2026).
-  if (!poFx(po).isBase) applyCurrentRate(po, todaysRateType(rateChoice) ?? undefined);
+  // A locked rate stays as it is (3 Dec 2026): reverting brings back the
+  // version's lines, never another rate.
+  if (!po.rateLock?.locked) {
+    restoreRateFields(po, source.snapshot);
+    // A restored version takes today's rate too (25 Nov 2026).
+    if (!poFx(po).isBase) applyCurrentRate(po, todaysRateType(rateChoice) ?? undefined);
+  }
   applyComputedTotals(po);
 
   po.currentVersion = version;
@@ -2874,7 +2920,23 @@ function seedListingPOs(): void {
       applyCurrentRate(po);
       applyComputedTotals(po);
     }
-    purchaseOrders.set(id, initVersioning(po));
+    /* Demo (3 Dec 2026): Sent 395-9823 (po-2, Toyota, JPY) has a split term
+       with a prepayment, which is stated in the vendor's currency. */
+    if (id === "po-2") po.payment = { ...po.payment, paymentTerms: "30/70 Split: Production Start & Delivery" };
+    const seeded = initVersioning(po);
+    /* Demo (3 Dec 2026): a locked rate on Confirmed 395-9829 (po-7, Lucid,
+       USD), still unlockable as nothing is received; and on Fully Received 395-9832
+       po-10 (BMW, EUR), whose receipt completed, so its lock is read-only. */
+    if (id === "po-7" || id === "po-10") {
+      seeded.rateLock = {
+        locked: true,
+        by: "Ahtisham Ahmad",
+        at: `${seeded.confirmationDate ?? seeded.orderDate}T10:00:00.000Z`,
+        reason: id === "po-7" ? "Fixed price agreed with the vendor in USD for this order." : "Budget approved at this rate.",
+        ...(id === "po-7" ? { attachments: [{ name: "Lucid-rate-agreement.pdf", size: "182 KB", type: "application/pdf" }] } : {}),
+      };
+    }
+    purchaseOrders.set(id, seeded);
   }
 }
 
