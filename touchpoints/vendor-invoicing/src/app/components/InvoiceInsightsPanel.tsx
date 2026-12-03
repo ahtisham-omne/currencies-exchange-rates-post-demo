@@ -26,7 +26,7 @@ import {
 import type { Invoice } from '@/app/data/mockInvoices';
 import { BASE_CURRENCY } from '@/app/currency/currencies';
 import { formatCompactMoney } from '@/app/currency/money';
-import { toInvoiceBase } from '@/app/currency/invoiceFx';
+import { invoiceTotalBase, toInvoiceBase } from '@/app/currency/invoiceFx';
 import { palette } from '@/styles/tokens';
 import { highlightText } from '@/app/components/InvoiceDataTable';
 
@@ -250,7 +250,7 @@ function buildDelta(
 // labels the figures as base currency.
 const fmtMoney = (n: number) => formatCompactMoney(n, BASE_CURRENCY);
 
-const sum = (rows: Invoice[]) => rows.reduce((s, r) => s + toInvoiceBase(r, r.amount), 0);
+const sum = (rows: Invoice[]) => rows.reduce((s, r) => s + invoiceTotalBase(r), 0);
 const outstanding = (rows: Invoice[]) => rows.reduce((s, r) => s + toInvoiceBase(r, r.outstandingBalance), 0);
 // No "≈" on a KPI (Mahad, 2 Dec 2026, every module): totals stay in the
 // base currency, each invoice at its own rate, without an estimate mark.
@@ -352,7 +352,7 @@ export function computeInvoiceKpi(
     case 'top_vendor': {
       const byVendor = new Map<string, number>();
       for (const inv of invoicesInRange) {
-        byVendor.set(inv.vendor, (byVendor.get(inv.vendor) ?? 0) + toInvoiceBase(inv, inv.amount));
+        byVendor.set(inv.vendor, (byVendor.get(inv.vendor) ?? 0) + invoiceTotalBase(inv));
       }
       let top: { name: string; total: number } | null = null;
       byVendor.forEach((total, name) => {

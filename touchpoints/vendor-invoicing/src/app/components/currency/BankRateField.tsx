@@ -3,9 +3,10 @@ import { AlertCircle, AlertTriangle, Check, Info, Lock, RotateCcw } from 'lucide
 import { Label } from '@/app/components/ui/label';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/app/components/ui/tooltip';
 import { BASE_CURRENCY, isBaseCurrency } from '@/app/currency/currencies';
-import { formatMoney, formatRate, formatRateDate, moneyPrefix } from '@/app/currency/money';
+import { currencyDecimals, formatMoney, formatRate, formatRateDate, moneyPrefix, rateSentence } from '@/app/currency/money';
 import { localTodayIso } from '@/app/lib/dueBucket';
-import { dayRateOn, isThirdCurrency, pairRateText, rateGapPct, realizedFxOf, type CreditUsed, type SettledLine } from '@/app/currency/paymentRules';
+import { bankFeesInBase, bankTookAt, dayRateOn, isThirdCurrency, pairRateText, rateFromBankTook, rateGapPct, realizedFxOf, type CreditUsed, type SettledLine } from '@/app/currency/paymentRules';
+import { BANK_CHARGES_ACCOUNT_LABEL } from '@/app/data/glAccounts';
 import { DEFAULT_RATE_TYPE, RATE_TYPE_LABEL, toBase } from '@/app/currency/rates';
 import { signedVariance, varianceHex } from './CurrencyBlock';
 
@@ -152,11 +153,23 @@ export function BankRateField({
   className = '',
   paymentDate,
   filledWith,
+  amount,
+  fees,
+  onFeesChange,
 }: {
   label?: string;
   variant?: FieldVariant;
   /** The invoice's currency. */
   currency: string;
+  /** What the vendor receives, in `currency` (3 Dec 2026): with it, a second
+   *  field, "Amount the bank took" in the account's currency, linked to the
+   *  rate; typing either works out the other. */
+  amount?: number;
+  /** Bank fees as typed, in the account's currency (3 Dec 2026): optional,
+   *  posted to Bank Charges and left out of the gain or loss. Shown when
+   *  onFeesChange is given (or read-only with a value). */
+  fees?: string;
+  onFeesChange?: (text: string) => void;
   /** The pay-from account's currency: what the rate is in. */
   accountCurrency: string;
   /** The rate as typed. */
@@ -184,6 +197,28 @@ export function BankRateField({
   const fill = filledWith ?? rateFillText(paymentDate);
   const far = !invalid && (check === 'review' || check === 'blocked');
   const farText = `This rate is ${Math.abs(gap).toFixed(2)}% ${gap > 0 ? 'higher' : 'lower'} than the daily market rate${paymentDate ? ` for ${formatRateDate(paymentDate)}` : ''}.`;
+  // The amount the bank took, linked to the rate (3 Dec 2026). While it's
+  // being typed it keeps the user's text; otherwise it follows the rate.
+  const linked = amount != null && amount > 0.004;
+  const [tookText, setTookText] = React.useState<string | null>(null);
+  const plain = (n: number) => n.toFixed(currencyDecimals(acc));
+  const tookShown = tookText ?? (linked && rate != null ? plain(bankTookAt(amount!, rate)) : '');
+  const onTook = (text: string) => {
+    const t = text.replace(/[^\d.]/g, '');
+    setTookText(t);
+    const r = linked ? rateFromBankTook(amount!, Number(t)) : null;
+    if (r != null) onChange?.(String(r));
+  };
+  // Paying from a third currency, the account's currency to base sets the
+  // gain or loss (3 Dec 2026, as Dynamics shows both).
+  const third = isThirdCurrency(acc, cur);
+  const accToBase = third ? dayRateOn(acc, paymentDate ?? localTodayIso()) : null;
+  const feesNum = fees != null && fees.trim() !== '' ? Number(fees) : 0;
+  const showFees = !!onFeesChange || (readOnly && feesNum > 0);
+  const inputBox = (bad = false) =>
+    `${variant === 'form' ? 'mt-1' : 'mt-1.5'} h-10 w-full rounded-lg px-3 flex items-center gap-1 text-[13px] bg-white border ${
+      bad ? 'border-red-400 ring-2 ring-red-100' : 'border-border focus-within:border-primary focus-within:ring-1 focus-within:ring-primary/20'
+    }`;
   return (
     <div className={className}>
       <Label className={LABEL_CLASS[variant]} style={{ fontWeight: LABEL_WEIGHT[variant] }}>
@@ -265,6 +300,72 @@ export function BankRateField({
           </span>
         </p>
       )}
+      {third && accToBase != null && (
+        <p className="text-[11px] mt-1 leading-snug text-slate-500 tabular-nums">
+          {rateSentence(acc, accToBase)} (to base, sets the gain or loss)
+        </p>
+      )}
+      {linked && (
+        <div className="mt-2.5">
+          <Label className={LABEL_CLASS[variant]} style={{ fontWeight: LABEL_WEIGHT[variant] }}>
+            Amount the bank took
+          </Label>
+          {readOnly ? (
+            <div className={`${LOCKED} ${variant === 'form' ? 'mt-1' : 'mt-1.5'}`} aria-readonly="true">
+              <span className="tabular-nums text-foreground" style={{ fontWeight: 500 }}>{rate != null ? formatMoney(bankTookAt(amount!, rate), acc) : '—'}</span>
+              <Lock className="w-3.5 h-3.5 text-slate-300 shrink-0 ml-auto" />
+            </div>
+          ) : (
+            <div className={inputBox(tookText != null && rateFromBankTook(amount!, Number(tookText)) == null)}>
+              <span className="text-slate-500 whitespace-nowrap shrink-0">{moneyPrefix(acc).trim()}</span>
+              <input
+                inputMode="decimal"
+                aria-label={`Amount the bank took, in ${acc}`}
+                value={tookShown}
+                placeholder="Enter amount"
+                onChange={(e) => onTook(e.target.value)}
+                onBlur={() => setTookText(null)}
+                className="flex-1 min-w-0 bg-transparent outline-none tabular-nums text-slate-700"
+                style={{ fontWeight: 500 }}
+              />
+              <span className="text-[11px] text-slate-400 shrink-0">{acc}</span>
+            </div>
+          )}
+          <p className="text-[11px] mt-1 leading-snug text-slate-400">
+            For {formatMoney(amount!, cur)}, from your {acc} account. Enter the rate or the amount; the other is worked out.
+          </p>
+        </div>
+      )}
+      {showFees && (
+        <div className="mt-2.5">
+          <Label className={LABEL_CLASS[variant]} style={{ fontWeight: LABEL_WEIGHT[variant] }}>
+            Bank fees <span className="text-slate-400" style={{ fontWeight: 400 }}>(optional)</span>
+          </Label>
+          {readOnly ? (
+            <div className={`${LOCKED} ${variant === 'form' ? 'mt-1' : 'mt-1.5'}`} aria-readonly="true">
+              <span className="tabular-nums text-foreground" style={{ fontWeight: 500 }}>{formatMoney(feesNum, acc)}</span>
+              <Lock className="w-3.5 h-3.5 text-slate-300 shrink-0 ml-auto" />
+            </div>
+          ) : (
+            <div className={inputBox()}>
+              <span className="text-slate-500 whitespace-nowrap shrink-0">{moneyPrefix(acc).trim()}</span>
+              <input
+                inputMode="decimal"
+                aria-label={`Bank fees, in ${acc}`}
+                value={fees ?? ''}
+                placeholder="0.00"
+                onChange={(e) => onFeesChange?.(e.target.value.replace(/[^\d.]/g, ''))}
+                className="flex-1 min-w-0 bg-transparent outline-none tabular-nums text-slate-700"
+                style={{ fontWeight: 500 }}
+              />
+              <span className="text-[11px] text-slate-400 shrink-0">{acc}</span>
+            </div>
+          )}
+          <p className="text-[11px] mt-1 leading-snug text-slate-400">
+            What the bank charged for the transfer. Posts to {BANK_CHARGES_ACCOUNT_LABEL}, not to the currency gain or loss.
+          </p>
+        </div>
+      )}
     </div>
   );
 }
@@ -287,6 +388,9 @@ export interface BankRateFigures {
   bankRate: number | null;
   /** No invoice is settled (a prepayment): only what the bank took. */
   noInvoices?: boolean;
+  /** Bank fees (3 Dec 2026), in the account's currency and in base: their
+   *  own line, never in the gain or loss. */
+  fees?: { amount: number; base: number; currency: string };
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -304,6 +408,7 @@ export function bankRateFigures({
   dayRate,
   bankRate,
   paymentDate,
+  fees = 0,
 }: {
   currency: string;
   accountCurrency: string;
@@ -313,6 +418,8 @@ export function bankRateFigures({
   dayRate: number;
   bankRate: number | null;
   paymentDate: string;
+  /** Bank fees, in the account's currency (3 Dec 2026). */
+  fees?: number;
 }): BankRateFigures {
   const atOurRate = toBase(cash, dayRate);
   const third = isThirdCurrency(accountCurrency, currency);
@@ -330,6 +437,7 @@ export function bankRateFigures({
     invoiceRate: rates.length === 1 ? rates[0] : null,
     bankRate,
     noInvoices: lines.length === 0,
+    ...(fees > 0.004 ? { fees: { amount: r2(fees), base: bankFeesInBase(fees, accountCurrency, paymentDate), currency: accountCurrency.toUpperCase() } } : {}),
   };
 }
 
@@ -347,6 +455,9 @@ export function addBankRateFigures(list: BankRateFigures[]): BankRateFigures {
     invoiceRate: rates.length === 1 ? rates[0] : null,
     bankRate: list[0]?.bankRate ?? null,
     noInvoices: list.every((f) => f.noInvoices),
+    ...(list.some((f) => f.fees)
+      ? { fees: { amount: sum((f) => f.fees?.amount ?? 0), base: sum((f) => f.fees?.base ?? 0), currency: list.find((f) => f.fees)!.fees!.currency } }
+      : {}),
   };
 }
 
@@ -361,6 +472,7 @@ export function BankRateBreakdown({
   accountCurrency,
   figures,
   prepaidNote = false,
+  poLock = null,
   className = '',
 }: {
   currency: string;
@@ -368,9 +480,13 @@ export function BankRateBreakdown({
   figures: BankRateFigures;
   /** A settled invoice had a prepayment applied. */
   prepaidNote?: boolean;
+  /** The settled invoices came from a PO with a locked rate (3 Dec 2026):
+   *  the rows read "PO's locked rate" and "Bank's rate". The lock doesn't
+   *  change the payment: the bank's rate still sets its gain or loss. */
+  poLock?: { poNumber: string; rate: number } | null;
   className?: string;
 }) {
-  const { carried, credit, cost, accountTook, invoiceRate, bankRate, noInvoices } = figures;
+  const { carried, credit, cost, accountTook, invoiceRate, bankRate, noInvoices, fees } = figures;
   const third = !isBaseCurrency(accountCurrency) && accountCurrency.toUpperCase() !== currency.toUpperCase();
   const fx = r2(carried - credit - cost);
   const kind = Math.abs(fx) < 0.005 ? 'none' : fx > 0 ? 'gain' : 'loss';
@@ -386,7 +502,18 @@ export function BankRateBreakdown({
     <div className={`rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2.5 space-y-2 ${className}`}>
       {!noInvoices && (
         <Row
-          label={invoiceRate != null ? `Invoice at its rate · 1 ${cur} = ${rateFigure(invoiceRate, BASE_CURRENCY)}` : 'Invoices at their own rates'}
+          label={
+            poLock ? (
+              <>
+                PO's locked rate · 1 {cur} = {rateFigure(poLock.rate, BASE_CURRENCY)}
+                <span className="block text-[10.5px] text-slate-400">The invoice took {poLock.poNumber}'s locked rate</span>
+              </>
+            ) : invoiceRate != null ? (
+              `Invoice at its rate · 1 ${cur} = ${rateFigure(invoiceRate, BASE_CURRENCY)}`
+            ) : (
+              'Invoices at their own rates'
+            )
+          }
           value={formatMoney(carried, BASE_CURRENCY)}
         />
       )}
@@ -394,7 +521,7 @@ export function BankRateBreakdown({
       <Row
         label={
           <>
-            {noInvoices ? 'Payment' : "Payment at the bank's rate"}
+            {noInvoices ? 'Payment' : poLock ? "Bank's rate" : "Payment at the bank's rate"}
             {bankRateText ? ` · ${bankRateText}` : ''}
             {/* A third currency: what the bank took, in the account's currency. */}
             {third && accountTook != null && <span className="block text-[10.5px] text-slate-400">The bank took {formatMoney(accountTook, accountCurrency)}</span>}
@@ -402,6 +529,18 @@ export function BankRateBreakdown({
         }
         value={bankRate != null ? formatMoney(cost, BASE_CURRENCY) : '—'}
       />
+      {/* Bank fees: their own line and account, outside the gain or loss (3 Dec 2026). */}
+      {fees && (
+        <Row
+          label={
+            <>
+              Bank fees · posts to {BANK_CHARGES_ACCOUNT_LABEL}
+              {!isBaseCurrency(fees.currency) && <span className="block text-[10.5px] text-slate-400">{formatMoney(fees.amount, fees.currency)}</span>}
+            </>
+          }
+          value={formatMoney(fees.base, BASE_CURRENCY)}
+        />
+      )}
       {!noInvoices && bankRate != null && (
         <div className="pt-2 border-t border-slate-200">
           <p className="text-[12px] tabular-nums" style={{ fontWeight: 700, color: kind === 'none' ? '#334155' : varianceHex(fx) }}>
@@ -411,6 +550,9 @@ export function BankRateBreakdown({
             <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
               This payment cost {kind === 'loss' ? 'more' : 'less'} in your base currency than the invoice.
             </p>
+          )}
+          {poLock && (
+            <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">A locked PO doesn't change the payment: the bank's rate sets what it costs.</p>
           )}
           {prepaidNote && (
             <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">The prepaid part keeps the prepayment's rate, so it has no gain or loss.</p>
@@ -430,4 +572,18 @@ export function SameCurrencyNote({ className = '' }: { className?: string }) {
       <span>Same currency as the invoice. No conversion needed.</span>
     </div>
   );
+}
+
+/** The settled invoices' PO lock (3 Dec 2026), when every one came from a
+ *  PO with a locked rate and they share it; null otherwise. */
+export function sharedPoLock(
+  invoices: { poRateLock?: { poNumber: string; rate: number } | null }[],
+): { poNumber: string; rate: number } | null {
+  if (invoices.length === 0) return null;
+  const locks = invoices.map((i) => i.poRateLock ?? null);
+  if (locks.some((l) => !l)) return null;
+  const first = locks[0]!;
+  if (locks.some((l) => Math.abs(l!.rate - first.rate) > 1e-9)) return null;
+  const pos = Array.from(new Set(locks.map((l) => l!.poNumber)));
+  return { poNumber: pos.join(', '), rate: first.rate };
 }

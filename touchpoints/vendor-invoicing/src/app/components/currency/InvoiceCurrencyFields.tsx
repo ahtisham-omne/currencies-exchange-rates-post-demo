@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { RATE_CHANGE_BLOCK_PCT, rateChangeCheck } from './changeRate';
 import { AlertCircle, CalendarClock, Check, ChevronDown, Info, Lock, RotateCcw, TrendingDown, TrendingUp } from 'lucide-react';
 import { Label } from '@/app/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/app/components/ui/popover';
@@ -254,7 +255,6 @@ export function InvoiceExchangeRateField({
   error,
   po,
   canEdit = true,
-  limitPct = null,
 }: {
   currency: string;
   rateType: RateType;
@@ -274,18 +274,15 @@ export function InvoiceExchangeRateField({
   po?: { poNumber: string; rate: number; date: string } | null;
   /** Settings › Permissions: whether the acting role may change the rate. */
   canEdit?: boolean;
-  /** …and how far, in percent either side of the table's rate (null: no limit). */
-  limitPct?: number | null;
 }) {
   const isBase = currency === BASE_CURRENCY;
   const corporate = rateType === 'corporate';
   const day = formatRateDate(quote.date);
   const edited = corporate && typed != null && typed.trim() !== '' && Number(typed) !== quote.rate;
-  // A typed rate past the role's limit (only when there is a table rate to measure from).
+  // A typed rate more than 10% from the day's daily market rate (3 Dec 2026,
+  // changeRate.ts; it replaced the per-role limit).
   const typedNum = typed != null && typed.trim() !== '' ? Number(typed) : null;
-  const overLimit =
-    corporate && canEdit && limitPct != null && quote.rate != null && typedNum != null && typedNum > 0 &&
-    Math.abs(((typedNum - quote.rate) / quote.rate) * 100) > limitPct + 1e-9;
+  const overLimit = corporate && canEdit && rateChangeCheck(typedNum, midQuote.rate).level === 'block';
   // No corporate rate on file and the role can't type one: the field can't be filled here.
   const blockedNoRate = corporate && !canEdit && quote.rate == null;
 
@@ -384,10 +381,10 @@ export function InvoiceExchangeRateField({
         </Tooltip>
       )}
       <div className="text-[11px] mt-1 flex items-center gap-1.5 min-w-0">
-        {overLimit && limitPct != null ? (
+        {overLimit ? (
           <span className="flex items-center gap-1 text-red-500 truncate" style={{ fontWeight: 500 }}>
             <AlertCircle className="w-3 h-3 shrink-0" />
-            More than ±{limitPct}% from the corporate rate, your limit.
+            More than {RATE_CHANGE_BLOCK_PCT}% from the daily market rate.
           </span>
         ) : blockedNoRate ? (
           <span className="flex items-center gap-1 text-red-500 truncate" style={{ fontWeight: 500 }}>

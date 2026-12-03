@@ -40,7 +40,7 @@ import { BASE_CURRENCY, getCurrency, isBaseCurrency } from '@/app/currency/curre
 import { rateOn, toBase } from '@/app/currency/rates';
 import { localTodayIso } from '@/app/lib/dueBucket';
 import { formatCompactMoney, formatMoney } from '@/app/currency/money';
-import { invoiceBaseEquivalent, invoiceFx, toInvoiceBase, todayFx, toTodayBase } from '@/app/currency/invoiceFx';
+import { invoiceBaseEquivalent, invoiceFx, prepaidSplitBase, toInvoiceBase, todayFx, toTodayBase } from '@/app/currency/invoiceFx';
 import { vendorCurrencyOf } from '@/app/currency/vendorCurrency';
 import { PaymentTermDetailsModal } from '@/app/components/PaymentTermDetailsModal';
 import {
@@ -1614,6 +1614,9 @@ function renderPaymentTerms(row: Invoice, searchQuery?: string): ReactNode {
 /* ─── Column definitions ─── */
 /** Header tooltip for an invoice's amount columns. */
 const INVOICE_MONEY_TOOLTIP = `The invoice's own amount, in its currency. Sorting and filters use ${BASE_CURRENCY} at today's rate.`;
+/** The invoice list's Amount header (product owner, 3 Dec 2026, exact wording). */
+export const INVOICE_AMOUNT_TOOLTIP =
+  "The total in this invoice's own currency, as the vendor billed it. Use Base equivalent to compare or add up rows in different currencies.";
 /** Header tooltip for the base-currency estimate beside it (Nophil item 8). */
 export const TODAY_BASE_TOOLTIP = "An estimate in your base currency at today's rate. The amount the invoice is paid at can differ.";
 
@@ -1639,9 +1642,10 @@ export function TodayBaseCell({ value, currency, searchQuery }: { value: number;
 /** The text the estimate cell prints, for the table search. */
 export const todayBaseText = (value: number, currency: string) => formatMoney(toTodayBase(currency, value), BASE_CURRENCY);
 
-/** Header tooltip for the invoice list's Base Equivalent (27 Nov 2026, 6a). */
-export const INVOICE_BASE_TOOLTIP =
-  "In your base currency. A posted invoice shows its fixed amount at its own rate. One not posted yet shows an estimate at today's rate, in grey.";
+/** Header tooltip for the invoice list's Base equivalent (product owner,
+ *  3 Dec 2026, exact wording; it keeps "Drafts show ≈" though the cell
+ *  itself wears no ≈ after the exchange icon, R21). */
+export const INVOICE_BASE_TOOLTIP = `This amount in your base currency (${BASE_CURRENCY}), so you can compare and total rows. Uses the rate for the invoice's posting date. Drafts show ≈ until the invoice posts.`;
 
 /** An invoice's base equivalent (Mahreen, 27 Nov 2026, 6a): a posted
  *  invoice's fixed base amount at its own rate; an unposted one (Pending
@@ -1658,6 +1662,11 @@ export function InvoiceBaseCell({ invoice, searchQuery }: { invoice: Invoice; se
   // A draft's base is an estimate at today's rate, a posted invoice's fixed;
   // both in black (Mahad, 2 Dec 2026: no grey on converted amounts). No "≈" after the exchange icon, anywhere (Mahad,
   // 1 Dec 2026, again 2 Dec 2026). The hover reads "From $49,316.00 USD".
+  // A posted bill with a prepayment: the prepaid part keeps the
+  // prepayment's rate, the rest takes the posting date's (IFRIC 22).
+  const split = !estimate && invoice.appliedPrepayments?.length
+    ? prepaidSplitBase(invoice.amount, invoiceFx(invoice).rate, invoice.appliedPrepayments)
+    : null;
   return (
     <BaseMoney
       value={invoice.amount}
@@ -1665,6 +1674,12 @@ export function InvoiceBaseCell({ invoice, searchQuery }: { invoice: Invoice; se
       fx={estimate ? todayFx(code) : invoiceFx(invoice)}
       role="From"
       className="text-foreground whitespace-nowrap"
+      baseValue={split && split.prepaid > 0.004 ? base : undefined}
+      note={
+        split && split.prepaid > 0.004
+          ? `The prepaid ${formatMoney(split.prepaid, code)} keeps its prepayment's rate (${formatMoney(split.prepaidBase, BASE_CURRENCY)}); the rest is at this rate.`
+          : undefined
+      }
     >
       {highlightAmount(formatMoney(base, BASE_CURRENCY), searchQuery)}
     </BaseMoney>
@@ -1919,7 +1934,7 @@ export const INVOICE_COLUMNS: ColumnDef<Invoice>[] = [
   {
     key: 'amount',
     label: 'Amount',
-    tooltip: INVOICE_MONEY_TOOLTIP,
+    tooltip: INVOICE_AMOUNT_TOOLTIP,
     minWidth: 120,
     defaultWidth: 160,
     sortable: true,

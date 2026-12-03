@@ -8,6 +8,8 @@ import { formatMoney, formatRate, formatRateDate, formatRateShort, moneyPrefix, 
 import { localTodayIso } from '@/app/lib/dueBucket';
 import { RATES_READ_ON, RATE_PROVIDER, RATE_TYPE_LABEL, corporateRateOn, rateOn, toBase, type RateQuote, type RateType } from '@/app/currency/rates';
 import { fxVarianceOf, gainLossOf, type FxVariance, type LockedPrepayment, type ReceiptValue } from '@/app/currency/fxVariance';
+import { sameCurrencyMessage } from '@/app/currency/invoiceFx';
+import { FX_GAIN_LOSS_ACCOUNT_LABEL, FX_VARIANCE_ACCOUNT_LABEL } from '@/app/data/glAccounts';
 import { eligiblePayFromId, payFromAccountsFor } from '@/app/currency/payFrom';
 import { PayFromAccountPicker } from './PayFromAccountPicker';
 import { CompareRatesLink } from './CompareRates';
@@ -17,12 +19,13 @@ import type { PayFromAccount } from '@/app/data/mockPayments';
 import { CurrencyFlag } from './CurrencyChip';
 import { linkProvider } from './ProviderLink';
 import { CurrencyPicker, PoRateCompare, RateTypeToggle, type CurrencySource } from './InvoiceCurrencyFields';
-import { COMPANY_RATE_TYPE, INVOICE_ACTOR, OTHER_RATE_TYPE, docRateQuote, rateLabel, type InvoiceRateChange } from './changeRate';
+import { COMPANY_RATE_TYPE, INVOICE_ACTOR, OTHER_RATE_TYPE, RATE_CHANGE_BLOCK_PCT, docRateQuote, rateChangeCheck, rateLabel, type InvoicePoRateLock, type InvoiceRateChange } from './changeRate';
 import { RateAttachments, type RateAttachment } from './RateAttachments';
 import { accountDayRateOn } from '@/app/currency/paymentRules';
 import {
   ChangedRateTag,
   CurrencyBlock,
+  PoLockedRateTag,
   INVOICE_FX_VARIANCE_TITLE,
   RateTypeChip,
   shortBaseRate,
@@ -47,12 +50,14 @@ export { RateTypeChip } from './CurrencyBlock';
  *    (currency/payFrom.ts). "Base equivalent" is always shown: an estimate at
  *    the invoice rate; the payment records what the bank took.
  *  - "Exchange rate": daily market (read-only) or corporate (typed if the role may
- *    change an invoice's rate, within its ± limit; Settings, Permissions), on
+ *    change an invoice's rate, Settings, Permissions; it warns from 5% off the
+ *    daily market rate and is blocked past 10%), on
  *    the posting date (the module default). No lock on the rate (25 Nov
  *    2026); the configuration is read-only once the invoice posts.
  *  - "FX variance": receiving booked the goods at the receiving-date rate,
- *    the invoice converts them at the posting-date rate; the gap posts to FX
- *    Gain (+) or FX Loss (−) (currency/fxVariance.ts).
+ *    the invoice converts them at the posting-date rate; the gap posts to
+ *    5215 Receipt-to-bill FX variance, its own account apart from a
+ *    payment's gain or loss (currency/fxVariance.ts, 3 Dec 2026).
  * On the create and edit screen the dialog edits the form's currency, rate
  * and account (Save writes them back). On a saved invoice it is read-only,
  * and Edit Invoice is the way to change it while the invoice allows edits. */
@@ -134,6 +139,8 @@ export interface InvoiceCurrencyBlockProps {
   rateEdited?: boolean;
   /** Change rate (2 Dec 2026): "Changed for this invoice". */
   rateChange?: InvoiceRateChange | null;
+  /** The bill takes its PO's locked rate (3 Dec 2026): "Locked on PO-xxxx". */
+  poLock?: InvoicePoRateLock | null;
   /** The rate difference on received goods, at this rate. */
   variance?: FxVariance | null;
   /** The invoice has posted. The block shows no lock (25 Nov 2026). */
@@ -151,6 +158,21 @@ export interface InvoiceCurrencyBlockProps {
 
 /** The Changed for this invoice hover: who changed the rate, when, from
  *  what, and why (2 Dec 2026). */
+/** The Locked on PO hover: the PO's rate, who locked it, when and why (3 Dec 2026). */
+export function poLockTip(lock: InvoicePoRateLock, currency: string): React.ReactNode {
+  return (
+    <span className="block space-y-1">
+      <span className="block">
+        This bill uses {lock.poNumber}'s rate, 1 {currency} = {shortBaseRate(lock.rate)} from {formatRateDate(lock.rateDate)}. It can't be changed on the bill.
+      </span>
+      <span className="block">
+        Locked by {lock.by} on {formatRateDate(lock.at)}.
+      </span>
+      <span className="block">Reason: {lock.reason}</span>
+    </span>
+  );
+}
+
 export function changeTip(change: InvoiceRateChange): React.ReactNode {
   return (
     <span className="block space-y-1">
@@ -244,6 +266,7 @@ export function InvoiceCurrencyBlock({
   rateMissing,
   rateEdited,
   rateChange,
+  poLock = null,
   variance,
   payFrom,
   vendorInvoiceNumber,
@@ -290,7 +313,9 @@ export function InvoiceCurrencyBlock({
     rows.push({ label: 'You pay', code: payCode, amount: r2(rest * accountDayRateOn(code, payCode, localTodayIso())), approx: true });
   }
   const corporate = rateType === 'corporate' && rateDate ? corporateRateOn(code, rateDate) : undefined;
-  const rateTip = rateEdited
+  const rateTip = poLock
+    ? `Locked on ${poLock.poNumber}: the PO date's rate, ${formatRateDate(poLock.rateDate)}`
+    : rateEdited
     ? `Entered on this invoice (${formatRateDate(rateDate)}, the ${dateLabel ?? 'posting date'})`
     : rateType === 'mid'
       ? `The daily market rate on ${formatRateDate(rateDate)}, the ${dateLabel ?? 'posting date'} · ${RATE_PROVIDER}`
@@ -303,8 +328,14 @@ export function InvoiceCurrencyBlock({
       currency={code}
       rateType={pending ? null : rateType}
       rateTip={rateTip}
-      rateEntered={!!rateEdited}
-      rateTag={!pending && rateChange ? <ChangedRateTag tip={changeTip(rateChange)} /> : null}
+      rateEntered={!!rateEdited && !poLock}
+      rateTag={
+        !pending && poLock ? (
+          <PoLockedRateTag poNumber={poLock.poNumber} tip={poLockTip(poLock, code)} />
+        ) : !pending && rateChange ? (
+          <ChangedRateTag tip={changeTip(rateChange)} />
+        ) : null
+      }
       rows={rows}
       variance={variance ? { amount: variance.amount, title: varianceRatesText(variance, dateLabel), tip: INVOICE_FX_VARIANCE_TITLE } : null}
       rate={
@@ -312,7 +343,9 @@ export function InvoiceCurrencyBlock({
           ? { rate: null, pendingText: 'Set when paid' }
           : rateMissing
             ? { rate: null, pendingText: 'No corporate rate for this date' }
-            : { rate, qualifier: rateNotReadYet(rateDate) && !rateEdited ? futureRateNote(rateDate!) : qualifier ?? dateLabel }
+            : poLock
+              ? { rate, qualifier: `PO date ${formatRateDate(poLock.rateDate)}` }
+              : { rate, qualifier: rateNotReadYet(rateDate) && !rateEdited ? futureRateNote(rateDate!) : qualifier ?? dateLabel }
       }
       onViewConfig={onViewConfig}
     />
@@ -456,7 +489,11 @@ export function VarianceCard({
       </div>
       {children}
       <p className="text-[11px] text-slate-500 leading-relaxed mt-1.5">
-        {k === 'gain' ? 'You pay less in the base currency: a gain. Posts to FX Gain.' : k === 'loss' ? 'You pay more in the base currency: a loss. Posts to FX Loss.' : 'No difference, so nothing posts.'}
+        {k === 'gain'
+          ? `You pay less in the base currency: a gain. Posts to ${FX_GAIN_LOSS_ACCOUNT_LABEL}.`
+          : k === 'loss'
+            ? `You pay more in the base currency: a loss. Posts to ${FX_GAIN_LOSS_ACCOUNT_LABEL}.`
+            : 'No difference, so nothing posts.'}
       </p>
     </div>
   );
@@ -502,9 +539,9 @@ export interface InvoiceCurrencyConfigDialogProps {
   receipts?: ReceiptValue[];
   /** Prepayments applied, each at its locked rate. */
   prepayments?: LockedPrepayment[];
-  /** Settings › Permissions: whether the acting role may change the rate, and how far. */
+  /** Settings › Permissions: whether the acting role may change the rate
+   *  (how far is the same for everyone: changeRate.ts, 5% / 10%). */
   canEditRate: boolean;
-  limitPct: number | null;
   /** A saved invoice: nothing changes here. */
   readOnly?: boolean;
   /** The saved invoice's rate (read-only mode). */
@@ -518,6 +555,9 @@ export interface InvoiceCurrencyConfigDialogProps {
   onEdit?: () => void;
   /** Change rate (2 Dec 2026): the invoice's change, if any. */
   rateChange?: InvoiceRateChange | null;
+  /** The bill's source PO has its rate locked (3 Dec 2026): the bill takes
+   *  the PO's rate, read-only, tagged "Locked on PO-xxxx". */
+  poLock?: InvoicePoRateLock | null;
   /** Editable: write the choice back to the form. `rateChanged` is false
    *  when only the account changed (an edited invoice then keeps its rate).
    *  `rateChange`: Change rate's, null to clear it, undefined to keep it. */
@@ -541,7 +581,6 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
     receipts = [],
     prepayments = [],
     canEditRate,
-    limitPct,
     readOnly = false,
     savedRate,
     posted = false,
@@ -549,6 +588,7 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
     onEdit,
     onSave,
     rateChange: savedChange = null,
+    poLock = null,
   } = props;
 
   const [currency, setCurrency] = React.useState(value.currency);
@@ -574,6 +614,15 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
 
   const foreign = !isBaseCurrency(currency);
   const currencyChanged = currency !== value.currency;
+  // A bill from a PO whose rate is locked takes the PO's rate; nothing about
+  // the rate (or the currency it is for) changes here (3 Dec 2026).
+  const poLocked = !!poLock && foreign && !pending && !currencyChanged;
+  // A bill and the prepayments and pre-invoices applied to it are in one
+  // currency (3 Dec 2026, as Sage Intacct and NetSuite enforce): with any
+  // applied, another currency can't be saved.
+  const currencyBlocked = !readOnly && currencyChanged && !pending && prepayments.length > 0
+    ? sameCurrencyMessage(currency, prepayments.map((p) => p.paid?.currency ?? value.currency))
+    : null;
   const sameRateChoice = !currencyChanged && rateType === value.rateType && (typed ?? null) === (value.typedRate ?? null);
   const useHeld = !readOnly && !!heldRate && sameRateChoice && !releaseHeld;
   // A posting date after today (2 Dec 2026): its rate isn't read yet, so the
@@ -581,7 +630,7 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
   // changes. It's not a Change rate: no reason, no "Changed" tag, and anyone
   // editing the invoice can enter it. Still open for Eli: whether a future
   // posting date is allowed at all.
-  const futureDay = !readOnly && foreign && !pending && !useHeld && rateNotReadYet(rateDay);
+  const futureDay = !readOnly && foreign && !pending && !useHeld && !poLocked && rateNotReadYet(rateDay);
   /** Today's rate of the company's type: a future day's quote is today's. */
   const todaysRateText = (code: string) => {
     const r = docRateQuote(code, rateDay, COMPANY_RATE_TYPE).rate;
@@ -594,14 +643,18 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
     ? savedRate.rate
     : !foreign
       ? 1
+      : poLocked && poLock
+        ? poLock.rate
       : useHeld && heldRate
         ? heldRate.rate
         : rateType === 'corporate' && typed != null
           ? typedNum != null && typedNum > 0 ? typedNum : null
           : quote.rate;
-  const draftType: RateType = readOnly && savedRate ? savedRate.rateType : useHeld && heldRate ? heldRate.rateType : rateType;
-  const draftDate = readOnly && savedRate ? savedRate.rateDate : useHeld && heldRate ? heldRate.rateDate : rateDay;
-  const edited = readOnly
+  const draftType: RateType = poLocked ? 'mid' : readOnly && savedRate ? savedRate.rateType : useHeld && heldRate ? heldRate.rateType : rateType;
+  const draftDate = poLocked && poLock ? poLock.rateDate : readOnly && savedRate ? savedRate.rateDate : useHeld && heldRate ? heldRate.rateDate : rateDay;
+  const edited = poLocked
+    ? false
+    : readOnly
     ? !!savedRate?.edited
     : useHeld
       ? !!heldRate?.edited
@@ -640,17 +693,22 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
   const dirty = !readOnly && (rateChanged || accountChanged);
 
   // Change rate against what the invoice has: anything but the company rate
-  // is a change for this invoice, which needs a reason and warns past the
-  // role's limit from the day's daily market rate.
+  // is a change for this invoice, which needs a reason, warns from 5% off
+  // the day's daily market rate and is blocked past 10%.
   const entered = rateType === 'corporate' && typed != null;
-  const rateDirty = !readOnly && !pending && foreign && rateChanged && !currencyChanged;
-  const changedDraft = futureDay ? false : rateDirty ? entered || rateType !== COMPANY_RATE_TYPE : !!savedChange;
+  const rateDirty = !readOnly && !pending && foreign && rateChanged && !currencyChanged && !poLocked;
+  const changedDraft = futureDay || poLocked ? false : rateDirty ? entered || rateType !== COMPANY_RATE_TYPE : !!savedChange;
   const needsReason = rateDirty && changedDraft;
   const midOnDay = foreign ? rateOn(currency, draftDate, 'mid').rate : null;
   // A future day's daily market rate is today's, so this also checks an
   // entered rate for a future posting date against today's.
   const variancePct = (changedDraft || futureDay) && draftRate != null && midOnDay ? ((draftRate - midOnDay) / midOnDay) * 100 : null;
-  const pastLimit = variancePct != null && limitPct != null && Math.abs(variancePct) > limitPct + 1e-9;
+  // 5% / 10% (3 Dec 2026): a changed rate warns from 5% off the day's daily
+  // market rate and can't be saved past 10%; a future day's entered rate
+  // only warns.
+  const limitCheck = rateChangeCheck(variancePct != null ? draftRate : null, midOnDay, { blocks: !futureDay });
+  const pastLimit = limitCheck.level !== 'ok';
+  const overLimit = rateDirty && limitCheck.level === 'block';
   const choice: RateChoice = entered ? 'entered' : rateType === COMPANY_RATE_TYPE ? 'company' : 'other';
   const pickChoice = (c: RateChoice) => {
     setReleaseHeld(true);
@@ -670,7 +728,7 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
       ? Number(value.typedRate)
       : docRateQuote(value.currency, rateDay, value.rateType).rate) ??
     0;
-  const canSave = dirty && !missing && !blockedNoRate && typedOk && (!needsReason || reason.trim() !== '');
+  const canSave = dirty && !missing && !blockedNoRate && typedOk && !overLimit && !currencyBlocked && (!needsReason || reason.trim() !== '');
 
   const save = () => {
     if (readOnly || !dirty) {
@@ -716,8 +774,9 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
   // Ahtisham Ahmad · In effect since Apr 01, 2026" (Mahreen, 2026-11-20: the person, not
   // "Finance's corporate rate").
   const corporate = draftType === 'corporate' ? corporateRateOn(currency, draftDate) : undefined;
-  const rateSource =
-    draftType === 'mid'
+  const rateSource = poLocked && poLock
+    ? `Locked on ${poLock.poNumber} · ${RATE_PROVIDER}`
+    : draftType === 'mid'
       ? RATE_PROVIDER
       : edited
         ? 'Entered on this invoice'
@@ -726,9 +785,9 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
           : readOnly
             ? savedRate?.source ?? 'Corporate rate'
             : `No corporate rate for ${currency} on ${formatRateDate(draftDate)}`;
-  const poCompare = po && !currencyChanged && draftRate != null && !pending ? po : null;
+  const poCompare = po && !currencyChanged && draftRate != null && !pending && !poLocked ? po : null;
   // The rate kept on an edit, from before the date changed.
-  const keptFromEarlier = useHeld && heldRate != null && heldRate.rateDate !== rateDay;
+  const keptFromEarlier = !poLocked && useHeld && heldRate != null && heldRate.rateDate !== rateDay;
   // The configuration is read-only once the invoice posts; the rate itself
   // shows no lock (25 Nov 2026).
   const description = posted
@@ -751,7 +810,7 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
         : `Changed from ${vendorDefault}, the vendor's currency.`;
   // "Read on Nov 25, 2026" / "Effective from Apr 1, 2026" (25 Nov 2026: not
   // "Rate on posting date: …"; 27 Nov 2026: no time of day).
-  const rateDateLine = rateAsOfLine(draftType, draftDate, rateOn(currency, draftDate, 'corporate').effectiveDate, edited);
+  const rateDateLine = poLocked && poLock ? `PO date ${formatRateDate(poLock.rateDate)}` : rateAsOfLine(draftType, draftDate, rateOn(currency, draftDate, 'corporate').effectiveDate, edited);
 
   // Receiving's side of the variance (Mahreen, 27 Nov 2026, 6c): one row per
   // receipt with its date, number, rate and amount in base (2 Dec 2026),
@@ -823,6 +882,8 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
               side={
                 readOnly ? (
                   <LockedCurrency code={currency} note="The currency this invoice was entered in. Edit the invoice to change it." />
+                ) : poLocked && poLock ? (
+                  <LockedCurrency code={currency} note={`${poLock.poNumber}'s rate is locked, so the bill stays in ${currency}, the PO's currency.`} />
                 ) : (
                   <CurrencyPicker
                     value={currency}
@@ -839,7 +900,14 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
                 )
               }
             />
-            <p className="text-[11px] text-slate-500 leading-relaxed">{currencyHelper}</p>
+            {currencyBlocked ? (
+              <p className="flex items-start gap-1.5 text-[11px] text-red-600 leading-relaxed" role="alert">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-px" />
+                {currencyBlocked}
+              </p>
+            ) : (
+              <p className="text-[11px] text-slate-500 leading-relaxed">{currencyHelper}</p>
+            )}
           </Section>
 
           {/* Each prepayment at the rate it was paid at (Mahreen, 2026-11-20),
@@ -890,11 +958,12 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
                 /* Daily market rate | Corporate rate, then Compare rates, the
                    same as POs (1 Dec 2026; it replaced the rate info hover). */
                 <span className="inline-flex items-center gap-1">
+                  {poLocked && poLock && <PoLockedRateTag poNumber={poLock.poNumber} tip={poLockTip(poLock, currency)} />}
                   {!pending && changedDraft && <ChangedRateTag tip={!rateDirty && savedChange ? changeTip(savedChange) : undefined} />}
                   {/* Change rate, only for a role allowed to change an
                       invoice's rate (2 Dec 2026); everyone else sees the
                       rate type. */}
-                  {readOnly || pending || !canEditRate || currencyChanged || futureDay ? (
+                  {poLocked ? null : readOnly || pending || !canEditRate || currencyChanged || futureDay ? (
                     !pending && <RateTypeChip type={draftType} entered={readOnly ? !!savedRate?.edited : entered} />
                   ) : (
                     <ChangeRateMenu currency={currency} rateDate={rateDay} choice={choice} onPick={pickChoice} />
@@ -942,6 +1011,12 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
                       )}
                     </div>
                   </div>
+                  {poLocked && poLock && (
+                    <p className="flex items-start gap-1.5 text-[11px] text-slate-500 leading-relaxed">
+                      <Lock className="w-3.5 h-3.5 shrink-0 mt-px text-slate-400" />
+                      This bill uses the rate locked on {poLock.poNumber}, not its posting date's. It can't be changed here.
+                    </p>
+                  )}
                   {/* Change rate (2 Dec 2026): what a changed rate touches. */}
                   {changedDraft && (
                     <p className="text-[11px] text-slate-500 leading-relaxed">Used on this invoice only. Your company's rates don't change.</p>
@@ -978,10 +1053,16 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
                     </label>
                   )}
                   {pastLimit && variancePct != null && (
-                    <p className="flex items-start gap-1.5 text-[11px] text-amber-800 leading-relaxed">
-                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
-                      This rate is {Math.abs(variancePct).toFixed(2)}% {variancePct > 0 ? 'higher' : 'lower'} than{' '}
-                      {futureDay ? "today's daily market rate" : `the daily market rate for ${formatRateDate(draftDate)}`}.
+                    <p
+                      className={`flex items-start gap-1.5 text-[11px] leading-relaxed ${limitCheck.level === 'block' ? 'text-red-600' : 'text-amber-800'}`}
+                      role={limitCheck.level === 'block' ? 'alert' : undefined}
+                    >
+                      {limitCheck.level === 'block' ? <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-px" /> : <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />}
+                      <span>
+                        This rate is {Math.abs(variancePct).toFixed(2)}% {variancePct > 0 ? 'higher' : 'lower'} than{' '}
+                        {futureDay ? "today's daily market rate" : `the daily market rate for ${formatRateDate(draftDate)}`}.
+                        {limitCheck.level === 'block' && ` A changed rate can be at most ${RATE_CHANGE_BLOCK_PCT}% from it, so it can't be saved.`}
+                      </span>
                     </p>
                   )}
                   {needsReason && (
@@ -1096,7 +1177,11 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
                     </tbody>
                     <tfoot>
                       <tr className="bg-[#FAFBFC] border-t border-[#E8ECF1]">
-                        <td colSpan={2} className="px-3 py-2 text-[12px] text-slate-800" style={{ fontWeight: 600 }}>FX variance</td>
+                        <td colSpan={2} className="px-3 py-2 text-[12px] text-slate-800" style={{ fontWeight: 600 }}>
+                          FX variance
+                          {/* Its own account, apart from payment gains and losses (3 Dec 2026). */}
+                          <span className="block text-[10.5px] text-slate-400" style={{ fontWeight: 400 }}>Posts to {FX_VARIANCE_ACCOUNT_LABEL}</span>
+                        </td>
                         {/* Signed again (2 Dec 2026): the line that said which
                             way ("This invoice costs more…") was removed. */}
                         <td className="px-3 py-2 text-[12px] tabular-nums text-right whitespace-nowrap" style={{ fontWeight: 700, color: varianceHex(variance.amount) }}>

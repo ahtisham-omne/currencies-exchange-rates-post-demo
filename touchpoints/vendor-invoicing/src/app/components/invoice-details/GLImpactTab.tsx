@@ -7,7 +7,7 @@ import { formatMoney as formatInCurrency, formatRateDate, rateSentence } from '@
 import { BASE_CURRENCY } from '@/app/currency/currencies';
 import { RATE_TYPE_LABEL, toBase } from '@/app/currency/rates';
 import { invoiceFx } from '@/app/currency/invoiceFx';
-import { ADVANCES_ACCOUNT, FX_VARIANCE_ACCOUNT } from '@/app/data/glAccounts';
+import { ADVANCES_ACCOUNT, FX_VARIANCE_ACCOUNT, FX_VARIANCE_ACCOUNT_LABEL } from '@/app/data/glAccounts';
 
 const FX_VARIANCE_CODE = FX_VARIANCE_ACCOUNT.split(' ')[0];
 const ADVANCES_CODE = ADVANCES_ACCOUNT.split(' ')[0];
@@ -343,7 +343,7 @@ export function GLImpactTab({
                     locked rate, so the rate difference on the goods shows as
                     its own FX Variance line, both rates and dates named. */}
                 {lines.some((l) => l.accountCode === FX_VARIANCE_CODE)
-                  ? ' AP Accrual clears at what receiving booked and any prepayment at the rate it was paid at; the rate difference on the goods is the FX Variance line.'
+                  ? ` AP Accrual clears at what receiving booked and any prepayment at the rate it was paid at; the rate difference on the goods posts to ${FX_VARIANCE_ACCOUNT_LABEL}, apart from a payment's currency gain or loss.`
                   : lines.some((l) => l.accountCode === ADVANCES_CODE && l.credit)
                     ? ' The prepayment clears Advance Payments at the rate it was paid at.'
                     : ''}

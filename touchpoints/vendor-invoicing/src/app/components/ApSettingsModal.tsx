@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CalendarClock, Check, Percent, Settings, ShieldCheck, UserCog, X } from 'lucide-react';
 import { Input } from '@/app/components/ui/input';
-import { Switch } from '@/app/components/ui/switch';
 import {
   AP_ROLES,
   RATE_DATE_BASIS_LABEL,
@@ -259,39 +258,13 @@ export function ApSettingsModal({ open, onOpenChange, scope }: { open: boolean; 
                 <div className="px-4 py-3">
                   <p className="text-[12.5px] text-foreground" style={{ fontWeight: 500 }}>Change the Exchange Rate on an Invoice</p>
                   <p className="text-[11px] text-slate-500 mt-1 leading-relaxed" style={{ fontWeight: 400 }}>
-                    Lets these roles type a rate other than the corporate rate in effect. Daily market rates are always read-only.
+                    Lets these roles change the rate on an invoice, with a reason. A rate 5% or more from the daily market rate on the rate day shows a warning; more than 10% can't be saved. The same limits apply to every role.
                   </p>
                   <div className="mt-2.5">
                     <RoleChips
                       label="Roles that can change the exchange rate on an invoice"
                       value={settings.invoiceRateRoles}
                       onChange={(next) => updateApSettings({ invoiceRateRoles: next })}
-                    />
-                  </div>
-                </div>
-                <div className="border-t border-slate-100 px-4 py-3 bg-slate-50/50 flex items-center justify-between gap-4">
-                  <div className="min-w-0">
-                    <p className="text-[12.5px] text-foreground" style={{ fontWeight: 500 }}>Limit</p>
-                    <p className="text-[11px] text-slate-500 mt-0.5" style={{ fontWeight: 400 }}>
-                      {settings.invoiceRateLimitPct == null
-                        ? 'Optional. No limit: any rate above zero can be entered.'
-                        : 'How far a typed rate may be from the corporate rate, either way.'}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    {settings.invoiceRateLimitPct != null && (
-                      <NumberField
-                        value={settings.invoiceRateLimitPct}
-                        onCommit={(v) => updateApSettings({ invoiceRateLimitPct: v ?? 0 })}
-                        prefix="±"
-                        suffix="%"
-                        ariaLabel="Limit, percent either side of the corporate rate"
-                      />
-                    )}
-                    <Switch
-                      checked={settings.invoiceRateLimitPct != null}
-                      onCheckedChange={(on) => updateApSettings({ invoiceRateLimitPct: on ? 2 : null })}
-                      aria-label="Limit the change"
                     />
                   </div>
                 </div>
@@ -341,9 +314,7 @@ export function ApSettingsModal({ open, onOpenChange, scope }: { open: boolean; 
               <p className="text-[11.5px] text-slate-700 mt-1 leading-relaxed" style={{ fontWeight: 400 }}>
                 {isInvoices
                   ? perms.canChangeInvoiceRate
-                    ? perms.invoiceRateLimitPct != null
-                      ? `change an invoice’s exchange rate, by up to ±${perms.invoiceRateLimitPct}%.`
-                      : 'change an invoice’s exchange rate, with no limit.'
+                    ? 'change an invoice’s exchange rate, with a reason, up to 10% from the daily market rate.'
                     : 'use the rate in the rate table only. The rate field is read-only.'
                   : perms.canChangePaymentRate
                     ? `record any bank rate. One more than ${settings.allowedDifferencePct}% from the payment date’s daily market rate is flagged for review.`

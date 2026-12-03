@@ -1,6 +1,6 @@
 import type { Invoice } from '@/app/data/mockInvoices';
 import type { PayFromAccount, Payment } from '@/app/data/mockPayments';
-import { FX_GAIN_LOSS_ACCOUNT } from '@/app/data/glAccounts';
+import { BANK_CHARGES_ACCOUNT, FX_GAIN_LOSS_ACCOUNT } from '@/app/data/glAccounts';
 import { splitAccount, type GlEntryLine } from '@/app/lib/glPosting';
 import { BASE_CURRENCY, isBaseCurrency } from './currencies';
 import { gainLossOf } from './fxVariance';
@@ -294,6 +294,9 @@ export interface PaymentGlFxInput {
   paymentRate: number;
   paymentDate: string;
   description?: string;
+  /** Bank fees, in the pay-from account's currency (3 Dec 2026): their own
+   *  lines to Bank Charges, left out of the currency gain or loss. */
+  bankFees?: number;
 }
 
 export interface PaymentGlFx {
@@ -401,7 +404,46 @@ export function buildPaymentGlFx(input: PaymentGlFxInput): PaymentGlFx {
       ...(k === 'gain' ? { credit: Math.abs(fx.amount) } : { debit: Math.abs(fx.amount) }),
     });
   }
+  entries.push(...bankFeeLines(input.bankFees ?? 0, accountCurrency, bankGl, paymentDate));
   return { entries, fx };
+}
+
+/* ── Bank fees (3 Dec 2026) ───────────────────────────────────────────
+ * What the bank charged for the transfer, typed in the pay-from account's
+ * currency. It goes to Bank Charges, an expense of its own, and never into
+ * the currency gain or loss (SAP, Dynamics, Acumatica). */
+
+/** Bank fees in base: at 1 from a base account, else at the payment date's
+ *  rate of the account's currency. */
+export const bankFeesInBase = (fees: number, accountCurrency: string, paymentDate: string) =>
+  fees > 0.004 ? toBase(fees, dayRateOn(accountCurrency, paymentDate)) : 0;
+
+/** Dr Bank Charges, Cr the bank, in base; none without fees. */
+export function bankFeeLines(fees: number, accountCurrency: string, bankGl: string, paymentDate: string): GlEntryLine[] {
+  if (!(fees > 0.004)) return [];
+  const base = bankFeesInBase(fees, accountCurrency, paymentDate);
+  const foreign = isBaseCurrency(accountCurrency) ? {} : { currency: up(accountCurrency), foreignAmount: round2(fees), rate: dayRateOn(accountCurrency, paymentDate) };
+  const c = splitAccount(BANK_CHARGES_ACCOUNT);
+  const b = splitAccount(bankGl);
+  return [
+    { accountCode: c.code, accountName: c.name, description: 'Bank fees', debit: base, ...foreign },
+    { accountCode: b.code, accountName: b.name, description: 'Bank fees', credit: base, ...foreign },
+  ];
+}
+
+/* ── The bank's rate or the amount it took (3 Dec 2026) ───────────────
+ * Either can be typed and the other is worked out (Sage Intacct, Acumatica,
+ * SAP, Odoo, Xero): what the bank took, in the pay-from account's currency,
+ * is the amount the vendor receives at the bank's rate. */
+
+/** What the bank took for `amount` at `rate`, in the account's currency, to the cent. */
+export const bankTookAt = (amount: number, rate: number) => round2(amount * rate);
+
+/** The bank's rate from what it took for `amount`, to 6 decimals; null
+ *  when either isn't above zero. */
+export function rateFromBankTook(amount: number, took: number): number | null {
+  if (!(amount > 0) || !(took > 0)) return null;
+  return Math.round((took / amount) * 1e6) / 1e6;
 }
 
 /** The realized FX Gain/Loss a saved journal carries (its FX Gain/Loss line):

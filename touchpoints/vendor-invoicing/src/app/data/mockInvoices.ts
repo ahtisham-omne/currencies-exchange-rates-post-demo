@@ -29,7 +29,7 @@ const auditRand = mulberry32(0x0A0D17);
  *  record's identity — it lives in vendorInvoiceNumber. Each call
  *  reserves the next number; an abandoned create leaves a gap, exactly
  *  like a real ERP sequence. */
-let systemInvoiceSeq = 222; // INV-000217 to INV-000220 are the FX Variance and FX Gain/Loss seeds; INV-000221 the scheduled USD payment's (25 Nov 2026)
+let systemInvoiceSeq = 223; // INV-000217 to INV-000220 are the FX Variance and FX Gain/Loss seeds; INV-000221 the scheduled USD payment's (25 Nov 2026); INV-000222 the bill from a PO with a locked rate (3 Dec 2026)
 export function nextSystemInvoiceNumber(): string {
   return formatInvoiceId(systemInvoiceSeq++);
 }
@@ -149,6 +149,9 @@ export interface Invoice {
   /** Change rate (2 Dec 2026): the rate was changed for this invoice, with
    *  why, who and when. The invoice shows "Changed for this invoice". */
   rateChange?: import('@/app/components/currency/changeRate').InvoiceRateChange | null;
+  /** The bill's source PO had its rate locked (3 Dec 2026): the bill took
+   *  the PO's rate (its exchangeRate), which can't be changed on it. */
+  poRateLock?: import('@/app/components/currency/changeRate').InvoicePoRateLock;
   /** Which date the rate was taken on (the "Rate as of" date): the module
    *  default when the invoice was entered (vendor invoice date, receiving
    *  date or PO date), the posting date on the seeds, or the payment date on
@@ -1108,10 +1111,15 @@ function fxDemoInvoice(opts: {
    *  (the scheduled USD payment's invoice, 25 Nov 2026). */
   demo?: Pick<typeof FX_DEMO, 'vendor' | 'currency' | 'receivedOn' | 'invoicedOn' | 'apAccount'>;
   dueDate?: string;
+  /** The PO's rate is locked (3 Dec 2026): the bill takes the PO date's
+   *  rate instead of its posting date's. */
+  poLock?: { poDate: string; by: string; at: string; reason: string };
 }): Invoice {
   const demo = opts.demo ?? FX_DEMO;
   const { currency, receivedOn, invoicedOn } = demo;
-  const invoiceRate = midRateOn(currency, invoicedOn) ?? 1;
+  const lockRate = opts.poLock ? midRateOn(currency, opts.poLock.poDate) : null;
+  const invoiceRate = lockRate ?? midRateOn(currency, invoicedOn) ?? 1;
+  const rateDay = opts.poLock && lockRate != null ? opts.poLock.poDate : invoicedOn;
   const receivedRate = receivingRateOn(currency, receivedOn);
   const qty = opts.qty ?? 1000;
   const price = 10;
@@ -1148,7 +1156,7 @@ function fxDemoInvoice(opts: {
   const variance = fxVarianceOf({
     currency,
     invoiceRate,
-    invoiceDate: invoicedOn,
+    invoiceDate: rateDay,
     receipts: receiptValuesForLine(currency, total, line.receipts ?? []),
     prepayments,
   });
@@ -1172,8 +1180,11 @@ function fxDemoInvoice(opts: {
     currency,
     exchangeRate: invoiceRate,
     rateType: 'mid',
-    rateDate: invoicedOn,
-    rateBasis: 'postingDate', // posted on the vendor invoice date, so the same rate
+    rateDate: rateDay,
+    rateBasis: opts.poLock && lockRate != null ? 'poDate' : 'postingDate', // posted on the vendor invoice date, so the same rate
+    ...(opts.poLock && lockRate != null
+      ? { poRateLock: { poNumber: `PO-${opts.poNumber}`, rate: lockRate, rateDate: opts.poLock.poDate, by: opts.poLock.by, at: opts.poLock.at, reason: opts.poLock.reason } }
+      : {}),
     ...(opts.youPayIn ? { youPayIn: opts.youPayIn } : {}),
     apAccount: demo.apAccount,
     description: opts.description ?? (opts.prepayment
@@ -1261,6 +1272,24 @@ function generateFxVarianceDemo(): Invoice[] {
       demo: { vendor: 'Acme Corp', currency: 'USD', receivedOn: '2026-11-03', invoicedOn: '2026-11-05', apAccount: '2110-AP-Trade' },
       dueDate: '2026-12-05',
       description: 'Bearings for the packing line, received Nov 3 and invoiced Nov 5. Payment scheduled for Nov 28 from a PKR account.',
+    }),
+    // A bill from a PO whose rate is locked (3 Dec 2026): Acme Corp's PO
+    // 9106 locked its USD rate on its PO date, Oct 20, 2026, so the bill
+    // takes that rate, not its posting date's (Nov 12), and Currency
+    // configuration shows it read-only, "Locked on PO-9106". Approved and
+    // unpaid, paid from a PKR account: Record Payment shows the PO's locked
+    // rate, the bank's rate and the currency gain or loss.
+    fxDemoInvoice({
+      id: 'inv-fx-po-locked-usd',
+      invoiceNumber: 'INV-000222',
+      vendorInvoiceNumber: 'ACME-US-5140',
+      poNumber: '9106',
+      grnNumber: 'REC-2026-9106',
+      qty: 800,
+      demo: { vendor: 'Acme Corp', currency: 'USD', receivedOn: '2026-11-10', invoicedOn: '2026-11-12', apAccount: '2110-AP-Trade' },
+      dueDate: '2026-12-12',
+      poLock: { poDate: '2026-10-20', by: 'Ahtisham Ahmad', at: '2026-10-20T09:40:00.000Z', reason: 'Rate agreed with Acme Corp for this order in the supply contract.' },
+      description: 'Bearings for the packing line, from PO 9106, whose USD rate was locked on the PO. The bill takes that rate.',
     }),
     // The 50% prepayment, paid Oct 2 at that day's rate (locked), and
     // reconciled into INV-000218 when the goods were invoiced.

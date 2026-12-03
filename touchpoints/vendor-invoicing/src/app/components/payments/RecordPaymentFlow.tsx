@@ -115,7 +115,9 @@ import {
   parseRateInput,
   rateInputText,
   type BankRateCheck,
+  sharedPoLock,
 } from '@/app/components/currency/BankRateField';
+import { bankFeeLines } from '@/app/currency/paymentRules';
 import { PaymentCurrencyBlock, PaymentCurrencyConfigDialog } from '@/app/components/currency/PaymentCurrencyConfig';
 import { PayFromAccountPicker } from '@/app/components/currency/PayFromAccountPicker';
 import { RateAttachments, type RateAttachment } from '@/app/components/currency/RateAttachments';
@@ -1631,6 +1633,16 @@ export function RecordPaymentFlow({
    *  field isn't a number above zero (it blocks the payment). */
   const bankRateFor = (vendor?: string) => parseRateInput(bankRateTextFor(vendor));
   const setBankRateFor = (vendor: string, text: string) => setBankRateByVendor((prev) => ({ ...prev, [bankRateKey(vendor)]: text }));
+  /** Bank fees as typed, per vendor and account currency (3 Dec 2026): in
+   *  the pay-from account's currency, posted to Bank Charges, never in the
+   *  currency gain or loss. */
+  const [bankFeesByVendor, setBankFeesByVendor] = useState<Record<string, string>>({});
+  const bankFeesTextFor = (vendor?: string) => (vendor ? bankFeesByVendor[bankRateKey(vendor)] ?? '' : '');
+  const bankFeesFor = (vendor?: string) => {
+    const n = Number(bankFeesTextFor(vendor));
+    return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0;
+  };
+  const setBankFeesFor = (vendor: string, text: string) => setBankFeesByVendor((prev) => ({ ...prev, [bankRateKey(vendor)]: text }));
   /** Proof of the bank's rate, such as the bank advice (optional, 2 Dec
    *  2026); per vendor. No reason: it's the real rate. */
   const [rateProofByVendor, setRateProofByVendor] = useState<Record<string, RateAttachment[]>>({});
@@ -1740,6 +1752,7 @@ export function RecordPaymentFlow({
       paymentRate: payRateFor(vendor),
       paymentDate,
       description,
+      bankFees: convertsFor(vendor) ? bankFeesFor(vendor) : 0,
     });
   };
   // Which currency the form's totals show: the base currency (no toggle), at
@@ -2881,13 +2894,17 @@ export function RecordPaymentFlow({
           // confirmation (9/22/26, GPT F33).
           // In base (Currency & Exchange Rates): the advance is booked at what
           // it cost, so it makes no FX Gain/Loss until it is applied.
-          glEntries: glAtRate(buildPaymentGlEntries({
-            type: 'Prepayment',
-            cashAmount: run.amount,
-            bankAccount: bank.creditGl,
-            apAccount: assetAccount,
-            description: preInvNumber ? `Advance against ${preInvNumber}` : `Advance to ${vendor}`,
-          }), prepayCurrency, payRateFor(prepayVendor)),
+          glEntries: [
+            ...glAtRate(buildPaymentGlEntries({
+              type: 'Prepayment',
+              cashAmount: run.amount,
+              bankAccount: bank.creditGl,
+              apAccount: assetAccount,
+              description: preInvNumber ? `Advance against ${preInvNumber}` : `Advance to ${vendor}`,
+            }), prepayCurrency, payRateFor(prepayVendor)),
+            // Bank fees, once per prepayment, to Bank Charges (3 Dec 2026).
+            ...(idx === 0 && convertsFor(prepayVendor) ? bankFeeLines(bankFeesFor(prepayVendor), payCurrencyFor(prepayVendor), bank.creditGl, paymentDate) : []),
+          ],
           // Print-flow confirm already verified the check (Eli 9/25).
           ...(method === 'Check' && printedViaFlowRef.current
             ? { checkPrint: { status: 'printed' as const, by: 'Ahtisham Ahmad', at: localTodayIso() } }
@@ -3281,12 +3298,25 @@ export function RecordPaymentFlow({
     if (!glForeign) return glLinesInCurrency;
     if (mode === 'prepay') {
       const rate = payRateFor(prepayVendor);
-      return glLinesInCurrency.map((l) => ({
-        ...l,
-        debit: toBase(l.debit, rate),
-        credit: toBase(l.credit, rate),
-        foreign: formatMoney(l.debit || l.credit, prepayCurrency),
-      }));
+      return [
+        ...glLinesInCurrency.map((l) => ({
+          ...l,
+          debit: toBase(l.debit, rate),
+          credit: toBase(l.credit, rate),
+          foreign: formatMoney(l.debit || l.credit, prepayCurrency),
+        })),
+        // Bank fees, their own lines to Bank Charges (3 Dec 2026).
+        ...(convertsFor(prepayVendor)
+          ? bankFeeLines(bankFeesFor(prepayVendor), payCurrencyFor(prepayVendor), bank.creditGl, paymentDate).map((e) => ({
+              code: e.accountCode,
+              name: e.accountName,
+              debit: e.debit ?? 0,
+              credit: e.credit ?? 0,
+              desc: e.description,
+              foreign: e.currency && e.foreignAmount ? formatMoney(e.foreignAmount, e.currency) : undefined,
+            }))
+          : []),
+      ];
     }
     const curs = new Set(selectedRows.filter((r) => vendorMath(r).selectedInvs.length > 0).map((r) => settledCurrencyFor(r.vendor)));
     const merged = new Map<string, GlPreviewLine & { fa: number; cur?: string }>();
@@ -3309,14 +3339,15 @@ export function RecordPaymentFlow({
           }).entries;
       entries.forEach((e) => {
         const side = (e.debit ?? 0) > 0 ? 'd' : 'c';
-        const key = `${e.accountCode}|${side}`;
+        // Bank fees keep lines of their own (3 Dec 2026), even on the bank's account.
+        const key = `${e.accountCode}|${side}${e.description === 'Bank fees' ? '|fees' : ''}`;
         const prev = merged.get(key) ?? { code: e.accountCode, name: e.accountName, debit: 0, credit: 0, fa: 0, cur: e.currency };
         merged.set(key, {
           ...prev,
           debit: Math.round((prev.debit + (e.debit ?? 0)) * 100) / 100,
           credit: Math.round((prev.credit + (e.credit ?? 0)) * 100) / 100,
           fa: Math.round((prev.fa + (e.foreignAmount ?? 0)) * 100) / 100,
-          desc: e.accountCode === FX_GAIN_LOSS_ACCOUNT.split(' ')[0] ? e.description : prev.desc,
+          desc: e.accountCode === FX_GAIN_LOSS_ACCOUNT.split(' ')[0] || e.description === 'Bank fees' ? e.description : prev.desc,
         });
       });
     });
@@ -3986,6 +4017,9 @@ export function RecordPaymentFlow({
                             check={bankRateCheckFor(v)}
                             allowedPct={apSettings.allowedDifferencePct}
                             paymentDate={paymentDate}
+                            amount={cashFor(v)}
+                            fees={bankFeesTextFor(v)}
+                            onFeesChange={(t) => setBankFeesFor(v, t)}
                           />
                         ) : (
                           <SameCurrencyNote className="sm:mt-6" />
@@ -4003,6 +4037,14 @@ export function RecordPaymentFlow({
                             currency={cur}
                             accountCurrency={accCur}
                             prepaidNote={prepaidNote}
+                            poLock={
+                              mode === 'pay'
+                                ? (() => {
+                                    const row = selectedRows.find((r) => r.vendor === v);
+                                    return row ? sharedPoLock(vendorMath(row).selectedInvs) : null;
+                                  })()
+                                : null
+                            }
                             figures={bankRateFigures({
                               currency: cur,
                               accountCurrency: accCur,
@@ -4012,6 +4054,7 @@ export function RecordPaymentFlow({
                               dayRate: dayRateFor(v),
                               bankRate: bankRateFor(v),
                               paymentDate,
+                              fees: bankFeesFor(v),
                             })}
                           />
                         </div>

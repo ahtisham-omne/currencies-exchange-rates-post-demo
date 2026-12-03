@@ -29,6 +29,7 @@ Functional Spec* (Outline); the prototype repo's commit log.
 7. Accounting (R23 to R25)
 8. Copy (R26 to R28)
 9. Still open: don't build (P1, P2, P5, P7)
+10. Feedback of 3 Dec 2026 (R29)
 
 ## 1. Base currency
 
@@ -788,3 +789,65 @@ line is priced for its own unit (a Box of 12 is 12 units' price), stepping
 down to a smaller unit when that passes $5,000, on sales orders (27 Nov) and
 quotes (1 Dec). A quote's list value is its page's Grand Total from the start
 (1 Dec: it changed the first time the quote was opened).
+
+## 10. Feedback of 3 Dec 2026
+
+**R29. Rate locks, limits and settlement (product feedback, 3 Dec 2026).**
+Where this differs from an earlier rule, it replaces it: the ±2% warning in
+R13, R10's "no lock chip", the per-role limit on vendor invoices, and R24a's
+1% refund warning. R15's lock on confirm, post or complete still applies
+alongside a user's own lock.
+- **Limits.** A typed or changed rate on a PO, quote, sales order or vendor
+  invoice warns at 5% or more from the rate day's daily market rate and is
+  blocked past 10% ("… Rates more than 10% away can't be used."), for every
+  role. Payments and refunds warn at 5% and never block (to decide).
+- **A user's rate lock** (`rateLock { by, at, reason, attachments? }`).
+  "Lock this rate" is offered when the document is created, with a reason
+  (attachments optional on POs). It can be locked or unlocked later in
+  Currency configuration, each time with a reason and a history entry: a PO
+  until its first receipt completes (or bill posts); a quote until it
+  becomes a sales order; a sales order until its first invoice posts. After
+  that it is read-only and says why. While locked, Change rate and the
+  currency are off, and new versions keep the rate. A green "Rate locked"
+  tag on the Exchange rate row gives who, when and why on hover.
+- **Quotes.** A company setting, "Allow locking a quote's exchange rate"
+  (Quote settings, on by default), hides the lock when off. "Learn more":
+  a lock fixes the deal's numbers, not what the bank pays.
+- **Quote to sales order.** An unlocked quote converts at today's rate by
+  default; keeping the quote's warns. A locked quote passes its rate with no
+  choice, and the order starts locked; the hover names the quote. An order
+  from a quote shows "From quote" on its rate.
+- **Invoicing a locked sales order** re-checks the rate against today's
+  daily market rate: warns at 5%, blocks past 10% with Unlock rate or Use
+  today's rate.
+- **Bill from a locked PO** takes the PO's rate, read-only, tagged "Locked on
+  PO-xxxx". Paying it shows the PO's locked rate, the bank's rate and the
+  gain or loss.
+- **Prepayments.** A PO's prepayment is in the vendor's currency. A bill,
+  its pre-invoices and its prepayments are in one currency. A bill's base
+  total is the prepaid part at the prepayment's rate plus the rest at the
+  posting date's rate (IFRIC 22); what's owed stays in the vendor's currency.
+- **Accounts.** The receipt-to-bill difference posts to 5215 Receipt-to-bill
+  FX Variance, apart from payment gains and losses (7150). Bank fees have
+  their own field and post to 6900 Bank Charges, never to currency loss.
+  A return's price or amount difference posts to 5210 Purchase Price
+  Variance.
+- **Payments and refunds.** Type the bank's rate or the amount the bank took
+  (received) and the other is worked out. From a third currency's account the
+  rate from that currency to base shows too ("1 CAD = ₨199.87 (to base, sets
+  the gain or loss)").
+- **Returns.** The gap splits: the rate's part to currency gain or loss, a
+  price difference to purchase price variance. A credit from a bill uses the
+  bill's rate, paid or not. Goods returned before billing use the receipt's
+  rate, no gain or loss, and reduce what's left to bill. A return not linked
+  to a receipt leaves at current average cost; its whole gap is price
+  variance.
+- **List tooltips.** Amount (Quote Value, Order Value, Expected back) and
+  "Base equivalent" headers on POs, quotes, sales orders, vendor invoices,
+  payments and returns carry info icons with the feedback's exact wording.
+- **Still to decide (don't build):** lock covering both receipt and bill;
+  pricing rules at the document's own rate; a customer invoice posting at a
+  locked rate; received stock at the prepayment's rate; future posting
+  dates; whether a payment past 10% blocks or needs a reason; fixing a
+  return's base on the ship date. Backlog: pricing rules in other
+  currencies.

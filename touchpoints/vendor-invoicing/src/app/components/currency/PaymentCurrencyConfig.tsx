@@ -344,6 +344,7 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
                   allowedPct={allowedPct}
                   readOnly={readOnly}
                   paymentDate={paymentDate}
+                  amount={vendorReceives}
                 />
                 {figures && <BankRateBreakdown currency={currency} accountCurrency={accountCurrency} figures={figures} />}
               </div>

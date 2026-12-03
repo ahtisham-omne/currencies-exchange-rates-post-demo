@@ -94,14 +94,74 @@ export function invoiceRateLocked(inv: FxFields & Pick<Invoice, 'status'>): bool
 /** An invoice amount (its total, balance, a line…) in the base currency. */
 export const toInvoiceBase = (inv: FxFields, amount: number) => toBase(amount, invoiceFx(inv).rate);
 
+/** A bill's total in base with its prepaid part at the prepayment's rate
+ *  (IFRIC 22, 3 Dec 2026): each prepayment applied, in order and up to the
+ *  total, at the rate it was paid at; the rest at the bill's own rate (its
+ *  posting date's). What's still owed stays in the vendor's currency and
+ *  converts at the bill's rate. */
+export function prepaidSplitBase(
+  total: number,
+  rate: number,
+  prepayments: { amount: number; rate?: number }[] = [],
+): { prepaid: number; prepaidBase: number; rest: number; restBase: number; base: number } {
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  let left = Math.max(0, total);
+  let prepaid = 0;
+  let prepaidBase = 0;
+  for (const p of prepayments) {
+    const used = r2(Math.min(Math.max(0, p.amount), left));
+    if (used <= 0.004) continue;
+    left = r2(left - used);
+    prepaid = r2(prepaid + used);
+    prepaidBase = r2(prepaidBase + toBase(used, p.rate && p.rate > 0 ? p.rate : rate));
+  }
+  const rest = r2(Math.max(0, total) - prepaid);
+  const restBase = toBase(rest, rate);
+  return { prepaid, prepaidBase, rest, restBase, base: r2(prepaidBase + restBase) };
+}
+
+/** A bill, its pre-invoices and its prepayments are in one currency (3 Dec
+ *  2026, as Sage Intacct and NetSuite enforce): only those in the bill's
+ *  currency apply to it, and a bill with any applied keeps its currency.
+ *  The message when a change would break that; null when it doesn't. */
+export function sameCurrencyMessage(billCurrency: string, appliedCurrencies: (string | null | undefined)[]): string | null {
+  const bill = (billCurrency || BASE_CURRENCY).toUpperCase();
+  const applied = Array.from(new Set(appliedCurrencies.map((c) => (c || BASE_CURRENCY).toUpperCase())));
+  const other = applied.find((c) => c !== bill);
+  if (!other) return null;
+  return `Prepayments and pre-invoices on this bill are in ${applied.length === 1 ? other : applied.join(' and ')}. A bill must be in the same currency.`;
+}
+
+/** Whether a prepayment or pre-invoice in `currency` can apply to a bill in
+ *  `billCurrency` (sameCurrencyMessage). An unknown currency is the bill's. */
+export const appliesToBill = (billCurrency: string, currency: string | null | undefined) =>
+  !currency || currency.toUpperCase() === (billCurrency || BASE_CURRENCY).toUpperCase();
+
+/** A posted bill's total in base: the prepaid part at each prepayment's
+ *  rate and the rest at the bill's (prepaidSplitBase). */
+export function invoiceTotalBase(inv: FxFields & Pick<Invoice, 'amount' | 'appliedPrepayments'>): number {
+  const fx = invoiceFx(inv);
+  if (fx.isBase) return inv.amount;
+  return prepaidSplitBase(inv.amount, fx.rate, inv.appliedPrepayments ?? []).base;
+}
+
 /** An invoice's base equivalent on the lists (Mahreen, 27 Nov 2026, 6a): a
  *  posted invoice's fixed base amount, at its own rate; an unposted one
  *  (Pending Approval, a pre-invoice not yet paid) an estimate at today's
  *  rate, marked ≈. A base-currency invoice is its own amount. */
-export function invoiceBaseEquivalent(inv: FxFields & Pick<Invoice, 'status'>, amount: number): { base: number; estimate: boolean } {
+export function invoiceBaseEquivalent(
+  inv: FxFields & Pick<Invoice, 'status'> & Partial<Pick<Invoice, 'amount' | 'appliedPrepayments'>>,
+  amount: number,
+): { base: number; estimate: boolean } {
   const code = (inv.currency || BASE_CURRENCY).toUpperCase();
   if (isBaseCurrency(code)) return { base: amount, estimate: false };
-  if (invoiceRateLocked(inv)) return { base: toInvoiceBase(inv, amount), estimate: false };
+  if (invoiceRateLocked(inv)) {
+    // The whole bill: its prepaid part at the prepayment's rate (IFRIC 22).
+    if (inv.amount != null && Math.abs(amount - inv.amount) < 0.005 && inv.appliedPrepayments?.length) {
+      return { base: invoiceTotalBase({ ...inv, amount: inv.amount }), estimate: false };
+    }
+    return { base: toInvoiceBase(inv, amount), estimate: false };
+  }
   return { base: toTodayBase(code, amount), estimate: true };
 }
 

@@ -45,6 +45,9 @@ export interface VendorPO {
    *  account; the vendor always receives the invoice's currency. Base
    *  unless the PO says otherwise. */
   youPayIn?: string;
+  /** The PO's rate is locked ("Lock this rate" on the PO, 3 Dec 2026): a
+   *  bill from it takes `exchangeRate`, read-only. */
+  poRateLock?: import('@/app/components/currency/changeRate').PoRateLock;
 }
 
 export interface VendorGRN {
@@ -806,6 +809,16 @@ export const mockVendors: Vendor[] = Array.from({ length: 40 }, (_, index) => {
   // You pay in: base on every PO, except one GBP PO that pays from a GBP
   // account, so an invoice from it defaults to that account (Ultra Corp's
   // first open PO).
+  // A PO with its rate locked (3 Dec 2026): Acme Corp's PO 1002, partly
+  // received, so a bill made from it takes the PO's rate, read-only,
+  // "Locked on PO-1002".
+  if (vendorName === 'Acme Corp') {
+    pos = pos.map((po) =>
+      po.poNumber === '1002'
+        ? { ...po, poRateLock: { by: 'Ahtisham Ahmad', at: `${po.poDate}T11:20:00.000Z`, reason: 'Rate agreed with Acme Corp for this order in the supply contract.' } }
+        : po,
+    );
+  }
   if (vendorName === 'Ultra Corp') {
     const open = pos.findIndex((po) => !['Closed', 'Cancelled', 'Fully Invoiced'].includes(po.status));
     if (open >= 0) pos[open] = { ...pos[open], youPayIn: currency };

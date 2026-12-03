@@ -8,6 +8,7 @@ import {
   bankRateFigures,
   parseRateInput,
   rateInputText,
+  sharedPoLock,
 } from '@/app/components/currency/BankRateField';
 import type { Invoice } from '@/app/data/mockInvoices';
 import type { Payment } from '@/app/data/mockPayments';
@@ -124,6 +125,11 @@ export function MarkPaidDialog({
   const prepaidOf = (g: PairGroup) =>
     g.payments.some((p) => (p.appliedInvoices ?? []).some((a) => (invoices.find((i) => i.invoiceNumber === a.invoiceNumber)?.appliedPrepayments ?? []).length > 0));
 
+  // Invoices from a PO with a locked rate (3 Dec 2026): the breakdown names it.
+  const poLockOf = (g: PairGroup) =>
+    sharedPoLock(
+      g.payments.flatMap((p) => (p.appliedInvoices ?? []).map((a) => invoices.find((i) => i.invoiceNumber === a.invoiceNumber) ?? {})),
+    );
   const textOf = (g: PairGroup) => typed[g.key] ?? rateInputText(g.estimateRate);
   const rateOf = (g: PairGroup) => parseRateInput(textOf(g));
   const editedOf = (g: PairGroup) => textOf(g) !== rateInputText(g.estimateRate);
@@ -201,6 +207,7 @@ export function MarkPaidDialog({
                     allowedPct={allowedPct}
                     paymentDate={g.paymentDate}
                     filledWith="the estimate"
+                    amount={Math.round(g.payments.reduce((s, p) => s + p.amount, 0) * 100) / 100}
                   />
                   <RateAttachments
                     title="Attach proof"
@@ -208,7 +215,7 @@ export function MarkPaidDialog({
                     files={proof[g.key] ?? []}
                     onChange={(files) => setProof((prev) => ({ ...prev, [g.key]: files }))}
                   />
-                  <BankRateBreakdown currency={g.currency} accountCurrency={g.accountCurrency} figures={figuresOf(g)} prepaidNote={prepaidOf(g)} />
+                  <BankRateBreakdown currency={g.currency} accountCurrency={g.accountCurrency} figures={figuresOf(g)} prepaidNote={prepaidOf(g)} poLock={poLockOf(g)} />
                   {g.accountLabel && <p className="text-[10.5px] text-slate-400 truncate">From {g.accountLabel}</p>}
                 </div>
               </div>

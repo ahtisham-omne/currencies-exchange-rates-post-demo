@@ -5,6 +5,7 @@ import { BASE_CURRENCY, getCurrency, isBaseCurrency } from '@/app/currency/curre
 import { formatMoney, formatRate, formatRateShort, moneyPrefix } from '@/app/currency/money';
 import { RATE_TYPE_LABEL, type RateType } from '@/app/currency/rates';
 import { gainLossOf } from '@/app/currency/fxVariance';
+import { FX_GAIN_LOSS_ACCOUNT_LABEL, FX_VARIANCE_ACCOUNT_LABEL } from '@/app/data/glAccounts';
 import { CurrencyFlag } from './CurrencyChip';
 
 /* ── The currency block (Currency Touchpoints Map, 25 Nov 2026) ─────────
@@ -104,6 +105,32 @@ export function ChangedRateTag({ tip }: { tip?: React.ReactNode }) {
         <span className="cursor-help inline-flex shrink-0">{tag}</span>
       </TooltipTrigger>
       <TooltipContent side="top" className="max-w-[260px] text-[11px] z-[300]">
+        {tip}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+/** "Locked on PO-9106" (3 Dec 2026): the bill takes its PO's locked rate,
+ *  which can't be changed on the bill. Its hover says who locked it, when
+ *  and why. */
+export function PoLockedRateTag({ poNumber, tip }: { poNumber: string; tip?: React.ReactNode }) {
+  const tag = (
+    <span
+      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] whitespace-nowrap"
+      style={{ color: '#475569', backgroundColor: '#F1F5F9', borderColor: '#CBD5E1', fontWeight: 600 }}
+    >
+      <Lock className="w-2.5 h-2.5" />
+      Locked on {poNumber}
+    </span>
+  );
+  if (!tip) return tag;
+  return (
+    <Tooltip delayDuration={200}>
+      <TooltipTrigger asChild>
+        <span className="cursor-help inline-flex shrink-0" tabIndex={0}>{tag}</span>
+      </TooltipTrigger>
+      <TooltipContent side="top" className="max-w-[280px] text-[11px] z-[300]">
         {tip}
       </TooltipContent>
     </Tooltip>
@@ -301,11 +328,13 @@ export function CurrencyBlock({ currency, rateType, rateTip, rateEntered = false
 /** The FX variance info tooltip on a vendor invoice (copy, 25 Nov 2026;
  *  27 Nov 2026: the bill posts on its posting date, Eli's ruling, 26 Nov
  *  2026, which defaults to the vendor's invoice date). */
+/* The receipt-to-bill difference posts to its own account, apart from a
+ * payment's currency gain or loss (3 Dec 2026, as NetSuite and SAP do). */
 export const INVOICE_FX_VARIANCE_TITLE =
-  "The difference between the receiving-day rate and the posting date's rate.";
+  `The difference between the receiving-day rate and the posting date's rate. Posts to ${FX_VARIANCE_ACCOUNT_LABEL}, not to the payment's currency gain or loss.`;
 
 export const PAYMENT_FX_VARIANCE_TITLE =
-  "What A/P carried at the invoice's rate against what this payment cost in the base currency. Costing less is a gain (+) and posts to FX Gain; costing more is a loss (−) and posts to FX Loss.";
+  `What A/P carried at the invoice's rate against what this payment cost in the base currency. Costing less is a gain (+), costing more a loss (−); either posts to ${FX_GAIN_LOSS_ACCOUNT_LABEL}.`;
 
 /** A small hover-free account line: flag, "1010 · JPMorgan Operating", code. */
 export function AccountName({ label, currency, size = 12 }: { label: string; currency: string; size?: number }) {

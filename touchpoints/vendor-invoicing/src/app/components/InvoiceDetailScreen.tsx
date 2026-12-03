@@ -2798,10 +2798,10 @@ export function InvoiceDetailScreen({ invoiceId, onClose, invoices, payments = [
             receipts={receipts}
             prepayments={prepayments}
             canEditRate={apPerms.canChangeInvoiceRate}
-            limitPct={apPerms.invoiceRateLimitPct}
             readOnly
             savedRate={{ rate: pageFx.rate, rateType: pageFx.rateType, rateDate: pageFx.rateDate, edited: invoice.rateEdited, source: pageFx.source }}
             rateChange={invoice.rateChange}
+            poLock={invoice.poRateLock ?? null}
             posted={invoiceRateLocked(invoice)}
             vendorInvoiceDate={invoice.invoiceDate}
             onEdit={status === 'Pending Approval' ? () => handleAction({ key: 'edit', label: 'Edit Invoice', icon: Pencil }) : undefined}

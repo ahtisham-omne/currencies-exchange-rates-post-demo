@@ -13,7 +13,7 @@ import { addByCurrency, groupAmount, groupBankRate, groupBankTook, groupConverts
 import { invoiceFx } from '@/app/currency/invoiceFx';
 import { rateInputText, parseRateInput } from '@/app/components/currency/BankRateField';
 import { signedVariance, varianceHex } from '@/app/components/currency/CurrencyBlock';
-import { bankRateNeedsReview, derivedRate, rateGapPct, runPayFromBlockReason } from '@/app/currency/paymentRules';
+import { bankRateNeedsReview, bankTookAt, derivedRate, rateFromBankTook, rateGapPct, runPayFromBlockReason } from '@/app/currency/paymentRules';
 import { useApPermissions, useApSettings } from '@/app/hooks/useApSettings';
 import { MoneyInput } from '@/app/components/payments/MoneyInput';
 import { DateCalendar } from '@/app/components/ui/date-picker';
@@ -380,6 +380,9 @@ export function RunExecuteStage({
    * Each currency shows its currency gain or loss, then the run's total.
    * It replaced a "Bank Took" figure typed on every payment. */
   const [bankRateText, setBankRateText] = useState<Record<string, string>>({});
+  /** "Amount the bank took" while it's typed, per currency (3 Dec 2026): it
+   *  and the rate are linked, so typing either works out the other. */
+  const [bankTookText, setBankTookText] = useState<Record<string, string>>({});
   const convertingGroups = phaseGroups.filter(groupConverts);
   const bankCurrencies = Array.from(new Set(convertingGroups.map(groupCurrency))).sort();
   const dayRateOf = (cur: string) => {
@@ -1337,6 +1340,7 @@ export function RunExecuteStage({
                   <th className="px-3 py-2 text-[11px] text-slate-500 text-left" style={{ fontWeight: 600 }}>Currency</th>
                   <th className="px-3 py-2 text-[11px] text-slate-500 text-left" style={{ fontWeight: 600 }}>Invoices</th>
                   <th className="px-3 py-2 text-[11px] text-slate-500 text-left" style={{ fontWeight: 600 }}>Bank's rate</th>
+                  <th className="px-3 py-2 text-[11px] text-slate-500 text-left" style={{ fontWeight: 600 }}>Amount the bank took</th>
                   <th className="px-3 py-2 text-[11px] text-slate-500 text-right" style={{ fontWeight: 600 }}>Currency gain or loss</th>
                 </tr>
               </thead>
@@ -1387,6 +1391,28 @@ export function RunExecuteStage({
                                 : "Filled in with the payment date's daily market rate."}
                         </p>
                       </td>
+                      {/* Linked to the rate (3 Dec 2026): the amount at it, in
+                          the base account's currency; typing it works out the rate. */}
+                      <td className="px-3 py-2 align-top">
+                        <div className="h-9 w-[200px] rounded-lg px-2.5 flex items-center gap-1 text-[12.5px] bg-white border border-border focus-within:border-primary focus-within:ring-1 focus-within:ring-primary/20">
+                          <span className="text-slate-500 whitespace-nowrap shrink-0">{moneyPrefix(BASE_CURRENCY).trim()}</span>
+                          <input
+                            inputMode="decimal"
+                            aria-label={`Amount the bank took for ${row.cur}, in ${BASE_CURRENCY}`}
+                            value={bankTookText[row.cur] ?? (row.rate != null ? bankTookAt(row.amount, row.rate).toFixed(2) : '')}
+                            onChange={(e) => {
+                              const t = e.target.value.replace(/[^\d.]/g, '');
+                              setBankTookText((prev) => ({ ...prev, [row.cur]: t }));
+                              const r = rateFromBankTook(row.amount, Number(t));
+                              if (r != null) setCurrencyBankRate(row.cur, String(r));
+                            }}
+                            onBlur={() => setBankTookText((prev) => { const next = { ...prev }; delete next[row.cur]; return next; })}
+                            className="flex-1 min-w-0 bg-transparent outline-none tabular-nums text-slate-700"
+                            style={{ fontWeight: 500 }}
+                          />
+                        </div>
+                        <p className="text-[10.5px] mt-1 leading-snug text-slate-400">Enter the rate or this amount; the other is worked out.</p>
+                      </td>
                       <td className="px-3 py-2 align-top text-right text-[12px] tabular-nums whitespace-nowrap" style={{ fontWeight: 600, color: Math.abs(row.fx) < 0.005 ? '#64748B' : varianceHex(row.fx) }}>
                         {Math.abs(row.fx) < 0.005 ? 'None' : `Currency ${row.fx > 0 ? 'gain' : 'loss'}: ${formatMoney(Math.abs(row.fx), BASE_CURRENCY)}`}
                       </td>
@@ -1396,7 +1422,7 @@ export function RunExecuteStage({
               </tbody>
               <tfoot>
                 <tr className="bg-[#FAFBFC] border-t border-[#E8ECF1]">
-                  <td colSpan={3} className="px-3 py-2 text-[12px] text-slate-800" style={{ fontWeight: 600 }}>
+                  <td colSpan={4} className="px-3 py-2 text-[12px] text-slate-800" style={{ fontWeight: 600 }}>
                     Total
                     {Math.abs(runFx) >= 0.005 && (
                       <span className="ml-2 text-[11px] text-slate-500" style={{ fontWeight: 400 }}>

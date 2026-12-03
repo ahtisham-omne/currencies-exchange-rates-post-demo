@@ -26,9 +26,6 @@ export interface ApSettings {
   allowedDifferenceBase: number | null;
   /** Permission: roles that may change the exchange rate on an invoice. */
   invoiceRateRoles: ApRole[];
-  /** Optional limit on that change, as a percentage either side of the
-   *  rate table's rate; null for no limit. */
-  invoiceRateLimitPct: number | null;
   /** Permission: roles that may record a payment whose bank rate (worked
    *  out from the bank's figures, from a base-currency account) is more
    *  than the allowed difference from the payment date's mid-market rate. */
@@ -43,7 +40,6 @@ const DEFAULTS: ApSettings = {
   allowedDifferencePct: 1,
   allowedDifferenceBase: null,
   invoiceRateRoles: ['Accounting Manager'],
-  invoiceRateLimitPct: 2,
   paymentRateRoles: ['Accounting Manager'],
 };
 
@@ -51,7 +47,10 @@ function load(): ApSettings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULTS;
-    return { ...DEFAULTS, ...(JSON.parse(raw) as Partial<ApSettings>) };
+    // The per-role rate limit was removed on 3 Dec 2026 (5% / 10% for
+    // everyone, components/currency/changeRate.ts): drop a stored one.
+    const { invoiceRateLimitPct: _dropped, ...stored } = JSON.parse(raw) as Partial<ApSettings> & { invoiceRateLimitPct?: unknown };
+    return { ...DEFAULTS, ...stored };
   } catch {
     return DEFAULTS;
   }
@@ -108,16 +107,15 @@ export function rateDateFor(
 /* ── Permissions ───────────────────────────────────────────────────── */
 
 export interface ApPermissions {
+  /** How far a changed rate may go is the same for everyone (3 Dec 2026):
+   *  warn from 5%, block past 10% (components/currency/changeRate.ts). */
   canChangeInvoiceRate: boolean;
-  /** Percent either side of the table's rate; null for no limit. */
-  invoiceRateLimitPct: number | null;
   canChangePaymentRate: boolean;
 }
 
 export function apPermissionsFor(s: ApSettings): ApPermissions {
   return {
     canChangeInvoiceRate: s.invoiceRateRoles.includes(s.role),
-    invoiceRateLimitPct: s.invoiceRateLimitPct,
     canChangePaymentRate: s.paymentRateRoles.includes(s.role),
   };
 }

@@ -117,7 +117,7 @@ interface VendorSelectionModalProps {
   /** Reconciliation flags (Eli, 8/31/26): POs whose pre-invoices carry
    *  paid prepayments — the card wears a violet Prepaid chip so the
    *  user knows creating an invoice here consumes the prepayment. */
-  prepaidPOContext?: Record<string, { preInvoiceNumber: string; amount: number; rate?: number; rateDate?: string }>;
+  prepaidPOContext?: Record<string, { preInvoiceNumber: string; amount: number; rate?: number; rateDate?: string; currency?: string }>;
 }
 
 export interface SelectedPOData {
@@ -128,6 +128,8 @@ export interface SelectedPOData {
   currency: string;
   /** The PO's rate on its PO date, which the invoice's rate is compared against. */
   poExchangeRate?: number;
+  /** The PO's rate is locked (3 Dec 2026): the bill takes poExchangeRate. */
+  poRateLock?: import('@/app/components/currency/changeRate').PoRateLock;
   paymentTerms: string;
   poNumber: string;
   poDate: string;
@@ -1323,6 +1325,7 @@ export function VendorSelectionModalNested(props: VendorSelectionModalProps) {
               // The PO's currency, else the vendor's (spec 4.4): the invoice defaults to it.
               currency: po.currency ?? vendor.currency,
               poExchangeRate: po.exchangeRate,
+              ...(po.poRateLock ? { poRateLock: po.poRateLock } : {}),
               paymentTerms: vendor.paymentTerms,
               poNumber: po.poNumber,
               poDate: po.poDate,
@@ -2636,7 +2639,7 @@ interface VendorNestedRowProps {
    *  scrolling through its POs / receivers (BA UX feedback). */
   stickyTop?: number;
   /** POs with paid prepayments against their pre-invoices. */
-  prepaidPOContext?: Record<string, { preInvoiceNumber: string; amount: number; rate?: number; rateDate?: string }>;
+  prepaidPOContext?: Record<string, { preInvoiceNumber: string; amount: number; rate?: number; rateDate?: string; currency?: string }>;
   /** Which creation flow opened the picker (9/4/26 split). */
   flowKind?: 'pre' | 'post';
 }

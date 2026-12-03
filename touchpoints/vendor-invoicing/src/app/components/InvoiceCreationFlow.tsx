@@ -1,4 +1,5 @@
 import type { Payment } from '@/app/data/mockPayments';
+import { appliesToBill } from '@/app/currency/invoiceFx';
 import { useState } from 'react';
 import { CalendarClock, Lock, Wallet } from 'lucide-react';
 import { formatMoney } from '@/app/currency/money';
@@ -168,7 +169,7 @@ export function InvoiceCreationFlow({ onClose, onInvoicesCreated, invoices = [],
   // resolved term / templates-picker intent through to the commit.
   const [prepayGate, setPrepayGate] = useState<{
     selection: SelectedPOData[];
-    entries: { poNumber: string; poAmount: number; preInvoiceNumber: string; amount: number; rate?: number; rateDate?: string }[];
+    entries: { poNumber: string; poAmount: number; preInvoiceNumber: string; amount: number; rate?: number; rateDate?: string; currency?: string }[];
     term: string | null;
     openTermsPicker: boolean;
     blockedKindNotice: boolean;
@@ -178,7 +179,7 @@ export function InvoiceCreationFlow({ onClose, onInvoicesCreated, invoices = [],
   // against them, keyed by their linked POs. The picker flags these POs
   // and the create screen consumes the prepayment.
   const prepaidPOContext = (() => {
-    const map: Record<string, { preInvoiceNumber: string; amount: number; rate?: number; rateDate?: string }> = {};
+    const map: Record<string, { preInvoiceNumber: string; amount: number; rate?: number; rateDate?: string; currency?: string }> = {};
     invoices.forEach((inv) => {
       if (inv.type !== 'Pre-Invoice') return;
       // Already reconciled into an inventory invoice, or cancelled: nothing
@@ -225,6 +226,8 @@ export function InvoiceCreationFlow({ onClose, onInvoicesCreated, invoices = [],
           // The rate the pre-invoice was paid at (it posts when paid).
           rate: cur ? cur.rate : recordsRate ?? inv.exchangeRate,
           rateDate: cur ? cur.rateDate : recordsRate != null ? prepayRecords[0].paymentDate : inv.rateDate,
+          // The pre-invoice's currency: only one in the bill's applies (3 Dec 2026).
+          currency: cur ? cur.currency : inv.currency,
         };
       });
     });
@@ -239,7 +242,8 @@ export function InvoiceCreationFlow({ onClose, onInvoicesCreated, invoices = [],
       ? []
       : selection.flatMap((po) => {
           const ctx = prepaidPOContext[po.poNumber];
-          return ctx ? [{ poNumber: po.poNumber, poAmount: po.poAmount, ...ctx }] : [];
+          // Only a pre-invoice in the bill's currency (the PO's) applies (3 Dec 2026).
+          return ctx && appliesToBill(po.currency, ctx.currency) ? [{ poNumber: po.poNumber, poAmount: po.poAmount, ...ctx }] : [];
         });
 
   // Single exit into the create screen: every resolved selection funnels

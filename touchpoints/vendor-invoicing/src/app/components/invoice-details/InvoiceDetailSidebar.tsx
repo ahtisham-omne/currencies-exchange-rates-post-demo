@@ -679,6 +679,7 @@ export function InvoiceDetailSidebar({ invoice, numbers, status, statusPalette, 
             pending={fx.provisional}
             rateEdited={invoice.rateEdited}
             rateChange={invoice.rateChange}
+            poLock={invoice.poRateLock ?? null}
             variance={variance}
             locked={invoiceRateLocked(invoice)}
             payFrom={invoicePayFrom(invoice)}

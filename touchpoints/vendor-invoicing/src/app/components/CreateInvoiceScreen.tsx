@@ -148,16 +148,16 @@ import { mockVendors, applyInvoiceToVendorDocs, releaseInvoiceFromVendorDocs, bi
 import { getVendorDefaultExpenseAccount, setVendorDefaultExpenseAccount } from '@/app/lib/vendorDefaults';
 import { toast } from 'sonner';
 import { Invoice, mockInvoices, nextSystemInvoiceNumber, type InvoiceCharges, type InvoiceRateBasis, type SavedInvoiceLineItem } from '@/app/data/mockInvoices';
-import { apPermissionsFor, rateChangePct, rateDateFor, useApSettings } from '@/app/hooks/useApSettings';
+import { apPermissionsFor, rateDateFor, useApSettings } from '@/app/hooks/useApSettings';
 import { partnerVendorUrl } from '@/app/data/mockVendors';
 import { buildInvoiceGl, type InvoiceGlInput } from '@/app/lib/glPosting';
 import { BASE_CURRENCY, isBaseCurrency } from '@/app/currency/currencies';
 import { currencyDecimals, formatMoney, formatRate, moneyPrefix, rateSentence, formatRateDate } from '@/app/currency/money';
 import { DEFAULT_RATE_TYPE, RATE_TYPE_LABEL, rateOn, toBase, type RateType } from '@/app/currency/rates';
-import { docRateQuote, type InvoiceRateChange } from './currency/changeRate';
+import { COMPANY_RATE_TYPE, docRateQuote, poLockedRate, rateChangeCheck, type InvoiceRateChange } from './currency/changeRate';
 import { baseGlEntries, postInvoiceGl, type BaseGl } from '@/app/currency/glFx';
 import { fxVarianceOf, receiptValuesForLine, receivingRateOn, type LockedPrepayment } from '@/app/currency/fxVariance';
-import { RATE_BASIS_DATE_LABEL, rateSourceLabel } from '@/app/currency/invoiceFx';
+import { RATE_BASIS_DATE_LABEL, appliesToBill, rateSourceLabel } from '@/app/currency/invoiceFx';
 import { eligiblePayFromId, invoicePayFrom, payFromAccountById } from '@/app/currency/payFrom';
 import { paidRateText } from '@/app/currency/paidRate';
 import { CurrencyFlag, CurrencyPill } from '@/app/components/currency/CurrencyChip';
@@ -216,7 +216,7 @@ interface CreateInvoiceScreenProps {
   /** Reconciliation context (Eli, 8/31/26): paid prepayments keyed by
    *  PO. Selected POs' prepayments apply as a totals line, reduce the
    *  payable, and close their pre-invoices on submit. */
-  prepaidPOContext?: Record<string, { preInvoiceNumber: string; amount: number; rate?: number; rateDate?: string }>;
+  prepaidPOContext?: Record<string, { preInvoiceNumber: string; amount: number; rate?: number; rateDate?: string; currency?: string }>;
   /** 'ap' = vendor invoice (Dr expense/inventory, Cr A/P); 'ar' =
    *  customer invoice (Dr A/R, Cr revenue). Flips the GL preview
    *  in the submit confirmation (7/20/26). */
@@ -1801,6 +1801,9 @@ export function CreateInvoiceScreen({ onClose, onGoBack, invoiceType, selectedPO
     uniquePONumbers.forEach((po) => {
       const ctx = prepaidPOContext[po];
       if (!ctx) return;
+      // A pre-invoice or prepayment in another currency than the bill's
+      // (its PO's) doesn't apply (3 Dec 2026: one currency for all three).
+      if (!appliesToBill(currentPOsData[0]?.currency ?? ctx.currency ?? '', ctx.currency)) return;
       const prev = seen.get(ctx.preInvoiceNumber);
       // In the invoice's currency; its base value (amount × rate) unchanged.
       seen.set(ctx.preInvoiceNumber, {
@@ -1895,8 +1898,25 @@ export function CreateInvoiceScreen({ onClose, onGoBack, invoiceType, selectedPO
   const tableQuote = useMemo(() => docRateQuote(invoiceCurrency, rateDay, rateType), [invoiceCurrency, rateDay, rateType]);
   const midQuote = useMemo(() => rateOn(invoiceCurrency, rateDay, 'mid'), [invoiceCurrency, rateDay]);
   const typedRateValue = typedRate != null && typedRate.trim() !== '' ? Number(typedRate) : null;
+  // A bill from a PO whose rate is locked takes the PO's rate, read-only
+  // (3 Dec 2026): "Locked on PO-xxxx". A pre-invoice still takes its rate
+  // when it's paid; an edit keeps the lock the invoice was saved with.
+  const poRateLock = ratePending || invoiceIsBase
+    ? null
+    : resubmitInvoice?.poRateLock && resubmitInvoice.currency === invoiceCurrency
+      ? resubmitInvoice.poRateLock
+      : !isStandalone
+        ? poLockedRate(
+            currentPOsData[0]
+              ? { poNumber: currentPOsData[0].poNumber, poDate: currentPOsData[0].poDate, currency: currentPOsData[0].currency, exchangeRate: currentPOsData[0].poExchangeRate, poRateLock: currentPOsData[0].poRateLock }
+              : null,
+            invoiceCurrency,
+          )
+        : null;
   const invoiceRate: number | null = invoiceIsBase
     ? 1
+    : poRateLock
+      ? poRateLock.rate
     : heldRate
       ? heldRate.rate
       : rateType === 'corporate' && typedRate != null
@@ -1908,8 +1928,10 @@ export function CreateInvoiceScreen({ onClose, onGoBack, invoiceType, selectedPO
   // so the invoice takes an entered rate, today's (the quote for a future
   // day) until the user changes it in Currency configuration. Still open for
   // Eli: whether a future posting date is allowed at all.
-  const futureRateDay = !invoiceIsBase && !ratePending && !heldRate && rateNotReadYet(rateDay);
-  const rateEdited = heldRate
+  const futureRateDay = !invoiceIsBase && !ratePending && !heldRate && !poRateLock && rateNotReadYet(rateDay);
+  const rateEdited = poRateLock
+    ? false
+    : heldRate
     ? !!heldRate.edited
     : futureRateDay || (rateType === 'corporate' && typedRateValue != null && typedRateValue !== tableQuote.rate);
   // A rate entered for a future day goes when the date stops being one.
@@ -1921,8 +1943,8 @@ export function CreateInvoiceScreen({ onClose, onGoBack, invoiceType, selectedPO
     setRateType(DEFAULT_RATE_TYPE);
   }, [futureRateDay]);
   /** The day the invoice's rate is for: the rate date, or the held rate's own. */
-  const invoiceRateDate = heldRate && !invoiceIsBase ? heldRate.rateDate : rateDay;
-  const invoiceRateType: RateType = heldRate && !invoiceIsBase ? heldRate.rateType : invoiceRate != null ? rateType : 'mid';
+  const invoiceRateDate = poRateLock ? poRateLock.rateDate : heldRate && !invoiceIsBase ? heldRate.rateDate : rateDay;
+  const invoiceRateType: RateType = poRateLock ? 'mid' : heldRate && !invoiceIsBase ? heldRate.rateType : invoiceRate != null ? rateType : 'mid';
   /** A date the rate is taken on moved (the posting date, by default). An
    *  edited invoice asks whether to keep its rate or take the new date's;
    *  a new one simply follows the date. */
@@ -1963,12 +1985,13 @@ export function CreateInvoiceScreen({ onClose, onGoBack, invoiceType, selectedPO
   };
   // Nothing to post at when a foreign invoice has no usable rate (blocks submit).
   const rateMissing = !invoiceIsBase && !ratePending && invoiceRate == null;
-  // A typed rate past the role's limit (Settings, Permissions) blocks submit too.
-  // A future day's entered rate only warns past it (2 Dec 2026).
+  // A changed rate more than 10% from the rate day's daily market rate blocks
+  // submit too (3 Dec 2026, changeRate.ts: warn from 5%, block past 10%, the
+  // same for every role allowed to change it). A future day's entered rate
+  // only warns (2 Dec 2026).
   const rateOverLimit =
-    !heldRate && !futureRateDay && !invoiceIsBase && !ratePending && rateEdited && apPerms.canChangeInvoiceRate && apPerms.invoiceRateLimitPct != null &&
-    tableQuote.rate != null && typedRateValue != null &&
-    Math.abs(rateChangePct(typedRateValue, tableQuote.rate)) > apPerms.invoiceRateLimitPct + 1e-9;
+    !heldRate && !poRateLock && !futureRateDay && !invoiceIsBase && !ratePending && (rateEdited || rateType !== COMPANY_RATE_TYPE) &&
+    rateChangeCheck(invoiceRate, midQuote.rate).level === 'block';
   /** An invoice-currency amount in the base currency, at the invoice rate. */
   const inBase = (n: number) => toBase(n, invoiceRate ?? midQuote.rate ?? 1);
   /* Another currency for the invoice (Currency Configuration): every price,
@@ -2022,7 +2045,7 @@ export function CreateInvoiceScreen({ onClose, onGoBack, invoiceType, selectedPO
   const [apFormView, setApFormView] = useState<DocView>('document');
   const formView: DocView = ledger === 'ar' ? 'document' : apFormView;
   const [currencyConfigOpen, setCurrencyConfigOpen] = useState(false);
-  const rateDateLabel = ratePending ? 'today' : RATE_BASIS_DATE_LABEL[rateAsOf.basis];
+  const rateDateLabel = ratePending ? 'today' : poRateLock ? 'PO date' : RATE_BASIS_DATE_LABEL[rateAsOf.basis];
   const docFx: MoneyFx | null = invoiceIsBase
     ? null
     : {
@@ -2055,7 +2078,7 @@ export function CreateInvoiceScreen({ onClose, onGoBack, invoiceType, selectedPO
    *  pre-invoice screen), at the rate its GL is built with. */
   const invoiceFxFields = (
     posted = !ratePending,
-  ): Pick<Invoice, 'currency' | 'exchangeRate' | 'rateType' | 'rateDate' | 'rateEdited' | 'rateChange' | 'youPayIn' | 'payFromAccount'> => {
+  ): Pick<Invoice, 'currency' | 'exchangeRate' | 'rateType' | 'rateDate' | 'rateEdited' | 'rateChange' | 'poRateLock' | 'youPayIn' | 'payFromAccount'> => {
     const rate = invoiceRate ?? (posted ? midQuote.rate : null);
     // The account it's paid from rides the invoice, and its currency is the
     // invoice's "You pay in", so a payment of it starts from that account
@@ -2065,10 +2088,11 @@ export function CreateInvoiceScreen({ onClose, onGoBack, invoiceType, selectedPO
       currency: invoiceCurrency,
       payFromAccount: payFromIdNow,
       youPayIn: payFrom && payFrom.currency === invoiceCurrency.toUpperCase() ? invoiceCurrency : BASE_CURRENCY,
-      ...(rateChange && !isBaseCurrency(invoiceCurrency) ? { rateChange } : {}),
+      ...(rateChange && !isBaseCurrency(invoiceCurrency) && !poRateLock ? { rateChange } : {}),
+      ...(poRateLock && posted ? { poRateLock } : {}),
       ...(!posted || rate == null
         ? {}
-        : { exchangeRate: rate, rateType: invoiceRateType, rateDate: invoiceRateDate, rateEdited: rateEdited || undefined, rateBasis: rateAsOf.basis }),
+        : { exchangeRate: rate, rateType: invoiceRateType, rateDate: invoiceRateDate, rateEdited: rateEdited || undefined, rateBasis: poRateLock ? 'poDate' : rateAsOf.basis }),
     };
   };
   // The PO's own rate, for the "vs PO" comparison on the rate field.
@@ -2639,7 +2663,7 @@ export function CreateInvoiceScreen({ onClose, onGoBack, invoiceType, selectedPO
               ? 'Every line needs a GL account and an amount above $0.00 before the invoice can submit.'
               : onlyTarget === 'invoice-exchange-rate-field'
                 ? rateOverLimit
-                  ? 'The exchange rate is past what your role can change. Fix it in the currency configuration.'
+                  ? 'The exchange rate is more than 10% from the daily market rate. Fix it in the currency configuration.'
                   : 'Enter the exchange rate in the currency configuration.'
                 : 'Fill in the highlighted required fields.',
       });
@@ -6545,7 +6569,8 @@ export function CreateInvoiceScreen({ onClose, onGoBack, invoiceType, selectedPO
                     pending={ratePending}
                     rateMissing={rateMissing}
                     rateEdited={rateEdited}
-                    rateChange={rateChange}
+                    rateChange={poRateLock ? null : rateChange}
+                    poLock={poRateLock}
                     variance={formVariance}
                     locked={false}
                     payFrom={payFromAccountById(payFromIdNow) ?? { label: '1010 · JPMorgan Operating', currency: BASE_CURRENCY }}
@@ -9060,7 +9085,8 @@ export function CreateInvoiceScreen({ onClose, onGoBack, invoiceType, selectedPO
             : { currency: invoiceCurrency, rateType, typedRate, payFromAccount: payFromIdNow }
         }
         heldRate={invoiceIsBase ? null : heldRate}
-        rateChange={invoiceIsBase ? null : rateChange}
+        rateChange={invoiceIsBase || poRateLock ? null : rateChange}
+        poLock={poRateLock}
         rateAsOf={{ date: rateAsOf.date, basis: rateAsOf.basis, wanted: wantedRateBasis === 'paidDate' ? undefined : wantedRateBasis }}
         rateDay={rateDay}
         dateLabel={rateDateLabel}
@@ -9069,7 +9095,6 @@ export function CreateInvoiceScreen({ onClose, onGoBack, invoiceType, selectedPO
         receipts={!isStandalone && invoiceKind !== 'pre' ? receiptsOf(lineItems) : []}
         prepayments={formPrepaid > 0 ? lockedPrepayments : []}
         canEditRate={apPerms.canChangeInvoiceRate}
-        limitPct={apPerms.invoiceRateLimitPct}
         vendorInvoiceDate={invoiceDate}
         onSave={(next) => {
           // A new currency or rate replaces the rate an edit was keeping;

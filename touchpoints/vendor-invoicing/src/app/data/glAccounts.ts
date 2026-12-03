@@ -25,7 +25,7 @@ export const GL_ACCOUNTS = [
   "5200 Factory Overhead",
   "5205 Purchase Qty Variance",
   "5210 Purchase Price Variance",
-  "5215 FX Variance",
+  "5215 Receipt-to-bill FX Variance",
   "6000 General & Admin",
   "6100 Office Supplies",
   "6150 Printing & Postage",
@@ -97,7 +97,10 @@ export const PRICE_VARIANCE_ACCOUNT = '5210 Purchase Price Variance';
  *  against the invoice's rate. Gain on the credit side, loss on the debit
  *  side; stock keeps its receiving value. A payment's own rate difference is
  *  not this one: it posts to FX Gain/Loss on the payment. */
-export const FX_VARIANCE_ACCOUNT = '5215 FX Variance';
+export const FX_VARIANCE_ACCOUNT = '5215 Receipt-to-bill FX Variance';
+/** How screens name it (3 Dec 2026): its own account, apart from a
+ *  payment's gain or loss, as NetSuite and SAP keep them. */
+export const FX_VARIANCE_ACCOUNT_LABEL = '5215 · Receipt-to-bill FX variance';
 
 /** Where a payment's rate difference posts (Currency & Exchange Rates):
  *  the paid part of an invoice was carried in A/P at the invoice rate, and
@@ -106,6 +109,13 @@ export const FX_VARIANCE_ACCOUNT = '5215 FX Variance';
  *  Realized, so it stays apart from FX Variance, the invoice's own
  *  difference against receiving. Gain on the credit side, loss on the debit. */
 export const FX_GAIN_LOSS_ACCOUNT = '7150 Realized FX Gain/Loss';
+export const FX_GAIN_LOSS_ACCOUNT_LABEL = '7150 · Realized FX gain/loss';
+
+/** Where a payment's bank fees post (3 Dec 2026, as SAP, Dynamics and
+ *  Acumatica keep them): an expense of their own, never in the currency
+ *  gain or loss. */
+export const BANK_CHARGES_ACCOUNT = '6900 Bank Charges';
+export const BANK_CHARGES_ACCOUNT_LABEL = '6900 · Bank Charges';
 
 /** The receiving accrual an invoice for received goods clears (received, not
  *  invoiced). */

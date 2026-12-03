@@ -83,11 +83,18 @@ export function BaseMoneyCard({
   dateLabel,
   role = 'Vendor currency',
   rateLine,
+  baseValue,
+  note,
 }: {
   /** The amount in `currency`. */
   value: number;
   currency: string;
   fx: MoneyFx;
+  /** The base figure when it isn't value × rate: a bill whose prepaid part
+   *  keeps the prepayment's rate (IFRIC 22, 3 Dec 2026). */
+  baseValue?: number;
+  /** A line under the rate, saying how baseValue was worked out. */
+  note?: React.ReactNode;
   dateLabel?: string;
   /** What `currency` is to the record: "Vendor currency", "Invoice currency". */
   role?: string;
@@ -100,11 +107,12 @@ export function BaseMoneyCard({
     <>
       <FxHead flag={<CurrencyFlag code={BASE_CURRENCY} size={FX_FLAG_PX} />} name={base?.name ?? BASE_CURRENCY} code={BASE_CURRENCY} role="base currency" />
       <FxLines>
-        <FxLine strong label={`In ${BASE_CURRENCY}`} value={withCode(formatMoney(toBase(value, fx.rate), BASE_CURRENCY), BASE_CURRENCY)} />
+        <FxLine strong label={`In ${BASE_CURRENCY}`} value={withCode(formatMoney(baseValue ?? toBase(value, fx.rate), BASE_CURRENCY), BASE_CURRENCY)} />
         <FxLine label={sentenceCase(role)} value={withCode(formatMoney(value, currency), currency)} />
       </FxLines>
       <FxInset>
         <FxNote>At {rateSentence(currency, fx.rate)} · {rateDayText(fx, dateLabel)}</FxNote>
+        {note && <p className="text-[10px] leading-[14px] text-slate-500 max-w-[240px] whitespace-normal">{note}</p>}
         {rateLine ?? (
           <>
             <FxRateType type={fx.rateType} label={RATE_TYPE_LABEL[fx.rateType]} source={fx.source} />
@@ -172,6 +180,8 @@ export function BaseMoney({
   dateLabel,
   role,
   rateLine,
+  baseValue,
+  note,
   children,
 }: {
   /** The amount in `currency`. */
@@ -183,17 +193,20 @@ export function BaseMoney({
   role?: string;
   /** Replaces the card's rate type line (BaseMoneyCard). */
   rateLine?: React.ReactNode;
+  /** The base figure when it isn't value × rate (BaseMoneyCard). */
+  baseValue?: number;
+  note?: React.ReactNode;
   children?: React.ReactNode;
 }) {
   const code = (currency || BASE_CURRENCY).toUpperCase();
   if (!fx || isBaseCurrency(code)) {
     return <span className={`tabular-nums ${className}`}>{children ?? formatMoney(value, code)}</span>;
   }
-  const text = children ?? formatMoney(toBase(value, fx.rate), BASE_CURRENCY);
+  const text = children ?? formatMoney(baseValue ?? toBase(value, fx.rate), BASE_CURRENCY);
   if (!value) return <span className={`tabular-nums ${className}`}>{text}</span>;
   return (
     <FxHover text={text} className={className}>
-      <BaseMoneyCard value={value} currency={code} fx={fx} dateLabel={dateLabel} role={role} rateLine={rateLine} />
+      <BaseMoneyCard value={value} currency={code} fx={fx} dateLabel={dateLabel} role={role} rateLine={rateLine} baseValue={baseValue} note={note} />
     </FxHover>
   );
 }

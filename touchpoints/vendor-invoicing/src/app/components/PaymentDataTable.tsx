@@ -522,7 +522,8 @@ export const PAYMENT_COLUMNS: ColumnDef<Payment>[] = [
   {
     key: 'amount',
     label: 'Amount',
-    tooltip: `What the vendor receives, in the payment's own currency. Never converted. Sorting and filters use ${BASE_CURRENCY}.`,
+    // Exact wording, product owner, 3 Dec 2026.
+    tooltip: "The amount paid in this payment's own currency. Use Base equivalent to compare or add up rows in different currencies.",
     minWidth: 120,
     defaultWidth: 150,
     align: 'right',
@@ -550,7 +551,8 @@ export const PAYMENT_COLUMNS: ColumnDef<Payment>[] = [
   {
     key: 'amountBase',
     label: 'Base equivalent',
-    tooltip: `In ${BASE_CURRENCY}. A paid payment shows its fixed amount: what the bank took, or the payment date's rate when nothing converted. A scheduled one shows an estimate until it's paid.`,
+    // Exact wording, product owner, 3 Dec 2026.
+    tooltip: `This amount in your base currency (${BASE_CURRENCY}), so you can compare and total rows. Uses the rate your bank used. Scheduled payments show ≈ until they're paid.`,
     minWidth: 150,
     defaultWidth: 180,
     align: 'right',
