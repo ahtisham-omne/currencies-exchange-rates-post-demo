@@ -32,6 +32,7 @@ import StateTransitionOverlay from "@/app/components/shared/StateTransitionOverl
 import { SAMPLE_EMPTY_CUSTOMER, getCustomerDefaults } from "@/app/components/shared/customerDefaults";
 import { FIELD_RULES, FieldErrorText, FieldLaterHint, isMissing } from "@/app/components/shared/fieldRequirements";
 import { DocCurrencyProvider } from "@/app/components/currency/DocCurrency";
+import { CreateRateLock, type CreateRateLockValue } from "@/app/components/currency/CreateRateLock";
 import { isBaseCurrency } from "@/app/currency/currencies";
 import { convertOn, customerCurrency, localTodayIso, roundTo, todayFx, todayRate } from "@/app/currency/soFx";
 import { customerGroupOf, followsMarketPrice, marketPrice, type LinePriceSource } from "@/app/currency/itemPrices";
@@ -465,6 +466,8 @@ export interface SOCreationPayload {
    *  SO so the detail sidebar shows the assignment instead of
    *  defaulting to "Current User". */
   salesReps: { name: string; primary: boolean }[];
+  /** "Lock this rate" (3 Dec 2026): set when the user locked today's rate, with why. */
+  rateLock?: { reason: string };
   lineItems: { catalogCode: string; itemCode: string; itemName: string; itemType: "Serialized" | "Non-Serialized" | "Lot Serialized" | "Lot Non-Serialized"; unitPrice: number; qty: number; priceSource?: LinePriceSource; uom?: string }[];
 }
 
@@ -511,6 +514,10 @@ export function CreateSOModal({ open, onClose, onContinue }: CreateSOModalProps)
      price at today's rate (an estimate); a price typed by hand converts at
      today's rate, as every line did before. */
   const orderCurrency = customerCurrency(selectedCustomer?.name);
+  /* "Lock this rate" on a foreign order (3 Dec 2026). */
+  const [rateLock, setRateLock] = useState<CreateRateLockValue>({ locked: false, reason: "" });
+  const [rateLockError, setRateLockError] = useState(false);
+  const lockOffered = !isBaseCurrency(orderCurrency);
   const pricedIn = useRef(orderCurrency);
   useEffect(() => {
     const from = pricedIn.current;
@@ -650,6 +657,7 @@ export function CreateSOModal({ open, onClose, onContinue }: CreateSOModalProps)
       priority,
       tags,
       salesReps: selectedReps.map((r) => ({ name: r.name, primary: r.isPrimary })),
+      ...(lockOffered && rateLock.locked && rateLock.reason.trim() && { rateLock: { reason: rateLock.reason.trim() } }),
       lineItems: selectedItems.map(si => {
         const cat = EXTENDED_CATALOG.find(c => c.code === si.productId);
         return {
@@ -665,7 +673,7 @@ export function CreateSOModal({ open, onClose, onContinue }: CreateSOModalProps)
         };
       }),
     };
-  }, [selectedCustomer, selectedPOC, selectedItems, priority, tags, selectedReps, selectedBillingAddress, selectedShippingAddress, selectedPaymentTerms, selectedPaymentMethod]);
+  }, [selectedCustomer, selectedPOC, selectedItems, priority, tags, selectedReps, selectedBillingAddress, selectedShippingAddress, selectedPaymentTerms, selectedPaymentMethod, lockOffered, rateLock]);
 
   /* Dirty state — any user selections/entries means unsaved changes */
   const isDirty = !!selectedCustomer || !!selectedPOC || selectedItems.length > 0
@@ -712,6 +720,8 @@ export function CreateSOModal({ open, onClose, onContinue }: CreateSOModalProps)
     setTagInput("");
     setShowErrors(false);
     setIsCreating(false);
+    setRateLock({ locked: false, reason: "" });
+    setRateLockError(false);
   };
 
   const handleCreateClick = useCallback((mode: "open" | "another" = "open") => {
@@ -719,6 +729,10 @@ export function CreateSOModal({ open, onClose, onContinue }: CreateSOModalProps)
     if (!selectedCustomer || !selectedPOC) {
       setShowErrors(true);
       setStep(1);
+      return;
+    }
+    if (lockOffered && rateLock.locked && !rateLock.reason.trim()) {
+      setRateLockError(true);
       return;
     }
     const p = buildPayload();
@@ -730,7 +744,7 @@ export function CreateSOModal({ open, onClose, onContinue }: CreateSOModalProps)
       if (mode === "another") resetForm();
     }, 1100);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isCreating, selectedCustomer, selectedPOC, buildPayload, onContinue]);
+  }, [isCreating, selectedCustomer, selectedPOC, buildPayload, onContinue, lockOffered, rateLock]);
 
   /* Keyboard shortcuts. Capture phase, so they run before a nested dialog
      (payment terms picker, term details) closes itself: while one is
@@ -1243,6 +1257,14 @@ export function CreateSOModal({ open, onClose, onContinue }: CreateSOModalProps)
                 customerGroup={customerGroupOf(selectedCustomer?.name)}
               />
             </DocCurrencyProvider>
+            {lockOffered && (
+              <CreateRateLock
+                currency={orderCurrency}
+                value={rateLock}
+                onChange={(v) => { setRateLock(v); if (v.reason.trim()) setRateLockError(false); }}
+                showError={rateLockError}
+              />
+            )}
           </div>
         )}
 

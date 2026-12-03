@@ -6,6 +6,7 @@ import { crossRate, localTodayIso, roundTo, soFx, type SoFxFields } from "@/app/
 import { getCompanyAccount, resolveReceiveAccount, type CompanyAccount } from "@/app/currency/companyAccounts";
 import { customerGroupOf, followsMarketPrice, repriceFromItem, type PricedItem } from "@/app/currency/itemPrices";
 import type { SORateChange } from "@/app/components/currency/changeRate";
+import type { SORateLock } from "@/app/components/currency/rateLock";
 
 /** A choice made in the order's currency configuration. */
 export interface SOCurrencyChoice {
@@ -16,6 +17,8 @@ export interface SOCurrencyChoice {
   /** Change rate (2 Dec 2026): the change and its reason, null to clear it.
    *  Unchanged when left out; a currency change always clears it. */
   rateChange?: SORateChange | null;
+  /** The rate lock (3 Dec 2026): locked or unlocked with a reason; unchanged when left out. */
+  rateLock?: SORateLock | null;
   /** "You receive" as a bare currency (an older choice); unchanged when left out. */
   settlementCurrency?: string;
   /** "You receive": the pay-to account (currency/companyAccounts.ts). Its
@@ -75,6 +78,7 @@ export function withSOCurrency(
     rateEdited: !!next.rateEdited,
     ...(code !== before.currency ? { rateChange: null } : next.rateChange !== undefined ? { rateChange: next.rateChange } : {}),
     ...(account && { payToAccount: account.id, settlementCurrency: account.currency }),
+    ...(next.rateLock !== undefined && { rateLock: next.rateLock }),
   };
   if (code === before.currency) return { updates: rateFields, factor: 1 };
   const factor = crossRate(before.rate, rate);

@@ -48,6 +48,7 @@ import { SO_SALES_REP_ROSTER } from "./salesRepRoster";
 import { ArrowRight } from "lucide-react";
 import { type SOCurrencyChange, type SOCurrencyTotals } from "@/app/components/currency/SOCurrencyFields";
 import { SOCurrencyConfigDialog, SOCurrencySummary } from "@/app/components/currency/SOCurrencyConfig";
+import { rateLockSentence } from "@/app/components/currency/rateLock";
 import { currencyOriginText } from "@/app/components/currency/SOCurrencyHeaderControls";
 import { DocMoney } from "@/app/components/currency/DocCurrency";
 import { useDocWhole } from "@/app/components/currency/docCurrencyContext";
@@ -1235,6 +1236,20 @@ export function SOSidebar({ so, onOpenInvoicing, onMaterialEvent, pricingAPI, ad
      freight charge (withSOCurrency) and the fixed one-time adjustments,
      which live on the SO page. */
   const handleCurrencyChange = ({ next, subject }: SOCurrencyChange) => {
+    /* The rate lock (3 Dec 2026): locked or unlocked with a reason, logged
+       with who, when and why. Alone, nothing else on the order changes. */
+    const lockEntry = next.rateLock
+      ? { id: `ACT-${Date.now()}-lock`, timestamp: new Date().toLocaleString(), user: next.rateLock.by, action: next.rateLock.locked ? "Exchange rate Locked" : "Exchange rate Unlocked", details: `${rateLockSentence(next.rateLock)}${next.rateLock.attachments?.length ? ` · ${next.rateLock.attachments.length} attachment${next.rateLock.attachments.length === 1 ? "" : "s"}` : ""}` }
+      : null;
+    if (subject === "Rate lock") {
+      if (!next.rateLock || !lockEntry) return;
+      store.updateSO(so.id, { rateLock: next.rateLock, activityLog: [...so.activityLog, lockEntry] });
+      toast.success(next.rateLock.locked ? "Exchange rate locked" : "Exchange rate unlocked", {
+        position: "top-right",
+        description: next.rateLock.locked ? "The invoice takes this order's rate." : "The invoice takes the daily market rate on its posting date.",
+      });
+      return;
+    }
     const { updates, factor } = withSOCurrency(so, next, findCatalogItem);
     const after = { ...so, ...updates };
     const afterFx = soFx(after);
@@ -1258,6 +1273,7 @@ export function SOSidebar({ so, onOpenInvoicing, onMaterialEvent, pricingAPI, ad
       activityLog: [
         ...so.activityLog,
         { id: `ACT-${Date.now()}-fx`, timestamp: new Date().toLocaleString(), user: "Current User", action: subject === "You receive" ? "Currency Configuration Changed" : `${subject} Changed`, details: detail },
+        ...(lockEntry ? [lockEntry] : []),
       ],
     });
     if (factor !== 1) {
@@ -2111,7 +2127,7 @@ export function SOSidebar({ so, onOpenInvoicing, onMaterialEvent, pricingAPI, ad
               /* The rate is taken on the order date (spec 4.3): a Draft re-takes
                  it, unless a corporate rate was typed on the order. Amounts stay.
                  An order from a quote keeps the quote's rate (24 Nov 2026). */
-              const restamp = so.status !== "Draft" || so.sourceQuoteRef
+              const restamp = so.status !== "Draft" || so.sourceQuoteRef || so.rateLock?.locked
                 ? {}
                 : so.rateEdited
                   ? { rateDate: isoDay(config.absoluteValue) }

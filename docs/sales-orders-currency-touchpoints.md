@@ -155,6 +155,32 @@ As for Partners and Purchase Orders, it lives in `src/embedding.ts`:
 - **Gaps in the design itself:** the listing's Order Value comes from `summarizeSO`, which leaves out rules and one-time adjustments, so it differs from Order Summary's Grand Total for the same order. The sidebar's mock invoices also show on new orders.
 - **Upstream baseline:** `tsc` reports 32 errors, all in the design's own code; the one test passes. Both are the same in `Sales-Order-V5` itself.
 
+## Feedback of 3 Dec 2026
+
+The product owner's feedback on Sales Orders. Paths are under `touchpoints/sales-order/src/app/`.
+
+**Rate lock (new data).** An order carries `SalesOrder.rateLock?: { locked, by, at, reason, attachments?, fromQuote? }` (`components/currency/rateLock.ts` `SORateLock`) and, on an order from a quote, `quoteRate: "quote" | "today"` (whether converting kept the quote's rate). A locked rate is the one the invoice takes; unlocked, the invoice takes the daily market rate on its posting date. Base-currency orders have no lock. Every lock or unlock is an Activity entry ("Exchange rate Locked" / "Exchange rate Unlocked", with who, when, why and the number of attachments). The Activity tab itself is still the design's "Coming soon", so the entries are on the record only, as Change rate's are.
+
+| Feedback | Status | Where |
+|---|---|---|
+| Done: converting an unlocked quote, today's rate by default, keeping the quote's warns | Convert dialog is the Quotes app's. On this side an order from a quote now says where its rate came from: a "From quote" tag on the Exchange rate row (hover "From quote QT-1042" and the quote's rate and day), "· from quote QT-1042" (or "· today's rate when quote … was converted") under the rate card in Currency configuration, and the rate chip's hover | `SOCurrencyConfig.tsx` `FromQuoteTag`, `RateOriginTag`, `rateTip`, `rateDay`; `store.tsx` `buildSalesOrder` (`quoteRate`) |
+| Done: a locked quote passes its rate on with no choice | Built. `QuoteConversion.rateLock?: { by, at, reason }` (same field as the Quotes app's); with it the order takes the quote's rate whatever `rateChoice` says and starts locked, `fromQuote` = the quote number | `so/quoteConversions.ts`, `store.tsx` `buildSalesOrder` |
+| Done: an order created directly can be locked | Built. "Lock this rate" on the create screen's Add Line Items step (foreign currency only), with today's rate and a required Reason; Create SO is stopped with "Enter a reason to lock the rate." until one is given | `components/currency/CreateRateLock.tsx`, `so/CreateSOModal.tsx` (`rateLock` on `SOCreationPayload`), `so/SOList.tsx` `createSO` call |
+| Done: "Rate locked" tag on the Exchange rate row, who/when/why on hover, naming the quote | Built. "Locked on quote QT-1042 by Sarah Chen on Nov 20, 2026. Reason: …" or "Locked by … on … Reason: …" | `SOCurrencyConfig.tsx` `RateLockedTag` (Order Summary's Currency information, Currency configuration, Create invoice) |
+| Done: list column tooltips | Built, on an info icon after the header name, wording exact; the base column header now reads "Base equivalent". Base currency from the kit (`BASE_CURRENCY`) | `so/SOList.tsx` `HEADER_TIPS`, `HeaderTip` (both table headers) |
+| Change: lock or unlock until the first invoice posts | Built. Currency configuration has a "Rate lock" section: "Lock this rate" checkbox, Reason (required) and Attachments (optional) when it changes, the current lock's sentence. It works on a confirmed order too (the rest of the dialog stays read-only; Save shows for the lock). While locked, the rate and the currency can't change ("Unlock the rate to change it."). After an invoice posts: read-only, "The rate is locked. Invoice INV-… has posted, so the rate lock can't change now." A locked Draft keeps its rate when Requested On changes | `SOCurrencyConfig.tsx` `SOCurrencyConfigDialog`; `SOSidebar.tsx` `handleCurrencyChange` (subject "Rate lock"); `rateLock.ts` `firstPostedInvoice` (an Invoice linked transaction not Draft or Voided) |
+| Change: re-check the limits when a locked order is invoiced | Built. The app had no live invoice step (the Invoicing tab is "Coming soon", the fulfilment modal's invoice box is never opened), so Actions › Create Invoice (Cleared, Partially Shipped, Shipped, Partially Cancelled) opens a Create invoice dialog: amount (what is left to invoice), the rate it posts at, base equivalent. Locked: the order's rate, checked against today's daily market rate: 5% or more, "This order's locked rate is 5.44% lower than today's daily market rate."; more than 10%, blocked: "… That's more than 10%, so this order can't be invoiced at its locked rate. Unlock the rate, or invoice at today's rate." with Unlock rate (opens Currency configuration) and Use today's rate. Unlocked: today's daily market rate. Creating posts an "Invoiced" Invoice linked transaction and an Activity entry with the rate, so the lock turns read-only | `components/currency/SOCreateInvoiceDialog.tsx`, `rateLock.ts` `invoiceLockCheck` (`INVOICE_LOCK_WARN_PCT` 5, `INVOICE_LOCK_BLOCK_PCT` 10), `so/SODetail.tsx` |
+| Change: Change rate limits | Changed from a ±2% warning to a warning at 5% or more and a block past 10% ("… A rate more than 10% from the daily market rate can't be used.", Save disabled) | `changeRate.ts` `RATE_WARN_PCT`, `RATE_BLOCK_PCT`; `SOCurrencyConfig.tsx` |
+| To decide: the order's own rate for pricing rules; whether the customer invoice may post at the locked rate | Not built. Pricing rules keep §3c. Create invoice follows the limits given and posts at the locked rate within them | |
+| Backlog: pricing rules in other currencies | Not built | |
+
+**Seeded locks** (`store.tsx` `SEEDED_RATE_LOCKS`, `withSeededRateLocks`, applied before `withSeededAmounts`; every seed is dated back from today, so the gaps hold):
+
+- SO-000-000-003 (Released, USD): from a locked quote, its rate the quote's of 240 days back, about 11% under today's: invoicing at it is blocked.
+- SO-000-000-005 (Released, USD): from a locked quote, about 5.4% under today's: a warning.
+- SO-000-000-013 (Released, USD): locked directly; no warning.
+- Unlocked orders from a quote (e.g. SO-000-000-000, a Draft) show "From quote".
+
 ## 8. Updating from the design repo
 
 ```bash

@@ -6,8 +6,8 @@ import { localTodayIso } from "@/app/currency/soFx";
  * Every order starts with the company's rate type. A user with the
  * permission "Change a sales order's exchange rate" can change it on one order:
  * switch to the other rate type, or type a rate. Either needs a reason
- * (attachments optional), warns past ±2% from the order date's daily market
- * rate, and the order shows "Changed for this order". Picking the company
+ * (attachments optional), warns at ±5% from the order date's daily market
+ * rate and can't be saved past ±10% (3 Dec 2026; ±2% until then), and the order shows "Changed for this order". Picking the company
  * rate again undoes it. Sales Orders has no permissions panel yet, so the
  * permission is on unless turned off here (setCanChangeSORate). */
 
@@ -26,8 +26,11 @@ export interface SORateChange {
 export const COMPANY_RATE_TYPE: RateType = DEFAULT_RATE_TYPE;
 export const OTHER_RATE_TYPE: RateType = COMPANY_RATE_TYPE === "mid" ? "corporate" : "mid";
 
-/** Change rate warns past this, in percent either side of the daily market rate. */
-export const RATE_VARIANCE_LIMIT_PCT = 2;
+/** Change rate warns at this, in percent either side of the daily market
+ *  rate, and blocks past RATE_BLOCK_PCT (3 Dec 2026: 5% and 10%, as POs
+ *  have them; it warned past 2% until then). */
+export const RATE_WARN_PCT = 5;
+export const RATE_BLOCK_PCT = 10;
 
 /** The signed-in user, as the header shows them. */
 export const SO_ACTOR = "Ahtisham Ahmad";

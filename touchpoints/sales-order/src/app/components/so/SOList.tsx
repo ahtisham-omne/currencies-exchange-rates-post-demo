@@ -1,5 +1,6 @@
 import { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import { CurrencyCodeCell } from "@/app/components/currency/CurrencyCodeCell";
+import { SO_ACTOR } from "@/app/components/currency/changeRate";
 import { FIELD_RULES, getMissingFields, joinLabels } from "@/app/components/shared/fieldRequirements";
 import { createPortal } from "react-dom";
 import { format } from "date-fns";
@@ -208,7 +209,7 @@ const COLUMN_DEFS: SOColumnDef[] = [
      Orders list has Amount and Base Equivalent). Both sort on the base
      figure, so mixed currencies compare. */
   { key: "value", label: "Order Value", minWidth: 140, sortable: true, align: "right" },
-  { key: "baseEquivalent", label: "Base Equivalent", minWidth: 170, sortable: true, align: "right" },
+  { key: "baseEquivalent", label: "Base equivalent", minWidth: 180, sortable: true, align: "right" },
   { key: "invoiced", label: "Invoiced Amount", minWidth: 150, sortable: true },
   { key: "payments", label: "Payments Made", minWidth: 150, sortable: true },
   { key: "orderdate", label: "Requested On", minWidth: 120, sortable: true },
@@ -230,6 +231,36 @@ const COLUMN_DEFS: SOColumnDef[] = [
      rejection flow is hidden. Keep the code path elsewhere but
      stop advertising the columns in the configurator. */
 ];
+
+/* Header tooltips on an info icon (3 Dec 2026), worded as the product
+   owner gave them. */
+const HEADER_TIPS: Record<string, string> = {
+  value: "The total in this order's own currency, as the customer sees it. Use Base equivalent to compare or add up rows in different currencies.",
+  baseEquivalent: `This amount in your base currency (${BASE_CURRENCY}), so you can compare and total rows. Uses this order's exchange rate. It's an estimate until the invoice posts.`,
+};
+
+/** The info icon after a column's name, with its tooltip. */
+function HeaderTip({ columnKey }: { columnKey: string }) {
+  const tip = HEADER_TIPS[columnKey];
+  if (!tip) return null;
+  return (
+    <Tooltip delayDuration={200}>
+      <TooltipTrigger asChild>
+        <span
+          className="inline-flex shrink-0 cursor-help"
+          onClick={(e) => e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}
+          aria-label={tip}
+        >
+          <Info className="w-3.5 h-3.5 text-muted-foreground/70" />
+        </span>
+      </TooltipTrigger>
+      <TooltipContent side="top" className="max-w-[280px] text-[11.5px] leading-relaxed normal-case" style={{ fontWeight: 400 }}>
+        {tip}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
 
 /* Money columns: their header menu offers "Show values as" base or
    customer currency. */
@@ -2410,6 +2441,7 @@ export function SOList() {
                               >
                                 <div className={`inline-flex items-center gap-1 ${def.align === "right" ? "w-full justify-end" : ""}`}>
                                   <span className="text-[13px]" style={currentColSort ? { color: "#0A77FF" } : undefined}>{def.label}</span>
+                                  <HeaderTip columnKey={key} />
                                   {/* Sort arrow — always visible for sortable columns; muted slate by
                                       default, primary blue once the user clicks to sort. */}
                                   {currentColSort === "asc" && <ArrowUp className="w-3 h-3 shrink-0" style={{ color: "#0A77FF" }} />}
@@ -2897,7 +2929,7 @@ export function SOList() {
                             const width = columnWidths[key] ?? def.minWidth;
                             return (
                               <th key={key} className={`whitespace-nowrap ${def.align === "right" ? "text-right" : ""}`} style={{ width: `${width}px`, padding: "0 8px" }}>
-                                <span className="text-[13px]">{def.label}</span>
+                                <span className="inline-flex items-center gap-1 text-[13px]">{def.label}<HeaderTip columnKey={key} /></span>
                               </th>
                             );
                           })}
@@ -3086,6 +3118,8 @@ export function SOList() {
           primaryPocId: payload.primaryPocId,
           salesRep: primaryRep?.name ?? "",
           salesReps: payload.salesReps,
+          /* "Lock this rate" on the create screen (3 Dec 2026). */
+          ...(payload.rateLock && { rateLock: { locked: true, by: SO_ACTOR, at: new Date().toISOString(), reason: payload.rateLock.reason } }),
           lines: payload.lineItems.map(li => ({ id: "", itemCode: li.itemCode, itemName: li.itemName, itemType: li.itemType, warehouse: "Main Warehouse", orderedQty: li.qty, allocatedQty: 0, pickedQty: 0, shippedQty: 0, deliveredQty: 0, unitPrice: li.unitPrice, priceSource: li.priceSource, uom: li.uom, taxRate: 0.08, allocations: [], cancelled: false, cancelledQty: 0, readyToPick: false })),
         });
         /* Partner create toast: "<Entity> <name> created successfully". */

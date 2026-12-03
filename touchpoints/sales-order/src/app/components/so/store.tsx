@@ -8,7 +8,9 @@ import type {
   SORejectionReason,
 } from "./types";
 import { ARCHIVABLE_STATES } from "./types";
-import { DESIGN_CURRENCY, convertOn, customerCurrency, localTodayIso, roundTo, soFx, stampSoRate } from "@/app/currency/soFx";
+import { DESIGN_CURRENCY, convertOn, customerCurrency, isoDay, localTodayIso, roundTo, soFx, stampSoRate } from "@/app/currency/soFx";
+import { formatRateDate } from "@/app/currency/money";
+import { rateLockSentence } from "@/app/components/currency/rateLock";
 import { isBaseCurrency } from "@/app/currency/currencies";
 import { RATES_READ_ON } from "@/app/currency/rates";
 import { customerGroupOf, marketPrice } from "@/app/currency/itemPrices";
@@ -1790,6 +1792,38 @@ function withSeededAmounts(so: SalesOrder): SalesOrder {
   };
 }
 
+/* Rate locks on the seeded orders (feedback of 3 Dec 2026), so each case
+ * can be seen. Every seed is dated back from today, so the gaps hold:
+ *  - SO-000-000-003, from a locked quote whose rate is 240 days old, about
+ *    11% under today's daily market rate: invoicing at it is blocked;
+ *  - SO-000-000-005, from a locked quote, about 5.4% under: a warning;
+ *  - SO-000-000-013, locked directly when it was created: no warning.
+ * Each is Cleared with no invoice yet, so the lock can still change. */
+const SEEDED_RATE_LOCKS: Record<string, { by: string; reason: string; quote?: boolean; rateDaysBack?: number }> = {
+  "SO-000-000-003": { by: "Sarah Chen", reason: "Customer signed the quote at this rate; agreed for the whole build.", quote: true, rateDaysBack: 240 },
+  "SO-000-000-005": { by: "Tom Mitchell", reason: "Fixed-price agreement with the sheriff's office.", quote: true },
+  "SO-000-000-013": { by: "Ahtisham Ahmad", reason: "Customer paid a deposit against this rate." },
+};
+function withSeededRateLocks(so: SalesOrder): SalesOrder {
+  const seed = SEEDED_RATE_LOCKS[so.soNumber];
+  if (!seed || isBaseCurrency(so.currency)) return so;
+  /* A quote's rate is the quote's day's, not the order's. */
+  const restamp = seed.rateDaysBack != null ? (({ currency: _c, ...rest }) => rest)(stampSoRate(so.currency, seedDay(seed.rateDaysBack), so.rateType)) : {};
+  const rateDate = (restamp as { rateDate?: string }).rateDate ?? so.rateDate ?? isoDay(so.orderDate);
+  const fromQuote = seed.quote && so.sourceQuoteRef ? so.sourceQuoteRef : undefined;
+  const lock = { locked: true, by: seed.by, at: `${rateDate}T10:00:00Z`, reason: seed.reason, ...(fromQuote && { fromQuote }) };
+  return {
+    ...so,
+    ...restamp,
+    ...(fromQuote && { quoteRate: "quote" as const }),
+    rateLock: lock,
+    activityLog: [
+      ...so.activityLog,
+      { id: `ACT-${so.id}-lock`, timestamp: formatRateDate(lock.at), user: seed.by, action: "Exchange rate Locked", details: rateLockSentence(lock) },
+    ],
+  };
+}
+
 function initializeMockData(): { sos: SalesOrder[]; shipments: Shipment[] } {
   const rawSOs = generateMockSOs();
   applyEmptyCustomerDemo(rawSOs);
@@ -1834,7 +1868,7 @@ function initializeMockData(): { sos: SalesOrder[]; shipments: Shipment[] } {
     sos.splice(2, 0, hero);
   }
 
-  return { sos: sos.map(inCustomerCurrency).map(withMarketPrices).map(withSeededAmounts), shipments };
+  return { sos: sos.map(inCustomerCurrency).map(withMarketPrices).map(withSeededRateLocks).map(withSeededAmounts), shipments };
 }
 
 const _initData = initializeMockData();
@@ -1985,8 +2019,11 @@ function buildSalesOrder(partial: Partial<SalesOrder> & SOFromQuoteFields): Sale
   /* The quote's currency and rate when converted from one (spec 4.3), or
      today's rate in its currency when the conversion chose it; else the
      customer's default at the rate on the order date. */
+  /* A quote whose rate was locked passes its rate on with no choice (3 Dec 2026). */
+  const lockedQuote = !!partial.sourceQuoteRef && !!partial.rateLock?.locked;
+  const takesToday = !!partial.sourceQuoteRef && !lockedQuote && quoteWantsTodaysRate(partial);
   const rateFields = partial.currency && partial.exchangeRate
-    ? partial.sourceQuoteRef && quoteWantsTodaysRate(partial)
+    ? takesToday
       ? stampSoRate(partial.currency, localTodayIso(), partial.rateType)
       : { currency: partial.currency, exchangeRate: partial.exchangeRate, rateType: partial.rateType, rateDate: partial.rateDate, rateEdited: partial.rateEdited }
     : stampSoRate(partial.currency || customerCurrency(partial.customer), partial.orderDate || new Date().toISOString().split("T")[0], partial.rateType);
@@ -2028,6 +2065,10 @@ function buildSalesOrder(partial: Partial<SalesOrder> & SOFromQuoteFields): Sale
     warehouse: partial.warehouse || "Main Warehouse",
     ...rateFields,
     ...(receiveAccount && { payToAccount: receiveAccount.id, settlementCurrency: receiveAccount.currency }),
+    /* Where the rate came from on an order from a quote, and its lock: the
+       quote's (locked on the quote) or one chosen with "Lock this rate". */
+    ...(partial.sourceQuoteRef && { quoteRate: takesToday ? "today" as const : "quote" as const }),
+    ...(partial.rateLock?.locked && { rateLock: partial.rateLock }),
     /* `??` not `||`: an explicit "" means "not set" (e.g. a name-only
        customer) and must stay empty instead of becoming Net 30. */
     paymentTerms: partial.paymentTerms ?? "Net 30",
@@ -2042,6 +2083,7 @@ function buildSalesOrder(partial: Partial<SalesOrder> & SOFromQuoteFields): Sale
     shipmentIds: [],
     activityLog: [
       { id: `ACT-${Date.now()}`, timestamp: new Date().toLocaleString(), user: "Current User", action: "Created", details: "Sales Order created" },
+      ...(partial.rateLock?.locked ? [{ id: `ACT-${Date.now()}-lock`, timestamp: new Date().toLocaleString(), user: partial.rateLock.by, action: "Exchange rate Locked", details: rateLockSentence(partial.rateLock) }] : []),
       ...(incomingLines.length > 0 ? [{ id: `ACT-${Date.now()}-l`, timestamp: new Date().toLocaleString(), user: "Current User", action: "Lines Added", details: `${incomingLines.length} line item(s) added during creation` }] : []),
     ],
     inventoryMovements: [],

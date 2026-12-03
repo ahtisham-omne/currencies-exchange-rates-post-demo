@@ -59,6 +59,9 @@ import { DisabledCTATooltip } from "./DisabledCTATooltip";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/app/components/ui/tooltip";
 import { toast } from "sonner";
 import { StagePopover } from "./StagePopover";
+import { SOCreateInvoiceDialog } from "@/app/components/currency/SOCreateInvoiceDialog";
+import { SO_ACTOR } from "@/app/components/currency/changeRate";
+import { summarizeSO } from "./summarizeSO";
 import {
   Pencil, Clock, Archive, ArchiveRestore, ChevronLeft, FileText,
   GitBranch, ChevronDown, Flag, Check, Ban, Scissors,
@@ -118,6 +121,9 @@ const TABS = [
   { id: "versions", label: "Versions" },
 ];
 
+/** Statuses an order can be invoiced from: released onward, not cancelled or archived. */
+const INVOICEABLE_STATUSES: string[] = ["Cleared", "Partially Shipped", "Shipped", "Partially Cancelled"];
+
 export function SODetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -168,6 +174,9 @@ export function SODetail() {
   const page = receive ? pageViewFor(receive, soShow) : null;
   const soView: DocView = page?.view ?? "document";
   const [currencyConfigOpen, setCurrencyConfigOpen] = useState(false);
+  /* Create invoice (3 Dec 2026): the order's invoice step, with the rate
+     lock's check against today's daily market rate. */
+  const [createInvoiceOpen, setCreateInvoiceOpen] = useState(false);
 
   /* Track the right sidebar's live height so the Attachments tab card
      can be capped at that height (dynamically — closing / opening any
@@ -1023,6 +1032,13 @@ export function SODetail() {
                           <Download className="w-4 h-4 mr-2 text-slate-500" />
                           Download Sales Order
                         </DropdownMenuItem>
+                        {/* Create invoice once the order is released (3 Dec 2026). */}
+                        {INVOICEABLE_STATUSES.includes(so.status) && (
+                          <DropdownMenuItem onClick={() => setCreateInvoiceOpen(true)}>
+                            <Receipt className="w-4 h-4 mr-2 text-slate-500" />
+                            Create Invoice
+                          </DropdownMenuItem>
+                        )}
                         {/* Duplicate — blocked once ops has cleared the SO
                             (Cleared / Partially Shipped / Shipped / Partially
                              Cancelled), since cloning past that point would
@@ -2151,6 +2167,33 @@ export function SODetail() {
           }
         }}
       />}
+      <SOCreateInvoiceDialog
+        so={so}
+        orderTotal={summarizeSO(so).grandTotal}
+        open={createInvoiceOpen}
+        onOpenChange={setCreateInvoiceOpen}
+        onUnlock={() => { setCreateInvoiceOpen(false); setCurrencyConfigOpen(true); }}
+        onCreate={(posted) => {
+          const n = so.linkedTransactions.filter((t) => t.type === "Invoice").length + 1;
+          const number = `INV-${so.soNumber.replace(/^SO-/, "")}-${String(n).padStart(3, "0")}`;
+          const d = new Date();
+          const date = `${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}/${d.getFullYear()}`;
+          store.updateSO(so.id, {
+            linkedTransactions: [
+              ...so.linkedTransactions,
+              { id: `LT-${so.id}-inv-${Date.now()}`, type: "Invoice", number, description: "Invoice", date, status: "Invoiced", amount: posted.amount, createdBy: SO_ACTOR, createdByInitials: "AA", reference: `via ${so.soNumber}` },
+            ],
+            activityLog: [
+              ...so.activityLog,
+              { id: `ACT-${Date.now()}-inv`, timestamp: d.toLocaleString(), user: SO_ACTOR, action: "Invoice Created", details: `${number} · ${posted.detail}` },
+            ],
+          });
+          setCreateInvoiceOpen(false);
+          toast.success(`Invoice ${number} created`, {
+            description: posted.rateKind === "locked" ? "At this order's locked rate. The rate lock can't change now." : undefined,
+          });
+        }}
+      />
       {showExportModal && <ExportSOModal
         open={showExportModal}
         so={so}

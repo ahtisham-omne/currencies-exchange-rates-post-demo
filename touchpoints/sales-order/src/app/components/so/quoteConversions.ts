@@ -9,8 +9,9 @@ import type { RateType } from "@/app/currency/rates";
  * fires QUOTE_TO_SO_EVENT in its own window; another app's window hears the
  * browser's `storage` event. The order it becomes keeps the quote's currency
  * (it can't change), the rate the rep chose (the quote's or today's) with
- * its type and date, and the pay-to account. It starts as a Draft, so its
- * rate stays unlocked until the order is confirmed. The shape below mirrors
+ * its type and date, and the pay-to account. It starts as a Draft. A quote
+ * whose rate was locked (`rateLock`, 3 Dec 2026) passes its rate on with no
+ * choice and the order starts with that lock, naming the quote. The shape below mirrors
  * the Quotes app's QuoteToSalesOrder; keep the two in step. */
 
 export const QUOTE_TO_SO_STORAGE_KEY = "omne.quotes.convertedToSalesOrder";
@@ -43,6 +44,10 @@ export interface QuoteConversion {
   settlementCurrency: string;
   /** The quote's total in its currency. */
   total: number;
+  /** Present when the quote's rate was locked (3 Dec 2026): who locked it,
+   *  when and why. The quote's rate then passes on with no choice, and the
+   *  order starts locked, "Locked on quote QT-1042 by …". */
+  rateLock?: { by: string; at: string; reason: string };
   lines?: QuoteConversionLine[];
 }
 
@@ -75,7 +80,11 @@ export function salesOrderFromQuote(e: QuoteConversion): Partial<SalesOrder> & S
     rateType: e.rateType,
     rateDate: e.rateDate,
     rateEdited: e.rateEdited,
-    rateChoice: e.rateChoice,
+    // A locked quote passes its rate on with no choice.
+    rateChoice: e.rateLock ? "quote" : e.rateChoice,
+    ...(e.rateLock && {
+      rateLock: { locked: true, by: e.rateLock.by, at: e.rateLock.at, reason: e.rateLock.reason, fromQuote: e.quoteNumber },
+    }),
     payToAccount: e.payToAccount,
     settlementCurrency: e.settlementCurrency,
     total: e.total,

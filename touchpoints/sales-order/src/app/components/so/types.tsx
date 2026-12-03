@@ -218,6 +218,13 @@ export interface SalesOrder {
   /** Change rate (2 Dec 2026): the rate was changed for this order, with
    *  why, who and when. The order shows "Changed for this order". */
   rateChange?: import("@/app/components/currency/changeRate").SORateChange | null;
+  /** The rate lock (3 Dec 2026): locked, the invoice takes this order's
+   *  rate; who locked or unlocked it, when, why, and the quote it came from.
+   *  Changeable until the first invoice posts. See currency/rateLock.ts. */
+  rateLock?: import("@/app/components/currency/rateLock").SORateLock | null;
+  /** On an order from a quote: whether converting kept the quote's rate or
+   *  took today's ("Keep the quote's rate" / "Use today's rate"). */
+  quoteRate?: "quote" | "today";
   /** "You receive": the currency the order is settled in, the pay-to
    *  account's (`payToAccount`). The base currency unless set in the
    *  order's currency configuration. */

@@ -1,5 +1,5 @@
 import * as React from "react";
-import { AlertTriangle, Check, ChevronDown, RotateCcw, Settings2 } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, FileText, Lock, RotateCcw, Settings2 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/app/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/app/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/app/components/ui/tooltip";
@@ -25,7 +25,8 @@ import {
 import {
   COMPANY_RATE_TYPE,
   OTHER_RATE_TYPE,
-  RATE_VARIANCE_LIMIT_PCT,
+  RATE_BLOCK_PCT,
+  RATE_WARN_PCT,
   SO_ACTOR,
   docRateQuote,
   rateLabel,
@@ -33,6 +34,7 @@ import {
   type SORateChange,
 } from "./changeRate";
 import { RateAttachments, type RateAttachment } from "./RateAttachments";
+import { firstPostedInvoice, rateLockSentence, soRateIsLocked, type SORateLock } from "./rateLock";
 
 /* ── The order's currency: Order Summary block and Currency Configuration ──
  * Ported from the earlier Sales Orders touchpoint (OrderSummaryCurrencyBlock,
@@ -155,6 +157,65 @@ export function changeTip(change: SORateChange): React.ReactNode {
 }
 
 
+/** "Rate locked" (3 Dec 2026): the order's rate is locked, so its invoice
+ *  takes it. The hover says who locked it, when and why, and names the
+ *  quote it came from: "Locked on quote QT-1042 by … on … Reason: …". */
+export function RateLockedTag({ lock }: { lock: SORateLock }) {
+  return (
+    <Tooltip delayDuration={200}>
+      <TooltipTrigger asChild>
+        <span
+          className="cursor-help inline-flex shrink-0 items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] whitespace-nowrap"
+          style={{ color: "#047857", backgroundColor: "#ECFDF5", borderColor: "#A7F3D0", fontWeight: 600 }}
+        >
+          <Lock className="w-2.5 h-2.5" />
+          Rate locked
+        </span>
+      </TooltipTrigger>
+      <TooltipContent side="top" className="max-w-[260px] text-[11px]">
+        <span className="block space-y-1">
+          <span className="block">{rateLockSentence(lock)}</span>
+          {!!lock.attachments?.length && <span className="block">Attachments: {lock.attachments.map((a) => a.name).join(", ")}</span>}
+        </span>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+/** "From quote" (3 Dec 2026): an order from a quote that kept the quote's
+ *  rate, unlocked. The hover names the quote: "From quote QT-1042". */
+export function FromQuoteTag({ quote, detail }: { quote: string; detail?: string }) {
+  return (
+    <Tooltip delayDuration={200}>
+      <TooltipTrigger asChild>
+        <span
+          className="cursor-help inline-flex shrink-0 items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] whitespace-nowrap"
+          style={{ color: "#475569", backgroundColor: "#F8FAFC", borderColor: "#E2E8F0", fontWeight: 600 }}
+        >
+          <FileText className="w-2.5 h-2.5" />
+          From quote
+        </span>
+      </TooltipTrigger>
+      <TooltipContent side="top" className="max-w-[260px] text-[11px]">
+        <span className="block">From quote {quote}</span>
+        {detail && <span className="block mt-1">{detail}</span>}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+/** Beside an order's rate: "Rate locked", or "From quote" when it kept an
+ *  unlocked quote's rate; nothing otherwise. */
+export function RateOriginTag({ so }: { so: SalesOrder }) {
+  const fx = soFx(so);
+  if (fx.isBase) return null;
+  if (soRateIsLocked(so) && so.rateLock) return <RateLockedTag lock={so.rateLock} />;
+  if (so.sourceQuoteRef && so.quoteRate !== "today" && !so.rateChange && !so.rateEdited) {
+    return <FromQuoteTag quote={so.sourceQuoteRef} detail={`The quote's ${RATE_TYPE_LABEL[fx.rateType].toLowerCase()} of ${formatRateDate(fx.rateDate)}, kept when it was converted. Not locked: the invoice takes the daily market rate on its posting date.`} />;
+  }
+  return null;
+}
+
 /* ── Order Summary: CURRENCY ───────────────────────────────────────── */
 
 export function SOCurrencySummary({ so, total, onViewConfig }: { so: SalesOrder; total: number; onViewConfig: () => void }) {
@@ -183,7 +244,12 @@ export function SOCurrencySummary({ so, total, onViewConfig }: { so: SalesOrder;
       {
         label: "Exchange rate",
         value: blockRateShort(cross.from, cross.shown, cross.to),
-        sub: fx.isBase ? RECEIVE_ESTIMATE_NOTE : <RateTypeChip type={fx.rateType} />,
+        sub: fx.isBase ? RECEIVE_ESTIMATE_NOTE : (
+          <span className="inline-flex flex-wrap items-center justify-end gap-1">
+            <RateTypeChip type={fx.rateType} />
+            <RateOriginTag so={so} />
+          </span>
+        ),
       },
     );
     if (!fx.isBase) rows.push({ label: "Base equivalent", value: `≈ ${formatMoney(baseTotal, BASE_CURRENCY)}`, sub: baseEstimateNote(fx.rateDate) });
@@ -199,7 +265,9 @@ export function SOCurrencySummary({ so, total, onViewConfig }: { so: SalesOrder;
   const rateTip = so.rateEdited
     ? `Entered on this order (${formatRateDate(fx.rateDate)}, the order date)`
     : fromQuote
-      ? `The ${RATE_TYPE_LABEL[fx.rateType].toLowerCase()} from quote ${fromQuote} (${formatRateDate(fx.rateDate)}).`
+      ? so.quoteRate === "today"
+        ? `Today's ${RATE_TYPE_LABEL[fx.rateType].toLowerCase()} when quote ${fromQuote} was converted (${formatRateDate(fx.rateDate)}).`
+        : `From quote ${fromQuote}: its ${RATE_TYPE_LABEL[fx.rateType].toLowerCase()} of ${formatRateDate(fx.rateDate)}.`
       : fx.rateType === "mid"
         ? `The daily market rate on ${formatRateDate(fx.rateDate)}, the order date · ${RATE_PROVIDER}`
         : `Finance's corporate rate in effect on ${formatRateDate(fx.rateDate)}, the order date`;
@@ -254,6 +322,7 @@ export function SOCurrencySummary({ so, total, onViewConfig }: { so: SalesOrder;
                 </TooltipContent>
               </Tooltip>
               {so.rateChange && <ChangedRateTag tip={changeTip(so.rateChange)} />}
+              <RateOriginTag so={so} />
             </p>
           </div>
         </div>
@@ -450,7 +519,18 @@ export function SOCurrencyConfigDialog({
      rate and account can, while the order is a Draft. */
   const fromQuote = so.sourceQuoteRef || null;
   const readOnly = !canEdit;
-  const currencyFixed = readOnly || !!fromQuote;
+  /* The rate lock (3 Dec 2026): it can be set or lifted, with a reason,
+     until the first invoice posts, whatever the order's status. A locked
+     rate can't change: unlock it first. */
+  const savedLocked = soRateIsLocked(so);
+  const postedInvoice = firstPostedInvoice(so);
+  const lockEditable = !fx.isBase && !postedInvoice && so.status !== "Cancelled" && so.status !== "Archived";
+  const [lockOn, setLockOn] = React.useState(savedLocked);
+  const [lockReason, setLockReason] = React.useState("");
+  const [lockFiles, setLockFiles] = React.useState<RateAttachment[]>([]);
+  /* Locked and staying locked: the rate and the currency are fixed. */
+  const rateHeld = savedLocked && lockOn;
+  const currencyFixed = readOnly || !!fromQuote || savedLocked;
 
   const [currency, setCurrency] = React.useState(fx.currency);
   const [accountId, setAccountId] = React.useState(savedAccount);
@@ -474,6 +554,9 @@ export function SOCurrencyConfigDialog({
     setReason("");
     setAttachments([]);
     setConfirming(false);
+    setLockOn(savedLocked);
+    setLockReason("");
+    setLockFiles([]);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const corpQuote = docRateQuote(currency, fx.rateDate, "corporate");
@@ -521,7 +604,9 @@ export function SOCurrencyConfigDialog({
   const changedDraft = rateDirty ? entered || type !== COMPANY_RATE_TYPE : !!so.rateChange;
   const needsReason = rateDirty && changedDraft;
   const variance = foreign && changedDraft && midQuote.rate ? ((rate - midQuote.rate) / midQuote.rate) * 100 : null;
-  const pastLimit = variance != null && Math.abs(variance) > RATE_VARIANCE_LIMIT_PCT + 1e-9;
+  /* Warn at 5%, can't be saved past 10% (3 Dec 2026, as POs; it warned past 2%). */
+  const pastLimit = variance != null && Math.abs(variance) >= RATE_WARN_PCT - 1e-9;
+  const pastBlock = rateDirty && variance != null && Math.abs(variance) > RATE_BLOCK_PCT + 1e-9;
   const choice: RateChoice = entered ? "entered" : type === COMPANY_RATE_TYPE ? "company" : "other";
   const pickChoice = (c: RateChoice) => {
     if (c === "entered") {
@@ -533,7 +618,22 @@ export function SOCurrencyConfigDialog({
     setRateText(null);
     setType(c === "company" ? COMPANY_RATE_TYPE : OTHER_RATE_TYPE);
   };
-  const canSave = dirty && (!needsReason || reason.trim() !== "") && (!entered || typedRate != null);
+  const lockDirty = lockEditable && sameCurrency && lockOn !== savedLocked;
+  const canSave =
+    (dirty || lockDirty) &&
+    (!dirty || ((!needsReason || reason.trim() !== "") && (!entered || typedRate != null) && !pastBlock)) &&
+    (!lockDirty || lockReason.trim() !== "");
+  /* The lock as it will be saved: who, when and why; unchanged when left out. */
+  const nextLock = (): SORateLock | undefined =>
+    lockDirty
+      ? {
+          locked: lockOn,
+          by: SO_ACTOR,
+          at: new Date().toISOString(),
+          reason: lockReason.trim(),
+          ...(lockFiles.length ? { attachments: lockFiles.map(({ name, size, type: t }) => ({ name, size, type: t })) } : {}),
+        }
+      : undefined;
 
   const finish = (next: SOCurrencyChoice, subject: string) => {
     onChange({ next, subject });
@@ -541,11 +641,17 @@ export function SOCurrencyConfigDialog({
   };
 
   const save = () => {
-    if (readOnly || !dirty) {
+    if ((readOnly || !dirty) && !lockDirty) {
       onOpenChange(false);
       return;
     }
     if (!canSave) return;
+    const rateLock = nextLock();
+    if (readOnly || !dirty) {
+      // Only the lock changed.
+      finish({ currency: fx.currency, rateType: fx.rateType, exchangeRate: fx.rate, rateEdited: savedEntered, rateLock }, "Rate lock");
+      return;
+    }
     if (currency !== fx.currency) {
       setConfirming(true);
       return;
@@ -562,7 +668,7 @@ export function SOCurrencyConfigDialog({
           }
         : null;
     finish(
-      { currency, rateType: type, exchangeRate: rate, rateEdited, payToAccount: accountId, rateChange },
+      { currency, rateType: type, exchangeRate: rate, rateEdited, payToAccount: accountId, rateChange, ...(rateLock && { rateLock }) },
       rateChanged ? "Exchange rate" : "You receive",
     );
   };
@@ -593,7 +699,9 @@ export function SOCurrencyConfigDialog({
   const locked = soRateLocked(so);
   /* Under the rate: the day the daily market rate was read (the order's
      rate date), or from when the corporate rate is in effect. */
-  const rateDay = rateAsOfLine(type, fx.rateDate, corpQuote.effectiveDate, rateEdited);
+  const rateDay = `${rateAsOfLine(type, fx.rateDate, corpQuote.effectiveDate, rateEdited)}${
+    fromQuote && !rateChanged && !rateEdited ? (so.quoteRate === "today" ? ` · today's rate when quote ${fromQuote} was converted` : ` · from quote ${fromQuote}`) : ""
+  }`;
 
   return (
     <>
@@ -616,7 +724,9 @@ export function SOCurrencyConfigDialog({
                 </div>
                 <DialogDescription className="text-slate-500" style={{ fontSize: 12, marginTop: 4, lineHeight: 1.5 }}>
                   {locked
-                    ? "This order is confirmed, so its currency configuration can't be changed."
+                    ? lockEditable
+                      ? "This order is confirmed, so its currency configuration can't be changed. Its rate can still be locked or unlocked until the first invoice posts."
+                      : "This order is confirmed, so its currency configuration can't be changed."
                     : readOnly
                       ? "This order can't be changed now, so its currency configuration is read-only."
                       : "For this order only. The customer's currency stays the same."}
@@ -682,12 +792,12 @@ export function SOCurrencyConfigDialog({
                   {!cross ? (
                     /* Change rate, only for a role with the permission (2 Dec
                        2026); everyone else sees the rate type. */
-                    !readOnly && canChangeRate && sameCurrency ? (
+                    !readOnly && canChangeRate && sameCurrency && !rateHeld ? (
                       <ChangeRateMenu currency={currency} rateDate={fx.rateDate} choice={choice} onPick={pickChoice} />
                     ) : (
                       <span className="ml-auto"><RateTypeChip type={type} entered={entered} /></span>
                     )
-                  ) : readOnly ? (
+                  ) : readOnly || rateHeld ? (
                     <span className="ml-auto"><RateTypeChip type={type} /></span>
                   ) : (
                     <RateTypeToggle
@@ -750,9 +860,12 @@ export function SOCurrencyConfigDialog({
                   </label>
                 )}
                 {pastLimit && variance != null && (
-                  <p className="flex items-start gap-1.5 text-[11px] text-amber-800 leading-relaxed">
+                  <p className={`flex items-start gap-1.5 text-[11px] leading-relaxed ${pastBlock ? "text-red-700" : "text-amber-800"}`}>
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
-                    This rate is {Math.abs(variance).toFixed(2)}% {variance > 0 ? "higher" : "lower"} than the daily market rate for {formatRateDate(fx.rateDate)}.
+                    <span>
+                      This rate is {Math.abs(variance).toFixed(2)}% {variance > 0 ? "higher" : "lower"} than the daily market rate for {formatRateDate(fx.rateDate)}.
+                      {pastBlock && ` A rate more than ${RATE_BLOCK_PCT}% from the daily market rate can't be used.`}
+                    </span>
                   </p>
                 )}
                 {needsReason && (
@@ -776,13 +889,77 @@ export function SOCurrencyConfigDialog({
                 )}
               </section>
             )}
+
+            {/* Rate lock (3 Dec 2026): lock or unlock, with a reason, until the
+                first invoice posts; read-only after, saying why. */}
+            {!fx.isBase && sameCurrency && (
+              <section className="space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <p className="text-[12px] text-slate-700" style={{ fontWeight: 600 }}>Rate lock</p>
+                  {savedLocked && so.rateLock && <RateLockedTag lock={so.rateLock} />}
+                </div>
+                {postedInvoice ? (
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    {savedLocked ? "The rate is locked." : "The rate isn't locked."} Invoice {postedInvoice.number} has posted, so the rate lock can't change now.
+                  </p>
+                ) : (
+                  <>
+                    <label className={`flex items-start gap-2.5 rounded-lg border border-slate-200 bg-white px-3 py-2.5 ${lockEditable ? "cursor-pointer" : "opacity-60 cursor-not-allowed"}`}>
+                      <input
+                        type="checkbox"
+                        checked={lockOn}
+                        disabled={!lockEditable}
+                        onChange={(e) => {
+                          setLockOn(e.target.checked);
+                          setLockReason("");
+                          setLockFiles([]);
+                        }}
+                        className="mt-0.5 w-3.5 h-3.5 accent-primary cursor-pointer"
+                        aria-label="Lock this rate"
+                      />
+                      <span className="min-w-0">
+                        <span className="block text-[12px] text-slate-700" style={{ fontWeight: 500 }}>Lock this rate</span>
+                        <span className="block text-[11px] text-slate-500 leading-relaxed">
+                          The invoice takes this order's rate. Unlocked, it takes the daily market rate on its posting date. You can lock or unlock it until the first invoice posts.
+                        </span>
+                      </span>
+                    </label>
+                    {savedLocked && so.rateLock && !lockDirty && (
+                      <p className="text-[11px] text-slate-500 leading-relaxed">{rateLockSentence(so.rateLock)}</p>
+                    )}
+                    {!savedLocked && so.rateLock && !so.rateLock.locked && !lockDirty && (
+                      <p className="text-[11px] text-slate-500 leading-relaxed">{rateLockSentence(so.rateLock)}</p>
+                    )}
+                    {rateHeld && <p className="text-[11px] text-slate-500 leading-relaxed">Unlock the rate to change it.</p>}
+                    {lockDirty && (
+                      <>
+                        <label className="block">
+                          <span className="block text-[11px] text-slate-600 mb-1" style={{ fontWeight: 600 }}>
+                            Reason <span className="text-red-500">*</span>
+                          </span>
+                          <textarea
+                            value={lockReason}
+                            onChange={(e) => setLockReason(e.target.value)}
+                            placeholder="Enter a reason..."
+                            rows={2}
+                            aria-label={lockOn ? "Reason for locking the rate" : "Reason for unlocking the rate"}
+                            className="w-full px-2.5 py-1.5 rounded-md border border-border bg-white text-[12px] outline-none resize-none focus:border-primary focus:ring-1 focus:ring-primary/20"
+                          />
+                        </label>
+                        <RateAttachments files={lockFiles} onChange={setLockFiles} />
+                      </>
+                    )}
+                  </>
+                )}
+              </section>
+            )}
           </div>
 
           <div className="flex items-center justify-between gap-2 border-t border-[#EEF2F6] bg-white px-5 py-3">
             <button
               type="button"
               onClick={reset}
-              disabled={readOnly}
+              disabled={readOnly || rateHeld}
               className="inline-flex items-center gap-1.5 text-[11.5px] text-slate-500 hover:text-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
               style={{ fontWeight: 500 }}
               title={fromQuote ? `The quote's currency, ${BASE_CURRENCY} account 1010 and the daily market rate` : `The customer's currency, ${BASE_CURRENCY} account 1010 and the daily market rate`}
@@ -796,9 +973,9 @@ export function SOCurrencyConfigDialog({
                 onClick={() => onOpenChange(false)}
                 className="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-white px-4 text-[12.5px] font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:border-slate-300 cursor-pointer"
               >
-                {readOnly ? "Close" : "Cancel"}
+                {readOnly && !lockEditable ? "Close" : "Cancel"}
               </button>
-              {!readOnly && (
+              {(!readOnly || lockEditable) && (
                 <button
                   type="button"
                   onClick={save}
@@ -824,7 +1001,8 @@ export function SOCurrencyConfigDialog({
           onCancel={() => setConfirming(false)}
           onConfirm={(next) => {
             setConfirming(false);
-            finish({ ...next, payToAccount: accountId }, "Currency");
+            const rateLock = nextLock();
+            finish({ ...next, payToAccount: accountId, ...(rateLock && { rateLock }) }, "Currency");
           }}
         />
       )}
