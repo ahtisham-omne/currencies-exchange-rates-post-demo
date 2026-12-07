@@ -1610,7 +1610,6 @@ function PaymentDetailSidebar({
               realized={ledgerFx.realized}
               locked={paymentRateLocked(payment)}
               past={paymentRateLocked(payment)}
-              qualifier="payment date"
               onViewConfig={onViewCurrency}
             />
           </div>

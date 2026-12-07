@@ -9,6 +9,7 @@ import {
   OTHER_CURRENCY_NOTE,
   accountDayRateOn,
   bankRateNeedsReview,
+  dayRateOn,
   convertsAtBank,
   isThirdCurrency,
   pairRateText,
@@ -96,7 +97,7 @@ export interface PaymentCurrencyBlockProps {
   className?: string;
 }
 
-/** Vendor receives / You pay in / Base equivalent / [FX variance] / Exchange rate. */
+/** Vendor receives / You pay in / You pay / [Currency gain or loss] / Exchange rate, as the vendor invoice reads. */
 export function PaymentCurrencyBlock({
   currency,
   vendorReceives,
@@ -128,21 +129,32 @@ export function PaymentCurrencyBlock({
     code: accountCurrency,
     title: account ? `From ${account.label} (${account.currency})${converts ? '; the base equivalent is what the bank took' : ''}` : undefined,
   });
-  rows.push({
-    label: 'Base equivalent',
-    code: BASE_CURRENCY,
-    amount: cost,
-    title: converts
-      ? `What the bank took${account ? ` from ${account.label}` : ''}${third ? `, at the ${formatRateDate(paymentDate)} ${accountCurrency} rate` : ''}`
-      : `At the ${formatRateDate(paymentDate)} rate`,
-  });
+  // "You pay", as the vendor invoice's block reads (Mahreen, 7 Dec 2026; it
+  // was "Base equivalent"): from a base account, what the bank took; from an
+  // account in the invoices' currency, the amount itself; from a third
+  // currency, what the bank took in that currency.
+  const payLabel = past ? 'You paid' : 'You pay';
+  if (third && accountTook != null) {
+    rows.push({ label: payLabel, code: accountCurrency, amount: round2(accountTook), title: account ? `From ${account.label}` : undefined });
+  } else if (!converts) {
+    rows.push({ label: payLabel, code, amount: vendorReceives, title: account ? `From ${account.label}` : undefined });
+  } else {
+    rows.push({ label: payLabel, code: BASE_CURRENCY, amount: cost, title: `What the bank took${account ? ` from ${account.label}` : ''}` });
+  }
+  // The rate as the invoice shows it: its type chip ("Daily market rate", or
+  // "Entered rate" once the bank's rate differs from it) and its date.
+  const dayRate = dayRateOn(code, paymentDate);
+  const entered = converts && !third && Math.abs(rate - dayRate) > 1e-9;
+  const rateTip = entered
+    ? `The bank's rate, entered for this payment (${formatRateDate(paymentDate)}, the payment date)`
+    : `The daily market rate on ${formatRateDate(paymentDate)}, the payment date · ${RATE_PROVIDER}`;
   return (
     <CurrencyBlock
       className={className}
       currency={code}
-      // The bank's rate isn't the daily market rate, so no chip on it.
-      rateType={converts ? null : 'mid'}
-      rateTip={converts ? undefined : `The daily market rate on ${formatRateDate(paymentDate)}, the payment date · ${RATE_PROVIDER}`}
+      rateType="mid"
+      rateTip={rateTip}
+      rateEntered={entered}
       rows={rows}
       variance={
         realized != null
@@ -155,7 +167,7 @@ export function PaymentCurrencyBlock({
             }
           : null
       }
-      rate={{ rate, text: pairText, qualifier: qualifier ?? (converts ? "bank's rate" : 'payment date') }}
+      rate={{ rate, text: pairText, qualifier: qualifier ?? `Payment date ${formatRateDate(paymentDate)}` }}
       onViewConfig={onViewConfig}
     />
   );

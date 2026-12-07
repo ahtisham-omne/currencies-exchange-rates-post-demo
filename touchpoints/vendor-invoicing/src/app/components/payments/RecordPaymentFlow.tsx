@@ -4372,28 +4372,6 @@ export function RecordPaymentFlow({
                           </div>
                           <span className="text-[10px] shrink-0 text-slate-500" style={{ fontWeight: 600 }}>{creditUsedPct}% used</span>
                         </div>
-                        {/* The credit's own currency and the rate it was paid at
-                            (Currency & Exchange Rates). One rate reads as it is;
-                            several advances at different rates say how many. */}
-                        {(() => {
-                          const credits = onAccountPrepaymentsFor(row.vendor).filter((p) => p.exchangeRate);
-                          if (credits.length === 0 || isBaseCurrency(credits[0].currency)) return null;
-                          const rates = Array.from(new Set(credits.map((p) => p.exchangeRate)));
-                          const text = rates.length === 1
-                            ? paidRateText(credits[0].currency, { rate: rates[0] })
-                            : `In ${credits[0].currency}, paid at ${rates.length} different rates`;
-                          return (
-                            <Tooltip delayDuration={300}>
-                              <TooltipTrigger asChild>
-                                <span className="basis-full order-last pl-[26px] text-[10px] text-purple-700/80 cursor-help" style={{ fontWeight: 500 }}>{text}</span>
-                              </TooltipTrigger>
-                              <TooltipContent side="top" className="max-w-[260px] p-2.5 bg-white border border-border rounded-lg shadow-md z-[300]">
-                                <p className="text-[11px] text-foreground leading-snug" style={{ fontWeight: 600 }}>Paid Rate</p>
-                                <p className="text-[11px] text-slate-500 leading-snug mt-0.5">The rate each advance was paid at. The credit is in the vendor’s currency; the apply list shows each advance’s rate.</p>
-                              </TooltipContent>
-                            </Tooltip>
-                          );
-                        })()}
                         {/* Per-record source picker (feedback 7/22/26):
                             choose which on-account advances to draw from;
                             the total spreads oldest-due-first below. The
@@ -4464,19 +4442,6 @@ export function RecordPaymentFlow({
                             {hasLiveDiscount && <th className="text-right px-3 py-2 text-[11px] text-slate-400" style={{ fontWeight: 600 }}>Discount</th>}
                             {hasCredit && <th className="text-right px-3 py-2 text-[11px] text-slate-400" style={{ fontWeight: 600 }}>Vendor Credit Applied</th>}
                             <th className="text-right px-3 py-2 text-[11px] text-slate-400" style={{ fontWeight: 600 }}>Payment</th>
-                            {showFx && (
-                              <>
-                                <th className="text-right px-3 py-2 text-[11px] text-slate-400 whitespace-nowrap" style={{ fontWeight: 600 }}>
-                                  <FxHeader tip={`This payment in ${BASE_CURRENCY} at the invoice’s own rate: what A/P carried for the part paid.`}>A/P Carried</FxHeader>
-                                </th>
-                                <th className="text-right px-3 py-2 text-[11px] text-slate-400 whitespace-nowrap" style={{ fontWeight: 600 }}>
-                                  <FxHeader tip={rowConverts ? `What this part cost in ${BASE_CURRENCY}, at the bank’s rate.` : `Nothing converts from a ${settledCurrencyFor(row.vendor)} account; this part is valued at the payment date’s daily market rate.`}>Paid in {BASE_CURRENCY}</FxHeader>
-                                </th>
-                                <th className="text-right px-3 py-2 text-[11px] text-slate-400 whitespace-nowrap" style={{ fontWeight: 600 }}>
-                                  <FxHeader tip={PAYMENT_FX_VARIANCE_TITLE}>FX Variance</FxHeader>
-                                </th>
-                              </>
-                            )}
                             <th className="w-9 px-3 py-2" />
                           </tr>
                         </thead>
@@ -4678,18 +4643,6 @@ export function RecordPaymentFlow({
                                     )}
                                   </div>
                                 </td>
-                                {showFx && (() => {
-                                  const d = exchangeDifference(rowCash, invoiceFx(inv).rate, rowPayRate);
-                                  return (
-                                    <>
-                                      <td className="px-3 py-2 text-right tabular-nums text-slate-600 whitespace-nowrap">{rowCash > 0 ? formatMoney(d.booked, BASE_CURRENCY) : '—'}</td>
-                                      <td className="px-3 py-2 text-right tabular-nums text-slate-600 whitespace-nowrap">{rowCash > 0 ? formatMoney(d.atPayment, BASE_CURRENCY) : '—'}</td>
-                                      <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap" style={{ fontWeight: 600, color: d.difference > 0.004 ? '#047857' : d.difference < -0.004 ? '#B91C1C' : '#64748B' }}>
-                                        {rowCash > 0 ? signedBase(d.difference) : '—'}
-                                      </td>
-                                    </>
-                                  );
-                                })()}
                                 <td className="px-3 py-2 text-center">
                                   {m.selectedInvs.length > 1 ? (
                                     /* Removal confirms through the creation
