@@ -1,5 +1,5 @@
 import * as React from "react";
-import { AlertTriangle, Check, ChevronDown, FileText, Lock, RotateCcw, Settings2 } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, FileText, Lock, Paperclip, RotateCcw, Settings2 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/app/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/app/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/app/components/ui/tooltip";
@@ -40,8 +40,11 @@ import {
   LOCK_RATE_LABEL,
   LOCK_REASON_MISSING,
   LOCK_REASON_PLACEHOLDER,
+  LOCK_UNLOCKING,
   LOCK_WARNING,
   firstPostedInvoice,
+  lockRateText,
+  lockWhichRate,
   rateLockSentence,
   soRateIsLocked,
   type SORateLock,
@@ -188,6 +191,37 @@ export function RateLockedTag({ lock }: { lock: SORateLock }) {
         {rateLockSentence(lock)}
       </TooltipContent>
     </Tooltip>
+  );
+}
+
+/** The locked rate, inline in Currency configuration (7 Dec 2026, round 2):
+ *  a light grey box with "1 USD = ₨277.44 · Daily market rate", then the
+ *  hover's sentence "Locked by {name} on {date}. {reason}" (with " From quote
+ *  {number}." on an order locked on a quote), and any attachments as chips. */
+export function RateLockSummary({ lock, rateText, rateName }: { lock: SORateLock; rateText: string; rateName: string }) {
+  return (
+    <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 space-y-1">
+      <p className="flex items-center gap-1.5 text-[12px] text-slate-700 tabular-nums" style={{ fontWeight: 500 }}>
+        <Lock className="w-3 h-3 text-emerald-700 shrink-0" />
+        {rateText}
+        <span className="text-slate-500" style={{ fontWeight: 400 }}>· {rateName}</span>
+      </p>
+      <p className="text-[11px] text-slate-600 leading-relaxed">{rateLockSentence(lock)}</p>
+      {!!lock.attachments?.length && (
+        <div className="flex flex-wrap gap-1 pt-0.5">
+          {lock.attachments.map((a, i) => (
+            <span
+              key={`${a.name}-${i}`}
+              className="inline-flex items-center gap-1 max-w-[220px] px-1.5 py-0.5 rounded-md border border-slate-200 bg-white text-[10.5px] text-slate-600"
+              title={a.size ? `${a.name} · ${a.size}` : a.name}
+            >
+              <Paperclip className="w-2.5 h-2.5 shrink-0 text-slate-400" />
+              <span className="truncate">{a.name}</span>
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -634,8 +668,12 @@ export function SOCurrencyConfigDialog({
   const canSave =
     (dirty || lockDirty) &&
     (!dirty || ((!needsReason || reason.trim() !== "") && (!entered || typedRate != null) && !pastBlock));
-  /* A lock change needs a reason; Save stays enabled and says so (7 Dec 2026). */
-  const lockReasonMissing = lockDirty && lockReason.trim() === "";
+  /* Locking needs a reason; Save stays enabled and says so (7 Dec 2026).
+     Unlocking needs none (round 2): the history entry has no reason. */
+  const lockReasonMissing = lockDirty && lockOn && lockReason.trim() === "";
+  /* "Enter a reason." shows only after Save is tried. */
+  const lockReasonShown = lockError && lockReasonMissing;
+  const lockReasonId = React.useId();
   /* The lock as it will be saved: who, when and why; unchanged when left out. */
   const nextLock = (): SORateLock | undefined =>
     lockDirty
@@ -643,8 +681,8 @@ export function SOCurrencyConfigDialog({
           locked: lockOn,
           by: SO_ACTOR,
           at: new Date().toISOString(),
-          reason: lockReason.trim(),
-          ...(lockFiles.length ? { attachments: lockFiles.map(({ name, size, type: t }) => ({ name, size, type: t })) } : {}),
+          reason: lockOn ? lockReason.trim() : "",
+          ...(lockOn && lockFiles.length ? { attachments: lockFiles.map(({ name, size, type: t }) => ({ name, size, type: t })) } : {}),
         }
       : undefined;
 
@@ -907,69 +945,87 @@ export function SOCurrencyConfigDialog({
               </section>
             )}
 
-            {/* Rate lock (3 Dec 2026; Mahreen's copy 7 Dec 2026): a "Lock rate"
-                checkbox. Unticked: the not-locked line. Ticking: the amber
-                warning and a Reason. Locked: the locked line. Unticking a
-                locked rate unlocks it, with a reason. Changeable until the
-                first invoice posts; read-only after, saying why. */}
+            {/* Rate lock (3 Dec 2026; Mahreen's copy 7 Dec 2026; polish of
+                7 Dec 2026, round 2): a "Lock rate" checkbox. Unticked: the
+                not-locked line. Ticking: the amber warning, which rate gets
+                locked, and a Reason ("Enter a reason." only after Save is
+                tried). Locked: a summary of the rate and who locked it, then
+                the locked line. Unticking a locked rate needs no reason: an
+                amber line says what unlocking does. Changeable until the
+                first invoice posts; read-only after, with the summary. No
+                "Rate locked" tag beside the title here: the checkbox and the
+                summary say it. */}
             {!fx.isBase && sameCurrency && (
               <section className="space-y-1.5">
-                <div className="flex items-center gap-2">
-                  <p className="text-[12px] text-slate-700" style={{ fontWeight: 600 }}>Rate lock</p>
-                  {savedLocked && so.rateLock && <RateLockedTag lock={so.rateLock} />}
-                </div>
+                <p className="text-[12px] text-slate-700" style={{ fontWeight: 600 }}>Rate lock</p>
+                <label
+                  className={`inline-flex items-center gap-2 text-[12px] text-slate-700 ${lockEditable ? "cursor-pointer" : "opacity-60 cursor-not-allowed"}`}
+                  style={{ fontWeight: 500 }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={lockOn}
+                    disabled={!lockEditable}
+                    onChange={(e) => {
+                      setLockOn(e.target.checked);
+                      setLockReason("");
+                      setLockFiles([]);
+                      setLockError(false);
+                    }}
+                    className={`w-3.5 h-3.5 accent-primary ${lockEditable ? "cursor-pointer" : "cursor-not-allowed"}`}
+                  />
+                  {LOCK_RATE_LABEL}
+                </label>
+                {savedLocked && so.rateLock && (lockOn || !lockEditable) && (
+                  <RateLockSummary lock={so.rateLock} rateText={lockRateText(fx.currency, fx.rate)} rateName={rateLabel(fx.rateType, savedEntered)} />
+                )}
                 {postedInvoice ? (
                   <p className="text-[11px] text-slate-500 leading-relaxed">
                     {savedLocked ? "The rate is locked." : "The rate isn't locked."} Invoice {postedInvoice.number} has posted, so the rate lock can't change now.
                   </p>
                 ) : (
                   <>
-                    <label className={`inline-flex items-center gap-2 text-[12px] text-slate-700 ${lockEditable ? "cursor-pointer" : "opacity-60 cursor-not-allowed"}`} style={{ fontWeight: 500 }}>
-                      <input
-                        type="checkbox"
-                        checked={lockOn}
-                        disabled={!lockEditable}
-                        onChange={(e) => {
-                          setLockOn(e.target.checked);
-                          setLockReason("");
-                          setLockFiles([]);
-                          setLockError(false);
-                        }}
-                        className="w-3.5 h-3.5 accent-primary cursor-pointer"
-                      />
-                      {LOCK_RATE_LABEL}
-                    </label>
-                    {!lockOn && <p className="text-[11px] text-slate-500 leading-relaxed">{LOCK_NOT_LOCKED_HELP}</p>}
-                    {rateHeld && <p className="text-[11px] text-slate-500 leading-relaxed">{LOCK_LOCKED_HELP}</p>}
-                    {lockOn && !savedLocked && (
+                    {!lockOn && !savedLocked && <p className="text-[11px] text-slate-500 leading-relaxed">{LOCK_NOT_LOCKED_HELP}</p>}
+                    {!lockOn && savedLocked && (
                       <p className="flex items-start gap-1.5 text-[11px] text-amber-800 leading-relaxed">
                         <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
-                        {LOCK_WARNING}
+                        {LOCK_UNLOCKING}
                       </p>
                     )}
-                    {lockDirty && (
+                    {rateHeld && <p className="text-[11px] text-slate-500 leading-relaxed">{LOCK_LOCKED_HELP}</p>}
+                    {lockOn && !savedLocked && (
                       <>
-                        <label className="block">
-                          <span className="block text-[11px] text-slate-600 mb-1" style={{ fontWeight: 600 }}>
+                        <p className="flex items-start gap-1.5 text-[11px] text-amber-800 leading-relaxed">
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
+                          {LOCK_WARNING}
+                        </p>
+                        <p className="text-[11px] text-slate-500 leading-relaxed tabular-nums">
+                          {lockWhichRate(currency, rate, rateLabel(type, entered), fx.rateDate)}
+                        </p>
+                        <div>
+                          <label htmlFor={lockReasonId} className="block text-[11px] text-slate-600 mb-1" style={{ fontWeight: 600 }}>
                             Reason <span className="text-red-500">*</span>
-                          </span>
+                          </label>
                           <textarea
+                            id={lockReasonId}
                             value={lockReason}
                             onChange={(e) => {
                               setLockReason(e.target.value);
                               if (e.target.value.trim()) setLockError(false);
                             }}
-                            placeholder={lockOn ? LOCK_REASON_PLACEHOLDER : undefined}
+                            placeholder={LOCK_REASON_PLACEHOLDER}
                             rows={2}
-                            aria-label="Reason"
-                            aria-invalid={(lockError && lockReasonMissing) || undefined}
+                            aria-invalid={lockReasonShown || undefined}
+                            aria-describedby={lockReasonShown ? `${lockReasonId}-error` : undefined}
                             className={`w-full px-2.5 py-1.5 rounded-md border bg-white text-[12px] outline-none resize-none focus:ring-1 ${
-                              lockError && lockReasonMissing ? "border-red-400 focus:border-red-500 focus:ring-red-200" : "border-border focus:border-primary focus:ring-primary/20"
+                              lockReasonShown ? "border-red-400 focus:border-red-500 focus:ring-red-200" : "border-border focus:border-primary focus:ring-primary/20"
                             }`}
                           />
-                          {lockError && lockReasonMissing && <span className="block mt-1 text-[11px] text-red-600">{LOCK_REASON_MISSING}</span>}
-                        </label>
-                        {lockOn && <RateAttachments files={lockFiles} onChange={setLockFiles} />}
+                          {lockReasonShown && (
+                            <p id={`${lockReasonId}-error`} className="mt-1 text-[11px] text-red-600">{LOCK_REASON_MISSING}</p>
+                          )}
+                        </div>
+                        <RateAttachments compact files={lockFiles} onChange={setLockFiles} />
                       </>
                     )}
                   </>

@@ -201,6 +201,20 @@ The BA lead set the rate-lock copy and controls (written for POs, carried over t
 - Removed: "Lock this rate", "Enter a reason..." placeholders, "Enter a reason to lock the rate.", the old helper and the "Locked on quote … Reason: …" sentence under the checkbox, "Unlock the rate to change it.", the attachments line in the hover, and the 3 Dec header tooltips. The "From quote" tag's hover now ends "Customer invoices use the rate on their own date."; lock/unlock toasts read "Rate locked" / "Rate unlocked" with the Locked / Unticked lines.
 - The copy lives in one place: `components/currency/rateLock.ts` (`LOCK_*` constants, `rateLockSentence`), used by `CreateRateLock.tsx`, `SOCurrencyConfig.tsx` and `SOSidebar.tsx`; tooltips in `so/SOList.tsx` `HEADER_TIPS`. Activity entries use the same sentence.
 
+### Lock rate polish, 7 Dec 2026
+
+Same in Purchase Orders, Quotes and Sales Orders. All of Mahreen's strings above stay as they are.
+
+- **Which rate gets locked.** Ticked, before saving, a muted line under the warning: "Locks 1 USD = ₨277.44 (Daily market rate, Sep 16, 2024)." It uses the rate type's label ("Daily market rate", "Corporate rate", "Entered rate"). On the create screen it reads today's daily market rate.
+- **Locked state.** Under "Lock rate", a light grey box shows "1 USD = ₨277.44 · Daily market rate" and the hover's sentence "Locked by {name} on {date}. {reason}". On an order locked on a quote, " From quote {number}." follows, as on the hover. Attachment names show as chips. The locked line stays under the box.
+- **No "Rate locked" tag beside the dialog's "Rate lock" title.** The tag stays on the Order Summary's Exchange rate row and elsewhere.
+- **Unlocking needs no reason** (Sales Orders asked for one until now). An amber line shows instead: "Unlocking: customer invoices will use the rate on their own date." The activity entry reads "Unlocked by {name} on {date}." with no reason.
+- **Reason.** "Enter a reason." shows only after Save or Create is tried, and it is tied to the field (`aria-describedby`). A reason of only spaces counts as empty. The field is a 2-row textarea, on the create screen too.
+- **Attachments when locking.** A compact "Attach file (optional)" link with a paperclip replaces the drop zone, and files show as small removable chips (`RateAttachments compact`). The data is unchanged. The Change rate section keeps its drop zone.
+- **Read-only** (first invoice posted, or a cancelled or archived order): the checkbox is disabled. A locked order keeps the summary box and the "can't change now" line.
+- **List tooltips.** Order Value: "The total in the document's own currency, so it matches what your customer or vendor sees." Base equivalent: "The same total in your base currency, so you can compare and add up rows in different currencies."
+- Code: `rateLock.ts` (`LOCK_UNLOCKING`, `lockRateText`, `lockWhichRate`), `SOCurrencyConfig.tsx` (`RateLockSummary`), `CreateRateLock.tsx`, `RateAttachments.tsx`, `so/CreateSOModal.tsx` (unticking clears the error), `so/SOList.tsx` `HEADER_TIPS`.
+
 ## 8. Updating from the design repo
 
 ```bash

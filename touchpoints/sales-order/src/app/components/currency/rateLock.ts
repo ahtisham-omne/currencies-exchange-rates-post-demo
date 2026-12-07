@@ -1,5 +1,6 @@
 import type { SalesOrder, LinkedTransaction } from "@/app/components/so/types";
-import { formatRateDate } from "@/app/currency/money";
+import { formatRate, formatRateDate, moneyPrefix } from "@/app/currency/money";
+import { BASE_CURRENCY } from "@/app/currency/currencies";
 import { rateOn } from "@/app/currency/rates";
 import { localTodayIso, soFx } from "@/app/currency/soFx";
 
@@ -9,8 +10,9 @@ import { localTodayIso, soFx } from "@/app/currency/soFx";
  *  - converted from a quote whose rate was locked: the order is locked with
  *    no choice, "Locked by … on …. {reason} From quote QT-1042.";
  *  - created directly: "Lock rate" on the create screen, with a reason;
- *  - later: lock or unlock in the order's Currency configuration, with a
- *    reason, until the first invoice posts. After that it is read-only.
+ *  - later: lock in the order's Currency configuration, with a reason, or
+ *    unlock it, with no reason (7 Dec 2026), until the first invoice posts.
+ *    After that it is read-only.
  * Invoicing a locked order checks the locked rate against today's daily
  * market rate: a warning at 5% or more, blocked past 10%. */
 
@@ -61,6 +63,21 @@ export const LOCK_WARNING = "Use only when the customer contract fixes the rate.
 export const LOCK_REASON_PLACEHOLDER = "Rate fixed in customer contract";
 export const LOCK_REASON_MISSING = "Enter a reason.";
 export const LOCK_LOCKED_HELP = "Customer invoices will use this rate. You can edit it until the first one posts.";
+
+/* Lock rate polish (7 Dec 2026, round 2). Unticking a locked rate needs no
+ * reason; this amber line says what unlocking does instead. */
+export const LOCK_UNLOCKING = "Unlocking: customer invoices will use the rate on their own date.";
+
+/** "1 USD = ₨277.44": the locked rate, as Currency information writes it
+ *  (two decimals, no code after it; a rate under 1 keeps its four). */
+export const lockRateText = (code: string, rate: number) =>
+  `1 ${code} = ${moneyPrefix(BASE_CURRENCY)}${
+    Math.abs(rate) >= 1 ? rate.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : formatRate(rate)
+  }`;
+
+/** Ticked, before saving: "Locks 1 USD = ₨277.44 (Daily market rate, Sep 16, 2024)." */
+export const lockWhichRate = (code: string, rate: number, label: string, date: string) =>
+  `Locks ${lockRateText(code, rate)} (${label}, ${formatRateDate(date)}).`;
 
 /** How far the order's rate is from today's daily market rate, in percent
  *  (negative: lower), with today's rate. Null on a base-currency order. */

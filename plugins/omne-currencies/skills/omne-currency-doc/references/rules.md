@@ -29,7 +29,7 @@ Functional Spec* (Outline); the prototype repo's commit log.
 7. Accounting (R23 to R25)
 8. Copy (R26 to R28)
 9. Still open: don't build (P1, P2, P5, P7)
-10. Feedback of 3 Dec 2026 (R29), lock copy of 7 Dec 2026 (R30)
+10. Feedback of 3 Dec 2026 (R29), lock copy and polish of 7 Dec 2026 (R30, R31)
 
 ## 1. Base currency
 
@@ -871,3 +871,21 @@ R29's lock wording and its list tooltips on POs, quotes and sales orders.
   {document}'s currency."; Base equivalent "The total in {base currency},
   so you can compare and add up rows." Vendor invoices, payments and
   returns keep R29's wording until told otherwise.
+
+**R31. Lock rate polish and list tooltips (Mahreen, 7 Dec 2026, later the
+same day).** On POs, quotes and sales orders; R30's copy otherwise stays.
+- List tooltips replace R30's: Amount (Quote Value, Order Value) "The total
+  in the document's own currency, so it matches what your customer or
+  vendor sees."; Base equivalent "The same total in your base currency, so
+  you can compare and add up rows in different currencies."
+- Ticked, before saving: "Locks 1 USD = ₨277.44 (Daily market rate,
+  Sep 16, 2024)." under the warning.
+- Locked: a grey summary in the lock block with the rate and its type, then
+  "Locked by {name} on {date}. {reason}" (and attachment chips). The dialog
+  has no "Rate locked" tag by its heading; the tag stays on the summary's
+  Exchange rate row and lists.
+- Unlocking needs no reason, in all three; an amber line says what happens
+  ("Unlocking: receiving and vendor invoices will use the rate on their own
+  date."). "Enter a reason." shows only after Save or Create is tried.
+- Attachments: an "Attach file (optional)" link with removable chips, not a
+  drop zone.

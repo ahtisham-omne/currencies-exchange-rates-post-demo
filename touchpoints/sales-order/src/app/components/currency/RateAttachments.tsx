@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Paperclip, Trash2, Upload } from "lucide-react";
+import { Paperclip, Trash2, Upload, X } from "lucide-react";
 
 /* ── Attachments for Change rate (Mahad, 2 Dec 2026) ──────────────────
  * Optional proof for a changed rate: the other rate type or a rate
@@ -31,7 +31,18 @@ const getFileIcon = (type: string) => {
   return "\u{1F4CE}";
 };
 
-export function RateAttachments({ files, onChange }: { files: RateAttachment[]; onChange: (next: RateAttachment[]) => void }) {
+/** The rate lock's attachments (7 Dec 2026, round 2): a compact
+ *  "Attach file (optional)" link with a paperclip in place of the drop
+ *  zone; the files picked show as small removable chips. Same data. */
+export function RateAttachments({
+  files,
+  onChange,
+  compact = false,
+}: {
+  files: RateAttachment[];
+  onChange: (next: RateAttachment[]) => void;
+  compact?: boolean;
+}) {
   const [dragActive, setDragActive] = React.useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
@@ -51,6 +62,49 @@ export function RateAttachments({ files, onChange }: { files: RateAttachment[]; 
     setDragActive(false);
     handleFiles(e.dataTransfer.files);
   };
+
+  if (compact) {
+    return (
+      <div className="flex flex-wrap items-center gap-1.5">
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          onChange={(e) => {
+            handleFiles(e.target.files);
+            e.target.value = "";
+          }}
+          className="hidden"
+        />
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          className="inline-flex items-center gap-1 text-[11.5px] text-primary hover:underline cursor-pointer"
+          style={{ fontWeight: 500 }}
+        >
+          <Paperclip className="w-3.5 h-3.5" />
+          Attach file <span className="text-slate-400" style={{ fontWeight: 400 }}>(optional)</span>
+        </button>
+        {files.map((file) => (
+          <span
+            key={file.id}
+            className="inline-flex items-center gap-1 max-w-[220px] pl-2 pr-1 py-0.5 rounded-md border border-slate-200 bg-white text-[11px] text-slate-700"
+            title={`${file.name} · ${file.size}`}
+          >
+            <span className="truncate">{file.name}</span>
+            <button
+              type="button"
+              onClick={() => onChange(files.filter((f) => f.id !== file.id))}
+              aria-label={`Remove ${file.name}`}
+              className="w-4 h-4 shrink-0 rounded flex items-center justify-center text-slate-400 hover:text-red-500 hover:bg-red-50 cursor-pointer"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </span>
+        ))}
+      </div>
+    );
+  }
 
   return (
     <div>

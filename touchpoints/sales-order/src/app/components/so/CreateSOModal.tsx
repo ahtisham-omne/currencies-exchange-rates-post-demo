@@ -1261,7 +1261,7 @@ export function CreateSOModal({ open, onClose, onContinue }: CreateSOModalProps)
               <CreateRateLock
                 currency={orderCurrency}
                 value={rateLock}
-                onChange={(v) => { setRateLock(v); if (v.reason.trim()) setRateLockError(false); }}
+                onChange={(v) => { setRateLock(v); if (!v.locked || v.reason.trim()) setRateLockError(false); }}
                 showError={rateLockError}
               />
             )}

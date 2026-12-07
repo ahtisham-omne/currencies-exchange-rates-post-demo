@@ -1,6 +1,6 @@
+import * as React from "react";
 import { AlertTriangle, Lock } from "lucide-react";
-import { BASE_CURRENCY } from "@/app/currency/currencies";
-import { formatRate, formatRateDate, moneyPrefix } from "@/app/currency/money";
+import { formatRateDate } from "@/app/currency/money";
 import { localTodayIso, todayRate } from "@/app/currency/soFx";
 import {
   LOCK_NOT_LOCKED_HELP,
@@ -8,6 +8,8 @@ import {
   LOCK_REASON_MISSING,
   LOCK_REASON_PLACEHOLDER,
   LOCK_WARNING,
+  lockRateText,
+  lockWhichRate,
 } from "./rateLock";
 
 /* ── "Lock rate" when creating a sales order directly ──────────────────
@@ -17,7 +19,11 @@ import {
  * 3 Dec). Unticked: "Customer invoices use the rate on their own date."
  * Ticked: the amber warning and a Reason field; creating with no reason
  * shows "Enter a reason." under it. The order then shows "Rate locked" on
- * its Exchange rate row, and its customer invoices take this rate. */
+ * its Exchange rate row, and its customer invoices take this rate.
+ * Polish (7 Dec 2026, round 2): ticked, a muted line says which rate gets
+ * locked ("Locks 1 USD = ₨277.44 (Daily market rate, Dec 07, 2026)."); the
+ * Reason is a 2-row textarea, "Enter a reason." only after Create is tried,
+ * tied to the field; a reason of only spaces counts as empty. */
 
 export interface CreateRateLockValue {
   locked: boolean;
@@ -38,6 +44,7 @@ export function CreateRateLock({
 }) {
   const rate = todayRate(currency);
   const missing = showError && value.locked && value.reason.trim() === "";
+  const reasonId = React.useId();
   return (
     <div
       className="shrink-0 border-t border-[#EEF2F6] bg-white px-5 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-2"
@@ -45,8 +52,7 @@ export function CreateRateLock({
     >
       <div className="text-[12px] text-slate-600 tabular-nums">
         <span className="text-slate-400" style={{ fontWeight: 500 }}>Exchange rate </span>
-        1 {currency} = {moneyPrefix(BASE_CURRENCY)}
-        {Math.abs(rate) >= 1 ? rate.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : formatRate(rate)}
+        {lockRateText(currency, rate)}
         <span className="text-slate-400"> · Daily market rate · Today, {formatRateDate(localTodayIso())}</span>
       </div>
       <label className="inline-flex items-center gap-2 text-[12px] text-slate-700 cursor-pointer" style={{ fontWeight: 500 }}>
@@ -67,23 +73,32 @@ export function CreateRateLock({
         </p>
       )}
       {value.locked && (
+        <p className="basis-full text-[11px] text-slate-500 tabular-nums">
+          {lockWhichRate(currency, rate, "Daily market rate", localTodayIso())}
+        </p>
+      )}
+      {value.locked && (
         <div className="basis-full">
-          <label className="flex items-center gap-2">
-            <span className="text-[11px] text-slate-600 shrink-0" style={{ fontWeight: 600 }}>
+          <div className="flex items-start gap-2">
+            <label htmlFor={reasonId} className="text-[11px] text-slate-600 shrink-0 pt-1.5" style={{ fontWeight: 600 }}>
               Reason <span className="text-red-500">*</span>
-            </span>
-            <input
-              value={value.reason}
-              onChange={(e) => onChange({ ...value, reason: e.target.value })}
-              placeholder={LOCK_REASON_PLACEHOLDER}
-              aria-label="Reason"
-              aria-invalid={missing || undefined}
-              className={`flex-1 min-w-[260px] h-8 px-2.5 rounded-md border bg-white text-[12px] outline-none focus:ring-1 ${
-                missing ? "border-red-400 focus:border-red-500 focus:ring-red-200" : "border-border focus:border-primary focus:ring-primary/20"
-              }`}
-            />
-          </label>
-          {missing && <p className="mt-1 text-[11px] text-red-600">{LOCK_REASON_MISSING}</p>}
+            </label>
+            <div className="flex-1 min-w-[260px]">
+              <textarea
+                id={reasonId}
+                value={value.reason}
+                onChange={(e) => onChange({ ...value, reason: e.target.value })}
+                placeholder={LOCK_REASON_PLACEHOLDER}
+                rows={2}
+                aria-invalid={missing || undefined}
+                aria-describedby={missing ? `${reasonId}-error` : undefined}
+                className={`w-full px-2.5 py-1.5 rounded-md border bg-white text-[12px] outline-none resize-none focus:ring-1 ${
+                  missing ? "border-red-400 focus:border-red-500 focus:ring-red-200" : "border-border focus:border-primary focus:ring-primary/20"
+                }`}
+              />
+              {missing && <p id={`${reasonId}-error`} className="mt-1 text-[11px] text-red-600">{LOCK_REASON_MISSING}</p>}
+            </div>
+          </div>
         </div>
       )}
     </div>

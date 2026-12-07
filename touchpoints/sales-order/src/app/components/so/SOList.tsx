@@ -232,10 +232,11 @@ const COLUMN_DEFS: SOColumnDef[] = [
      stop advertising the columns in the configurator. */
 ];
 
-/* Header tooltips on an info icon (3 Dec 2026; Mahreen's wording, 7 Dec 2026). */
+/* Header tooltips on an info icon (3 Dec 2026; Mahreen's wording, 7 Dec
+   2026; the same text on POs, Quotes and Sales Orders, 7 Dec 2026 round 2). */
 const HEADER_TIPS: Record<string, string> = {
-  value: "The total in this order's currency.",
-  baseEquivalent: `The total in ${BASE_CURRENCY}, so you can compare and add up rows.`,
+  value: "The total in the document's own currency, so it matches what your customer or vendor sees.",
+  baseEquivalent: "The same total in your base currency, so you can compare and add up rows in different currencies.",
 };
 
 /** The info icon after a column's name, with its tooltip. */
