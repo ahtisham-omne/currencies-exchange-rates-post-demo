@@ -521,7 +521,7 @@ export function POCurrencyConfigDialog({
   const [lockTicked, setLockTicked] = React.useState(rateLocked);
   const [lockReason, setLockReason] = React.useState("");
   const [lockFiles, setLockFiles] = React.useState<RateAttachment[]>([]);
-  const [lockError, setLockError] = React.useState(false);
+  const [lockTried, setLockTried] = React.useState(false);
 
   const [currency, setCurrency] = React.useState(fx.currency);
   const [accountId, setAccountId] = React.useState(savedAccount);
@@ -547,7 +547,7 @@ export function POCurrencyConfigDialog({
     setLockTicked(rateLocked);
     setLockReason("");
     setLockFiles([]);
-    setLockError(false);
+    setLockTried(false);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const corpQuote = poRateQuote(currency, fx.rateDate, "corporate");
@@ -623,8 +623,9 @@ export function POCurrencyConfigDialog({
 
   const save = () => {
     if (lockDirty) {
+      // "Enter a reason." only once Save is tried; a blank reason is empty.
       if (lockTicked && !lockReason.trim()) {
-        setLockError(true);
+        setLockTried(true);
         return;
       }
       setPORateLock(po.id, {
@@ -869,26 +870,24 @@ export function POCurrencyConfigDialog({
                 PO's status; read-only after, saying why. */}
             {lockShown && (
               <section className="space-y-1.5">
-                <div className="flex items-center gap-2">
-                  <p className="text-[12px] text-slate-700" style={{ fontWeight: 600 }}>Rate lock</p>
-                  {rateLocked && po.rateLock && <RateLockedTag lock={po.rateLock} />}
-                </div>
+                {/* No "Rate locked" tag here (7 Dec 2026, round 2): the
+                    checkbox and the details under it say so. */}
+                <p className="text-[12px] text-slate-700" style={{ fontWeight: 600 }}>Rate lock</p>
                 <div className="rounded-lg border border-slate-200 bg-white px-3 py-2.5">
                   <RateLockFields
                     id={`po-rate-lock-${po.id}`}
                     checked={lockTicked}
                     onCheckedChange={(next) => {
                       setLockTicked(next);
-                      setLockError(false);
+                      setLockTried(false);
                     }}
                     disabled={!lockEditable || dirty}
                     locked={rateLocked}
+                    lock={po.rateLock}
+                    rate={{ code: fx.currency, rate: fx.rate, label: poRateLabel(fx), date: fx.rateDate }}
                     reason={lockReason}
-                    onReasonChange={(v) => {
-                      setLockReason(v);
-                      if (v.trim()) setLockError(false);
-                    }}
-                    error={lockError}
+                    onReasonChange={setLockReason}
+                    error={lockTried && !lockReason.trim()}
                     files={lockFiles}
                     onFilesChange={setLockFiles}
                     note={lockFrozen}

@@ -1,4 +1,4 @@
-import { AlertTriangle, Lock } from "lucide-react";
+import { AlertTriangle, Lock, LockOpen } from "lucide-react";
 import { Checkbox } from "../ui/checkbox";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { FONT } from "../designTokens";
@@ -6,7 +6,8 @@ import type { PurchaseOrderData } from "../poStore";
 import { formatRateDate } from "@/app/currency/money";
 import type { PORateLock } from "@/app/currency/poFx";
 import { poReceivingDocs } from "./receivingDocs";
-import { RateAttachments, type RateAttachment } from "./RateAttachments";
+import { AttachmentChip, RateAttachments, type RateAttachment } from "./RateAttachments";
+import { blockRateShort } from "./CurrencyBlock";
 
 /* ── Lock rate (3 Dec 2026; Mahreen's copy and controls, 7 Dec 2026) ────
  * A user locks a PO's rate so its receipt and bill use it, instead of the
@@ -30,6 +31,8 @@ export const RATE_LOCK_COPY = {
   missingReason: "Enter a reason.",
   locked: "Receiving and vendor invoices will use this rate. You can edit it until either one posts.",
   tag: "Rate locked",
+  /** Unticking a locked rate (7 Dec 2026, round 2): no reason, this line. */
+  unlocking: "Unlocking: receiving and vendor invoices will use the rate on their own date.",
 } as const;
 
 /** Why the lock can't change any more, or null while it can: the first
@@ -73,16 +76,60 @@ export interface RateLockInput {
   attachments?: { name: string; size: string; type: string }[];
 }
 
-/** The "Lock rate" checkbox and what goes with it (7 Dec 2026): unticked,
- *  the Not locked helper; ticked (not yet locked), the amber warning, the
- *  Reason field and optional attachments; locked, the Locked helper. Used
- *  when the PO is created (cart) and in Currency configuration. */
+/** The rate a lock holds (or would hold): "1 USD = ₨277.44", its label
+ *  ("Daily market rate", "Corporate rate", "Entered rate") and its date. */
+export interface RateLockRate {
+  code: string;
+  rate: number;
+  label: string;
+  /** ISO date of the rate. */
+  date: string;
+}
+
+/** Ticked, before saving (7 Dec 2026, round 2): "Locks 1 USD = ₨277.44
+ *  (Daily market rate, Sep 16, 2024)." */
+export const rateLockLocksLine = (r: RateLockRate) =>
+  `Locks ${blockRateShort(r.code, r.rate)} (${r.label}, ${formatRateDate(r.date)}).`;
+
+/** A locked rate's details, inline (7 Dec 2026, round 2): the rate and its
+ *  type, the hover's sentence, and the attachments as chips. Light grey, as
+ *  the rate card. */
+export function RateLockSummary({ lock, rate }: { lock: PORateLock; rate: RateLockRate }) {
+  return (
+    <div className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-2 space-y-1" data-testid="rate-lock-summary">
+      <p className="flex items-center gap-1.5 text-[12px] text-slate-700 tabular-nums" style={{ fontWeight: 500 }}>
+        <Lock className="w-3 h-3 text-emerald-700 shrink-0" aria-hidden />
+        <span>
+          {blockRateShort(rate.code, rate.rate)}
+          <span className="text-slate-500" style={{ fontWeight: 400 }}> · {rate.label}</span>
+        </span>
+      </p>
+      <p className="text-[11px] text-slate-500 leading-relaxed">{rateLockTip(lock)}</p>
+      {!!lock.attachments?.length && (
+        <div className="flex flex-wrap gap-1.5 pt-0.5">
+          {lock.attachments.map((a, i) => (
+            <AttachmentChip key={`${a.name}-${i}`} name={a.name} size={a.size} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The "Lock rate" checkbox and what goes with it (7 Dec 2026; polished in
+ *  round 2 the same day): unticked, the Not locked helper; ticked (not yet
+ *  locked), the amber warning, which rate it locks, the Reason field and
+ *  optional attachments; locked, the details inline and the Locked helper;
+ *  unticked while locked, an amber Unlocking line and no reason. Used when
+ *  the PO is created (cart) and in Currency configuration. */
 export function RateLockFields({
   id,
   checked,
   onCheckedChange,
   disabled,
   locked,
+  lock,
+  rate,
   reason,
   onReasonChange,
   error,
@@ -94,11 +141,15 @@ export function RateLockFields({
   checked: boolean;
   onCheckedChange: (next: boolean) => void;
   disabled?: boolean;
-  /** The PO's rate is locked (saved), and the box is still ticked. */
+  /** The PO's rate is locked (saved). */
   locked?: boolean;
+  /** The saved lock, for the inline details. */
+  lock?: PORateLock | null;
+  /** The rate the lock holds, or would hold once saved. */
+  rate: RateLockRate;
   reason: string;
   onReasonChange: (next: string) => void;
-  /** Saved or applied with an empty reason. */
+  /** Save or Create was tried with an empty (or blank) reason. */
   error?: boolean;
   files?: RateAttachment[];
   onFilesChange?: (next: RateAttachment[]) => void;
@@ -106,40 +157,74 @@ export function RateLockFields({
   note?: string | null;
 }) {
   const drafting = checked && !locked;
+  const unlocking = !checked && !!locked;
+  const reasonId = `${id}-reason`;
+  const errorId = `${id}-reason-error`;
+  const helpId = `${id}-help`;
   return (
     <div className="space-y-2" style={{ fontFamily: FONT }}>
-      <label htmlFor={id} className={`inline-flex items-center gap-2 ${disabled ? "cursor-not-allowed" : "cursor-pointer"}`}>
-        <Checkbox id={id} checked={checked} onCheckedChange={(v) => onCheckedChange(v === true)} disabled={disabled} />
-        <span className="text-[12px] text-slate-700" style={{ fontWeight: 600 }}>{RATE_LOCK_COPY.checkbox}</span>
-      </label>
-      {!checked && <p className="text-[11px] text-slate-500 leading-relaxed">{RATE_LOCK_COPY.notLocked}</p>}
-      {locked && checked && !note && <p className="text-[11px] text-slate-500 leading-relaxed">{RATE_LOCK_COPY.locked}</p>}
+      <div className="flex items-center gap-2">
+        <Checkbox
+          id={id}
+          checked={checked}
+          onCheckedChange={(v) => onCheckedChange(v === true)}
+          disabled={disabled}
+          aria-describedby={helpId}
+        />
+        <label
+          htmlFor={id}
+          className={`text-[12px] text-slate-700 select-none ${disabled ? "cursor-not-allowed opacity-70" : "cursor-pointer"}`}
+          style={{ fontWeight: 600 }}
+        >
+          {RATE_LOCK_COPY.checkbox}
+        </label>
+      </div>
+      <div id={helpId} className="space-y-2">
+        {!checked && !unlocking && <p className="text-[11px] text-slate-500 leading-relaxed">{RATE_LOCK_COPY.notLocked}</p>}
+        {unlocking && (
+          <p className="flex items-start gap-1.5 text-[11px] text-amber-800 leading-relaxed">
+            <LockOpen className="w-3.5 h-3.5 shrink-0 mt-px" />
+            {RATE_LOCK_COPY.unlocking}
+          </p>
+        )}
+        {locked && checked && lock && <RateLockSummary lock={lock} rate={rate} />}
+        {locked && checked && !note && <p className="text-[11px] text-slate-500 leading-relaxed">{RATE_LOCK_COPY.locked}</p>}
+        {drafting && (
+          <>
+            <p className="flex items-start gap-1.5 text-[11px] text-amber-800 leading-relaxed">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
+              {RATE_LOCK_COPY.warning}
+            </p>
+            <p className="text-[11px] text-slate-500 leading-relaxed tabular-nums">{rateLockLocksLine(rate)}</p>
+          </>
+        )}
+      </div>
       {drafting && (
         <>
-          <p className="flex items-start gap-1.5 text-[11px] text-amber-800 leading-relaxed">
-            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
-            {RATE_LOCK_COPY.warning}
-          </p>
-          <label className="block">
-            <span className="block text-[11px] text-slate-600 mb-1" style={{ fontWeight: 600 }}>
-              {RATE_LOCK_COPY.reasonLabel} <span className="text-red-500">*</span>
-            </span>
+          <div>
+            <label htmlFor={reasonId} className="block text-[11px] text-slate-600 mb-1" style={{ fontWeight: 600 }}>
+              {RATE_LOCK_COPY.reasonLabel} <span className="text-red-500" aria-hidden>*</span>
+            </label>
             <textarea
+              id={reasonId}
               value={reason}
               onChange={(e) => onReasonChange(e.target.value)}
               placeholder={RATE_LOCK_COPY.reasonPlaceholder}
               rows={2}
+              required
+              aria-required="true"
               aria-invalid={error || undefined}
+              aria-describedby={error ? errorId : undefined}
               className={`w-full px-2.5 py-1.5 rounded-md border bg-white text-[12px] outline-none resize-none focus:ring-1 ${
                 error ? "border-red-400 focus:border-red-500 focus:ring-red-200" : "border-border focus:border-primary focus:ring-primary/20"
               }`}
             />
             {error && (
-              <span className="block mt-1 text-[11px] text-red-600" role="alert">
+              <p id={errorId} className="mt-1 text-[11px] text-red-600" role="alert">
                 {RATE_LOCK_COPY.missingReason}
-              </span>
+              </p>
             )}
-          </label>
+          </div>
           {files && onFilesChange && <RateAttachments files={files} onChange={onFilesChange} />}
         </>
       )}

@@ -71,7 +71,7 @@ import { BASE_CURRENCY, isBaseCurrency } from "@/app/currency/currencies";
 import { VendorCurrencyTag, vendorGroupAccent, vendorGroupHeaderBg } from "./currency/VendorCurrencyTag";
 import { poPerVendorLine } from "./currency/cartCurrency";
 import { formatMoney } from "@/app/currency/money";
-import { poFx, ruleAmountFactorToday, toBaseToday, todayFx, vendorCurrency, type PoFx } from "@/app/currency/poFx";
+import { localTodayIso, poFx, poRateLabel, ruleAmountFactorToday, toBaseToday, todayFx, vendorCurrency, type PoFx } from "@/app/currency/poFx";
 
 /* ═══════════════════════════════════════════════════════════════
    DESIGN CONSTANTS — Partners-aligned (mirrors PO detail page)
@@ -207,20 +207,21 @@ export default function CartPage() {
      optional attachments, applied to the PO its Create PO makes. A vendor
      is in `rateLocks` while its box is ticked. */
   const canLockRate = useCan("po.change_exchange_rate");
-  const [rateLocks, setRateLocks] = useState<Record<string, { reason: string; files: RateAttachment[]; error: boolean }>>({});
-  const setRateLock = (vendor: string, next: { reason: string; files: RateAttachment[]; error: boolean } | null) =>
+  const [rateLocks, setRateLocks] = useState<Record<string, { reason: string; files: RateAttachment[]; tried: boolean }>>({});
+  const setRateLock = (vendor: string, next: { reason: string; files: RateAttachment[]; tried: boolean } | null) =>
     setRateLocks((prev) => {
       const { [vendor]: _drop, ...rest } = prev;
       return next ? { ...rest, [vendor]: next } : rest;
     });
-  /** Create PO with "Lock rate" ticked and no reason: "Enter a reason." under
-   *  the field, and nothing is created. */
+  /** Create PO with "Lock rate" ticked and no reason (or a blank one):
+   *  "Enter a reason." under the field, shown only from then on (7 Dec 2026,
+   *  round 2), and nothing is created. */
   const rateLockReasonsMissing = (vendors: string[]): boolean => {
     const missing = vendors.filter((v) => rateLocks[v] && !rateLocks[v].reason.trim());
     if (!missing.length) return false;
     setRateLocks((prev) => {
       const next = { ...prev };
-      missing.forEach((v) => { next[v] = { ...next[v], error: true }; });
+      missing.forEach((v) => { next[v] = { ...next[v], tried: true }; });
       return next;
     });
     document.getElementById(`cart-rate-lock-${missing[0]}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -1136,13 +1137,18 @@ export default function CartPage() {
                           <RateLockFields
                             id={`cart-rate-lock-${group.vendor}`}
                             checked={!!rateLocks[group.vendor]}
-                            onCheckedChange={(next) => setRateLock(group.vendor, next ? { reason: "", files: [], error: false } : null)}
+                            onCheckedChange={(next) => setRateLock(group.vendor, next ? { reason: "", files: [], tried: false } : null)}
+                            rate={(() => {
+                              // The rate the new PO takes: today's, of the company's rate type.
+                              const fx = poFx({ currency: group.currency, orderDate: localTodayIso() });
+                              return { code: fx.currency, rate: fx.rate, label: poRateLabel(fx), date: fx.rateDate };
+                            })()}
                             reason={rateLocks[group.vendor]?.reason ?? ""}
                             onReasonChange={(v) => {
                               const cur = rateLocks[group.vendor];
-                              if (cur) setRateLock(group.vendor, { ...cur, reason: v, error: cur.error && !v.trim() });
+                              if (cur) setRateLock(group.vendor, { ...cur, reason: v });
                             }}
-                            error={rateLocks[group.vendor]?.error}
+                            error={!!rateLocks[group.vendor]?.tried && !rateLocks[group.vendor]?.reason.trim()}
                             files={rateLocks[group.vendor]?.files ?? []}
                             onFilesChange={(files) => {
                               const cur = rateLocks[group.vendor];

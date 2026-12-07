@@ -203,6 +203,19 @@ The BA lead, Mahreen, set the rate lock's copy and controls (written for POs; Qu
 - **Tag.** "Rate locked"; hover exactly "Locked by {name} on {date}. {reason}" (e.g. "Locked by Ahtisham Ahmad on Dec 07, 2026. Rate fixed in vendor contract"). Attachments and "The receipt and bill use this rate." are no longer in it.
 - **List tooltips** (`components/PurchaseOrdersListing.tsx`): Amount "The total in this PO's currency."; Base equivalent "The total in PKR, so you can compare and add up rows." (`BASE_CURRENCY`).
 
+## 6c. Lock rate polish, 7 Dec 2026
+
+Same in the cart's lock block (`CartPage.tsx`) and Currency configuration (`currency/POCurrencyConfig.tsx`), through `RateLockFields` (`currency/RateLock.tsx`). Mahreen's strings in §6b are unchanged.
+
+- **Which rate.** Ticked, before saving, a muted line under the warning: "Locks 1 USD = Rs261.11 (Daily market rate, Dec 09, 2024)." The rate is the PO's (in the cart, today's rate of the company's type, the one the new PO takes); the label is "Daily market rate", "Corporate rate" or "Entered rate" (`poRateLabel`).
+- **Locked details inline.** Under "Lock rate", a light grey box: "1 USD = Rs261.11 · Daily market rate", then "Locked by {name} on {date}. {reason}" (the hover's sentence) and the attachments as chips; the Locked helper under it. The dialog no longer shows the "Rate locked" tag beside "Rate lock"; the Order Summary's Exchange rate row keeps it.
+- **Unlocking.** Unticking a locked rate shows the amber line "Unlocking: receiving and vendor invoices will use the rate on their own date." No reason; the "Rate unlocked" history entry has none.
+- **Reason.** "Enter a reason." shows only after Save or Create PO is tried, then follows the field (blank or spaces count as empty). 2-row textarea, `aria-describedby` to the error, `aria-invalid`.
+- **Attachments.** A compact "Attach file (optional)" link with a paperclip; files as small removable chips (`AttachmentChip` in `currency/RateAttachments.tsx`). Same data. Change rate's attachments use the same control.
+- **Read-only** (a receipt completed): checkbox disabled, the grey details box and the "can't be changed" line.
+- **Keyboard.** The "Lock rate" text is a `<label for>` the checkbox; Space toggles it.
+- **List tooltips** (replace §6b's): Amount "The total in the document's own currency, so it matches what your customer or vendor sees."; Base equivalent "The same total in your base currency, so you can compare and add up rows in different currencies."
+
 ## 7. Not in this step
 
 - **Purchase Requests** and the **contacts directory** keep the design's `$`. Requests estimate in USD from each item's USD list price (`listPriceUsd`); a request turned into a PO is converted to the vendor's currency (`PurchaseRequestDetail.tsx`).

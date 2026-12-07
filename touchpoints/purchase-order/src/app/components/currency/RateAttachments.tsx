@@ -1,12 +1,12 @@
 import * as React from "react";
-import { Paperclip, Trash2, Upload } from "lucide-react";
+import { Paperclip, X } from "lucide-react";
 
 /* ── Attachments for Change rate (Mahad, 2 Dec 2026) ──────────────────
  * Optional proof for a PO's changed rate: the other rate type or a rate
  * entered by hand. Ported from Partners' Attachments section
- * (CreatePartnerStep2 AttachmentsSection): the header with its count, the
- * dashed drop zone ("Click to upload or drag and drop") and the file list
- * with a remove button. Controlled, so the dialog saves the files with the
+ * (CreatePartnerStep2 AttachmentsSection), then made compact (7 Dec 2026,
+ * round 2): an "Attach file (optional)" link button and the files as small
+ * removable chips. Controlled, so the dialog saves the files with the
  * change. */
 
 export interface RateAttachment {
@@ -23,16 +23,37 @@ const formatFileSize = (bytes: number) => {
   return `${(bytes / 1048576).toFixed(1)} MB`;
 };
 
-const getFileIcon = (type: string) => {
-  if (type.startsWith("image/")) return "\u{1F5BC}\u{FE0F}";
-  if (type.includes("pdf")) return "\u{1F4C4}";
-  if (type.includes("spreadsheet") || type.includes("excel") || type.includes("csv")) return "\u{1F4CA}";
-  if (type.includes("word") || type.includes("document")) return "\u{1F4DD}";
-  return "\u{1F4CE}";
-};
+/** A file as a small chip: paperclip, name, size; removable when given
+ *  onRemove (7 Dec 2026, round 2). */
+export function AttachmentChip({ name, size, onRemove }: { name: string; size?: string; onRemove?: () => void }) {
+  return (
+    <span
+      className="inline-flex items-center gap-1 max-w-[240px] h-6 pl-1.5 pr-1 rounded-md border border-slate-200 bg-white text-[11px] text-slate-700"
+      title={size ? `${name} · ${size}` : name}
+    >
+      <Paperclip className="w-3 h-3 text-slate-400 shrink-0" aria-hidden />
+      <span className="truncate" style={{ fontWeight: 500 }}>{name}</span>
+      {size && <span className="text-slate-400 shrink-0">{size}</span>}
+      {onRemove ? (
+        <button
+          type="button"
+          onClick={onRemove}
+          aria-label={`Remove ${name}`}
+          className="ml-0.5 w-4 h-4 rounded flex items-center justify-center text-slate-400 hover:text-red-500 hover:bg-red-50 cursor-pointer shrink-0"
+        >
+          <X className="w-3 h-3" />
+        </button>
+      ) : (
+        <span className="w-0.5" />
+      )}
+    </span>
+  );
+}
 
+/** "📎 Attach file (optional)" as a link button, the chosen files as chips
+ *  under it (7 Dec 2026, round 2: in place of the dashed drop zone). Same
+ *  data as before; dropping files on the button still adds them. */
 export function RateAttachments({ files, onChange }: { files: RateAttachment[]; onChange: (next: RateAttachment[]) => void }) {
-  const [dragActive, setDragActive] = React.useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   const handleFiles = (fileList: FileList | null) => {
@@ -46,85 +67,43 @@ export function RateAttachments({ files, onChange }: { files: RateAttachment[]; 
     onChange([...files, ...added]);
   };
 
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    setDragActive(false);
-    handleFiles(e.dataTransfer.files);
-  };
-
   return (
-    <div>
-      <div className="flex items-center gap-2 mb-2">
-        <div className="w-6 h-6 rounded-md bg-primary/[0.08] flex items-center justify-center shrink-0">
-          <Paperclip className="w-3.5 h-3.5 text-primary" />
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="text-[12px] text-foreground" style={{ fontWeight: 600 }}>Attachments</span>
-          <span className="text-[11px] text-slate-400">(optional)</span>
-          {files.length > 0 && (
-            <span className="text-[10px] text-slate-500 bg-muted px-1.5 py-0.5 rounded-full" style={{ fontWeight: 500 }}>{files.length}</span>
-          )}
-        </div>
-      </div>
-
-      {/* Drop zone */}
-      <div
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragActive(true);
+    <div className="space-y-1.5">
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        onChange={(e) => {
+          handleFiles(e.target.files);
+          e.target.value = "";
         }}
-        onDragLeave={() => setDragActive(false)}
-        onDrop={handleDrop}
+        className="hidden"
+        aria-hidden
+        tabIndex={-1}
+      />
+      <button
+        type="button"
         onClick={() => fileInputRef.current?.click()}
-        className={`rounded-lg border-2 border-dashed p-3 text-center cursor-pointer transition-all ${
-          dragActive ? "border-primary bg-accent/30" : "border-border bg-white hover:border-slate-300 hover:bg-[#FAFBFC]"
-        }`}
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault();
+          handleFiles(e.dataTransfer.files);
+        }}
+        className="inline-flex items-center gap-1.5 text-[11.5px] text-primary hover:underline underline-offset-2 cursor-pointer"
+        style={{ fontWeight: 500 }}
       >
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          onChange={(e) => {
-            handleFiles(e.target.files);
-            e.target.value = "";
-          }}
-          className="hidden"
-        />
-        <div className="flex flex-col items-center gap-2">
-          <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${dragActive ? "bg-[#D6E8FF] text-primary" : "bg-muted text-slate-400"}`}>
-            <Upload className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-xs text-foreground" style={{ fontWeight: 500 }}>
-              <span className="text-primary">Click to upload</span> or drag and drop
-            </p>
-            <p className="text-[10px] text-slate-400 mt-0.5">Images up to 10 MB. All other file types up to 100 MB</p>
-          </div>
-        </div>
-      </div>
-
-      {/* Uploaded files list */}
+        <Paperclip className="w-3.5 h-3.5" aria-hidden />
+        Attach file <span className="text-slate-400" style={{ fontWeight: 400 }}>(optional)</span>
+      </button>
       {files.length > 0 && (
-        <div className="mt-2 space-y-1.5">
+        <div className="flex flex-wrap gap-1.5">
           {files.map((file) => (
-            <div
+            <AttachmentChip
               key={file.id}
-              className="flex items-center gap-2.5 px-3 py-2 rounded-md border border-border bg-white hover:bg-[#FAFBFC] transition-colors group"
-            >
-              <span className="text-base">{getFileIcon(file.type)}</span>
-              <div className="flex-1 min-w-0">
-                <p className="text-[12.5px] text-foreground truncate" style={{ fontWeight: 500 }}>{file.name}</p>
-                <p className="text-[11px] text-slate-400">{file.size}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => onChange(files.filter((f) => f.id !== file.id))}
-                aria-label={`Remove ${file.name}`}
-                className="w-7 h-7 rounded-md flex items-center justify-center text-slate-400 hover:text-red-500 hover:bg-red-50 transition-colors sm:opacity-0 sm:group-hover:opacity-100"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
+              name={file.name}
+              size={file.size}
+              onRemove={() => onChange(files.filter((f) => f.id !== file.id))}
+            />
           ))}
         </div>
       )}
