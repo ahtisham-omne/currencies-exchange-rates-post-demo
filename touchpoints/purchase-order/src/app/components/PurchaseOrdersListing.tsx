@@ -85,14 +85,14 @@ const AVAILABLE_COLUMNS: ColumnDef[] = [
   { id: "currency",         label: "Currency",           minWidth: 264, sortable: true },
   { id: "status",           label: "Status",             minWidth: 170 },
   // The PO's total in its own currency, then in base (Mahreen, 27 Nov 2026, PO-5).
-  // Header tooltips (3 Dec 2026), word for word.
+  // Header tooltips (3 Dec 2026), in Mahreen's words of 7 Dec 2026.
   {
     id: "amount", label: "Amount", minWidth: 140, align: "right", sortable: true,
-    tooltip: "The total in this PO's own currency, as the vendor sees it. Use Base equivalent to compare or add up rows in different currencies.",
+    tooltip: "The total in this PO's currency.",
   },
   {
     id: "baseEquivalent", label: "Base equivalent", minWidth: 170, align: "right", sortable: true,
-    tooltip: `This amount in your base currency (${BASE_CURRENCY}), so you can compare and total rows. Uses this PO's exchange rate. It's an estimate until the bill posts.`,
+    tooltip: `The total in ${BASE_CURRENCY}, so you can compare and add up rows.`,
   },
   { id: "orderedItems",     label: "Ordered Item(s)",    minWidth: 180, sortable: true },
   { id: "pointOfContact",   label: "Point of Contact",   minWidth: 170, sortable: true },

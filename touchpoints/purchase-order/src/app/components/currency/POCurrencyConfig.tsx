@@ -38,7 +38,7 @@ import { RateAttachments, type RateAttachment } from "./RateAttachments";
 import { CompareRatesLink } from "./CompareRates";
 import { linkProvider } from "./ProviderLink";
 import { CurrencyPicker, POCurrencyConfirmDialog, RateTypeToggle, type POCurrencyChange } from "./POCurrencyFields";
-import { RateLockDialog, RateLockSection, RateLockedTag, rateLockFrozen } from "./RateLock";
+import { RateLockFields, RateLockedTag, rateLockFrozen } from "./RateLock";
 
 export { RateTypeChip } from "./CurrencyBlock";
 
@@ -191,7 +191,7 @@ export function POCurrencySummary({ po, total, onViewConfig }: { po: PurchaseOrd
           !cross && ((fx.changed && po.rateChange) || po.rateLock?.locked) ? (
             <>
               {fx.changed && po.rateChange && <ChangedRateTag tip={changeTip(po.rateChange)} />}
-              {/* Lock this rate (3 Dec 2026): who, when and why on hover. */}
+              {/* Lock rate (3 Dec 2026): who, when and why on hover. */}
               {po.rateLock?.locked && <RateLockedTag lock={po.rateLock} />}
             </>
           ) : null
@@ -513,11 +513,15 @@ export function POCurrencyConfigDialog({
   // shows no lock of its own anywhere (25 Nov 2026).
   const locked = isPORateLocked(po);
   const canChangeRate = useCan("po.change_exchange_rate");
-  // Lock this rate (3 Dec 2026): a locked rate can't be changed until it is
+  // Lock rate (3 Dec 2026): a locked rate can't be changed until it is
   // unlocked; locking or unlocking is open until the first receipt or bill.
+  // Since 7 Dec 2026 a "Lock rate" checkbox here (Mahreen), saved with Save.
   const rateLocked = !!po.rateLock?.locked;
   const lockFrozen = rateLockFrozen(po);
-  const [lockMode, setLockMode] = React.useState<"lock" | "unlock" | null>(null);
+  const [lockTicked, setLockTicked] = React.useState(rateLocked);
+  const [lockReason, setLockReason] = React.useState("");
+  const [lockFiles, setLockFiles] = React.useState<RateAttachment[]>([]);
+  const [lockError, setLockError] = React.useState(false);
 
   const [currency, setCurrency] = React.useState(fx.currency);
   const [accountId, setAccountId] = React.useState(savedAccount);
@@ -540,7 +544,10 @@ export function POCurrencyConfigDialog({
     setReason("");
     setAttachments([]);
     setConfirming(false);
-    setLockMode(null);
+    setLockTicked(rateLocked);
+    setLockReason("");
+    setLockFiles([]);
+    setLockError(false);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const corpQuote = poRateQuote(currency, fx.rateDate, "corporate");
@@ -597,7 +604,15 @@ export function POCurrencyConfigDialog({
     setRateText(null);
     setType(c === "company" ? COMPANY_RATE_TYPE : OTHER_RATE_TYPE);
   };
-  const canSave = dirty && !blocked && (!needsReason || reason.trim() !== "") && (!entered || typedRate != null);
+  // The lock can be ticked or unticked while nothing else is being changed,
+  // whatever the PO's status, until the first receipt or bill posts.
+  const lockShown = foreign && sameCurrency && !fx.isBase;
+  const lockEditable = lockShown && !lockFrozen && canChangeRate && po.status !== "Cancelled";
+  const lockDirty = lockEditable && lockTicked !== rateLocked;
+  // A ticked (or saved) lock holds the rate and currency as they are.
+  const rateHeld = rateLocked || lockTicked;
+  // Save stays on with an empty reason, which then says "Enter a reason."
+  const canSave = lockDirty || (dirty && !blocked && (!needsReason || reason.trim() !== "") && (!entered || typedRate != null));
 
   const finish = (next: POCurrencyChoice, subject: string) => {
     onChange({ next, subject });
@@ -607,6 +622,19 @@ export function POCurrencyConfigDialog({
   const readOnly = !canEdit || locked;
 
   const save = () => {
+    if (lockDirty) {
+      if (lockTicked && !lockReason.trim()) {
+        setLockError(true);
+        return;
+      }
+      setPORateLock(po.id, {
+        locked: lockTicked,
+        reason: lockTicked ? lockReason : "",
+        ...(lockTicked && lockFiles.length ? { attachments: lockFiles.map(({ name, size, type }) => ({ name, size, type })) } : {}),
+      });
+      onOpenChange(false);
+      return;
+    }
     if (readOnly || !dirty) {
       onOpenChange(false);
       return;
@@ -638,7 +666,7 @@ export function POCurrencyConfigDialog({
     // The vendor's default account (27 Nov 2026), else 1010.
     setAccountId(vendorPayFrom(po.vendor.name).id);
     // A locked rate (and so the currency) stays until it is unlocked.
-    if (rateLocked) return;
+    if (rateHeld) return;
     setCurrency(vendorDefault);
     setType(COMPANY_RATE_TYPE);
     setEntered(false);
@@ -649,7 +677,7 @@ export function POCurrencyConfigDialog({
 
   return (
     <>
-      <Dialog open={open && !confirming && !lockMode} onOpenChange={onOpenChange}>
+      <Dialog open={open && !confirming} onOpenChange={onOpenChange}>
         <DialogContent
           className="sm:max-w-[720px] p-0 gap-0 overflow-hidden !rounded-2xl border-0"
           style={{ fontFamily: FONT, boxShadow: "0 24px 48px -12px rgba(0,0,0,0.18), 0 0 0 1px rgba(0,0,0,0.05)" }}
@@ -692,7 +720,7 @@ export function POCurrencyConfigDialog({
                       setReason("");
                       setAttachments([]);
                     }}
-                    disabled={readOnly || rateLocked}
+                    disabled={readOnly || rateHeld}
                     vendorDefault={vendorDefault}
                     ariaLabel="Vendor receives currency"
                     className="!mt-0 !h-10"
@@ -733,12 +761,12 @@ export function POCurrencyConfigDialog({
                   {!cross ? (
                     /* Change rate, only for a role with the permission (2 Dec
                        2026); everyone else sees the rate type. */
-                    !readOnly && !rateLocked && canChangeRate && sameCurrency ? (
+                    !readOnly && !rateHeld && canChangeRate && sameCurrency ? (
                       <ChangeRateMenu currency={currency} rateDate={fx.rateDate} choice={choice} onPick={pickChoice} />
                     ) : (
                       <span className="ml-auto"><RateTypeChip type={type} entered={entered} /></span>
                     )
-                  ) : readOnly || rateLocked ? (
+                  ) : readOnly || rateHeld ? (
                     <span className="ml-auto"><RateTypeChip type={type} /></span>
                   ) : (
                     <RateTypeToggle
@@ -786,7 +814,7 @@ export function POCurrencyConfigDialog({
                           : `No corporate rate set for ${currency}. Finance sets one in Currency & Exchange Rates.`
                   }
                 />
-                {entered && !readOnly && !rateLocked && canChangeRate && (
+                {entered && !readOnly && !rateHeld && canChangeRate && (
                   <label className="flex items-center gap-2 text-[12px] text-slate-600">
                     <span className="shrink-0 tabular-nums">1 {currency} = {moneyPrefix(BASE_CURRENCY)}</span>
                     <input
@@ -836,16 +864,37 @@ export function POCurrencyConfigDialog({
               </section>
             )}
 
-            {/* Lock this rate (3 Dec 2026): until the first receipt or bill
-                posts, whatever the PO's status; read-only after, saying why. */}
-            {foreign && sameCurrency && !fx.isBase && (
-              <RateLockSection
-                po={po}
-                frozen={lockFrozen}
-                canChange={canChangeRate && po.status !== "Cancelled" && !dirty}
-                onLock={() => setLockMode("lock")}
-                onUnlock={() => setLockMode("unlock")}
-              />
+            {/* Lock rate (3 Dec 2026; Mahreen's checkbox and copy, 7 Dec
+                2026): until the first receipt or bill posts, whatever the
+                PO's status; read-only after, saying why. */}
+            {lockShown && (
+              <section className="space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <p className="text-[12px] text-slate-700" style={{ fontWeight: 600 }}>Rate lock</p>
+                  {rateLocked && po.rateLock && <RateLockedTag lock={po.rateLock} />}
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-white px-3 py-2.5">
+                  <RateLockFields
+                    id={`po-rate-lock-${po.id}`}
+                    checked={lockTicked}
+                    onCheckedChange={(next) => {
+                      setLockTicked(next);
+                      setLockError(false);
+                    }}
+                    disabled={!lockEditable || dirty}
+                    locked={rateLocked}
+                    reason={lockReason}
+                    onReasonChange={(v) => {
+                      setLockReason(v);
+                      if (v.trim()) setLockError(false);
+                    }}
+                    error={lockError}
+                    files={lockFiles}
+                    onFilesChange={setLockFiles}
+                    note={lockFrozen}
+                  />
+                </div>
+              </section>
             )}
           </div>
 
@@ -866,9 +915,9 @@ export function POCurrencyConfigDialog({
                 onClick={() => onOpenChange(false)}
                 className="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-white px-4 text-[12.5px] font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:border-slate-300 cursor-pointer"
               >
-                {readOnly ? "Close" : "Cancel"}
+                {readOnly && !lockEditable ? "Close" : "Cancel"}
               </button>
-              {!readOnly && (
+              {(!readOnly || lockEditable) && (
                 <button
                   type="button"
                   onClick={save}
@@ -883,17 +932,6 @@ export function POCurrencyConfigDialog({
           </div>
         </DialogContent>
       </Dialog>
-
-      <RateLockDialog
-        open={open && !!lockMode}
-        mode={lockMode ?? "lock"}
-        rateText={`${blockRateShort(fx.currency, fx.rate)} · ${poRateLabel(fx)} · ${formatRateDate(fx.rateDate)}`}
-        onCancel={() => setLockMode(null)}
-        onConfirm={(input) => {
-          setPORateLock(po.id, { locked: lockMode === "lock", ...input });
-          setLockMode(null);
-        }}
-      />
 
       {open && confirming && (
         <POCurrencyConfirmDialog

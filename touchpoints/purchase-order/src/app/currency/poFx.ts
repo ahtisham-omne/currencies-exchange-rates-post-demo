@@ -53,7 +53,7 @@ export const PO_RATE_VARIANCE_LIMIT_PCT = 5;
  *  date can't be used: Save is disabled (3 Dec 2026). */
 export const PO_RATE_BLOCK_LIMIT_PCT = 10;
 
-/** "Lock this rate" (3 Dec 2026): the user locks the PO's rate so the
+/** "Lock rate" (3 Dec 2026): the user locks the PO's rate so the
  *  receipt and bill use it instead of the rate on their own date. Offered
  *  when the PO is created, and lockable or unlockable later until the first
  *  receipt completes or bill posts. A field on the order, as SAP and
@@ -79,7 +79,7 @@ export interface PoFxFields {
   rateEdited?: boolean;
   /** Set by Change rate: the rate was changed for this PO. */
   rateChange?: PORateChange | null;
-  /** "Lock this rate" (3 Dec 2026). */
+  /** "Lock rate" (3 Dec 2026). */
   rateLock?: PORateLock | null;
   orderDate?: string;
   vendor?: { name?: string } | null;

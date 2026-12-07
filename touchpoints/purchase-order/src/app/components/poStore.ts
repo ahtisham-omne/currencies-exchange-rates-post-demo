@@ -311,7 +311,7 @@ export interface PurchaseOrderData {
   /** Set by Change rate (2 Dec 2026): the rate was changed for this PO,
    *  with why, who and when. The PO shows "Changed for this PO". */
   rateChange?: PORateChange | null;
-  /** "Lock this rate" (3 Dec 2026): a field on the order, as SAP and
+  /** "Lock rate" (3 Dec 2026): a field on the order, as SAP and
    *  Dynamics keep it. Set when the PO is created or later, until the first
    *  receipt completes or bill posts; who, when and why. Unlocked when null
    *  or `locked: false`. */
@@ -828,7 +828,7 @@ export function setPOCurrency(poId: string, next: POCurrencyChoice): void {
   notify();
 }
 
-/** Lock or unlock a PO's rate (3 Dec 2026). Not a new version: the lock is a
+/** Lock or unlock a PO's rate (3 Dec 2026; "Lock rate" checkbox, 7 Dec 2026). Not a new version: the lock is a
  *  field on the order, recorded in the current version's history with who,
  *  when and why. Callers check `rateLockFrozen` first. */
 export function setPORateLock(
@@ -854,7 +854,8 @@ export function setPORateLock(
     action: next.locked ? "Added" : "Removed",
     subject: next.locked ? "Rate locked" : "Rate unlocked",
     subjectDetail: `1 ${fx.currency} = ${formatRate(fx.rate)} ${BASE_CURRENCY}`,
-    detail: `Reason: ${lock.reason}${files ? ` · ${files} attachment${files === 1 ? "" : "s"}` : ""}`,
+    // Unlocking asks for no reason (7 Dec 2026).
+    detail: [lock.reason ? `Reason: ${lock.reason}` : "", files ? `${files} attachment${files === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ") || undefined,
     timestamp: new Date().toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" }),
     user: by,
   };

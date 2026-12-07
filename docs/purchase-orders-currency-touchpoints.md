@@ -190,6 +190,19 @@ Product owner feedback on purchase orders. Paths are under `touchpoints/purchase
 - The payment terms picker shows the same line on its Prepayment and Split tabs.
 - Demo: 395-9823 (po-2, Toyota, JPY) has the 30/70 split term.
 
+## 6b. Mahreen's copy, 7 Dec 2026
+
+The BA lead, Mahreen, set the rate lock's copy and controls (written for POs; Quotes and Sales Orders follow). It replaces the 3 Dec wording above: the "Lock this rate" buttons, the lock/unlock dialog (`RateLockDialog`, `RateLockSection` removed) and the tag's extra hover lines. Paths are under `touchpoints/purchase-order/src/app/`.
+
+- **Control.** A "Lock rate" checkbox (`RateLockFields`, copy in `RATE_LOCK_COPY`, `components/currency/RateLock.tsx`), in the cart under each vendor in another currency (Create PO) and in Currency configuration's "Rate lock" section.
+- **Unticked:** "Receiving and vendor invoices use the rate on their own date."
+- **Ticked:** the amber warning "Use only when the vendor contract fixes the rate. This doesn't follow IFRS or US GAAP.", a "Reason" field (placeholder "Rate fixed in vendor contract") and the optional attachments. Create PO, Create Purchase Orders or Save with an empty reason shows "Enter a reason." under the field and does nothing else.
+- **Locked:** "Receiving and vendor invoices will use this rate. You can edit it until either one posts."
+- **Unlock.** Untick and Save, while the edit window is open (until the first receipt completes or bill posts). No reason is asked; the history's "Rate unlocked" entry has no reason line. A ticked box holds the rate and currency; the box is off while other changes are unsaved. Save shows on a confirmed PO when only the lock can change.
+- **Read-only after.** Once a receipt completes, the box is disabled with "Receipt … completed on …, so the rate lock can't be changed."
+- **Tag.** "Rate locked"; hover exactly "Locked by {name} on {date}. {reason}" (e.g. "Locked by Ahtisham Ahmad on Dec 07, 2026. Rate fixed in vendor contract"). Attachments and "The receipt and bill use this rate." are no longer in it.
+- **List tooltips** (`components/PurchaseOrdersListing.tsx`): Amount "The total in this PO's currency."; Base equivalent "The total in PKR, so you can compare and add up rows." (`BASE_CURRENCY`).
+
 ## 7. Not in this step
 
 - **Purchase Requests** and the **contacts directory** keep the design's `$`. Requests estimate in USD from each item's USD list price (`listPriceUsd`); a request turned into a PO is converted to the vendor's currency (`PurchaseRequestDetail.tsx`).
