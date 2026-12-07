@@ -7,11 +7,9 @@ import { ConfirmDiscardModal } from '@/app/components/shared/ConfirmDiscardModal
 import { toast } from 'sonner';
 import { DocCurrencyProvider } from '@/app/components/currency/DocCurrency';
 import { isBaseCurrency } from '@/app/currency/currencies';
-import { convertOn, customerCurrency, localTodayIso, stampQuoteRate, todayFx } from '@/app/currency/qFx';
-import { LockThisRateField, useAllowQuoteRateLock, type DraftRateLock } from '@/app/components/currency/RateLock';
+import { convertOn, customerCurrency, localTodayIso, todayFx } from '@/app/currency/qFx';
+import { LockRateField, useAllowQuoteRateLock, type DraftRateLock } from '@/app/components/currency/RateLock';
 import { BASE_CURRENCY } from '@/app/currency/currencies';
-import { moneyPrefix } from '@/app/currency/money';
-import { RATE_TYPE_LABEL } from '@/app/currency/rates';
 
 interface CreateQuoteModalProps {
   open: boolean;
@@ -85,7 +83,7 @@ export interface QuoteDraft {
     paymentTerms: string;
     paymentMethod: string;
   };
-  /** "Lock this rate" (3 Dec 2026): the rep locked today's rate, with why. */
+  /** "Lock rate" (3 Dec 2026; copy 7 Dec): the rep locked today's rate, with why. */
   rateLock?: { reason: string };
   lastSaved: Date;
 }
@@ -127,7 +125,7 @@ export function CreateQuoteModal({ open: isOpen, onOpenChange, onQuoteCreated, o
      modal expands to fill the viewport so users can see more of the
      line-item grid / recipient picker without scrolling. */
   const [isFullView, setIsFullView] = useState(false);
-  /* "Lock this rate" (3 Dec 2026), offered for a quote in a foreign
+  /* "Lock rate" (3 Dec 2026; Mahreen's copy 7 Dec), offered for a quote in a foreign
      currency; locking needs a reason. */
   const [draftLock, setDraftLock] = useState<DraftRateLock>({ lock: false, reason: '' });
   const allowLock = useAllowQuoteRateLock();
@@ -609,26 +607,19 @@ export function CreateQuoteModal({ open: isOpen, onOpenChange, onQuoteCreated, o
             {renderStepContent()}
           </div>
 
-          {/* "Lock this rate" (3 Dec 2026): a quote in a foreign currency, on
-              the step that creates it. */}
-          {currentStep === 2 && !isBaseCurrency(draftCurrency) && (() => {
-            const stamp = stampQuoteRate(draftCurrency, new Date());
-            const r = stamp.exchangeRate;
-            const rateText = `1 ${draftCurrency} = ${moneyPrefix(BASE_CURRENCY)}${
-              Math.abs(r) >= 1 ? r.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : r.toFixed(4)
-            } · ${RATE_TYPE_LABEL[stamp.rateType]}, today`;
-            return (
-              <div className="shrink-0 border-t border-border bg-slate-50/60 px-4 sm:px-6 py-3">
-                <LockThisRateField
-                  value={draftLock}
-                  onChange={(next) => { setDraftLock(next); setHasUnsavedChanges(true); }}
-                  rateText={rateText}
-                  showErrors={showErrors}
-                  popoverClassName="z-[12500]"
-                />
-              </div>
-            );
-          })()}
+          {/* "Lock rate" (3 Dec 2026; Mahreen's copy 7 Dec): a quote in a
+              foreign currency, on the step that creates it. */}
+          {currentStep === 2 && !isBaseCurrency(draftCurrency) && (
+            <div className="shrink-0 border-t border-border bg-slate-50/60 px-4 sm:px-6 py-3">
+              <LockRateField
+                value={draftLock}
+                onChange={(next) => { setDraftLock(next); setHasUnsavedChanges(true); }}
+                showErrors={showErrors}
+                idSuffix="-create"
+                popoverClassName="z-[12500]"
+              />
+            </div>
+          )}
 
           {/* Footer — Partners action bar */}
           <div className="shrink-0 border-t border-border bg-white px-3 sm:px-4 lg:px-5 py-2.5 sm:py-3 flex items-center justify-end gap-2 sm:gap-2.5 sm:rounded-b-2xl">

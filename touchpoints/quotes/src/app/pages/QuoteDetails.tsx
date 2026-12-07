@@ -360,7 +360,8 @@ export function QuoteDetails({ quoteId: propQuoteId, onBack }: QuoteDetailsProps
     if (rawQuote) Object.assign(rawQuote, fields);
   };
 
-  /** Lock or unlock the quote's rate, with the reason (3 Dec 2026): the
+  /** Lock (with a reason) or unlock the quote's rate (3 Dec 2026; unlock
+   *  needs no reason since 7 Dec): the
    *  record, its history and the status timeline follow. */
   const applyRateLock = (action: 'locked' | 'unlocked', reason: string) => {
     const at = new Date().toISOString();
@@ -377,7 +378,7 @@ export function QuoteDetails({ quoteId: propQuoteId, onBack }: QuoteDetailsProps
         {
           timestamp: at,
           label: action === 'locked' ? 'Rate locked' : 'Rate unlocked',
-          detail: `${QUOTE_ACTOR} · ${action === 'locked' ? `1 ${fx.currency} = ${formatRate(fx.rate)} ${BASE_CURRENCY} · ` : ''}${reason}`,
+          detail: `${QUOTE_ACTOR}${action === 'locked' ? ` · 1 ${fx.currency} = ${formatRate(fx.rate)} ${BASE_CURRENCY}` : ''}${reason ? ` · ${reason}` : ''}`,
           tone: 'info',
         },
       ];

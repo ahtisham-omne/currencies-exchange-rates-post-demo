@@ -1,23 +1,23 @@
 import * as React from "react";
 import { useSyncExternalStore } from "react";
-import { Lock, LockOpen, Settings2 } from "lucide-react";
+import { AlertTriangle, Lock, LockOpen, Settings2 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/app/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/app/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/app/components/ui/tooltip";
 import { Switch } from "@/app/components/ui/switch";
 import { formatRateDate } from "@/app/currency/money";
 
-/* ── Locking a quote's rate (product owner's feedback, 3 Dec 2026) ──
- * A rep can lock a foreign-currency quote's exchange rate when the quote is
- * created, or later in its Currency configuration, until the quote becomes
- * a sales order. Locking and unlocking each need a reason and leave a history
- * entry. A locked quote passes its rate on to the sales order with no
- * choice; an unlocked one is converted at today's rate by default (Convert
- * to sales order). The lock fixes the deal's numbers, not what the bank pays:
- * the invoice and the payment still use the rates on their own dates.
- * A company setting ("Allow locking a quote's exchange rate", on by
- * default) allows or blocks it; Quotes has no company settings surface yet,
- * so the setting lives in Quote settings on the list's header. */
+/* ── Locking a quote's rate (product owner's feedback, 3 Dec 2026;
+ * Mahreen's copy and controls, 7 Dec 2026) ──
+ * A rep can tick "Lock rate" on a foreign-currency quote when it is created,
+ * or later in its Currency configuration, until the quote becomes a sales
+ * order. Locking needs a reason; unticking a locked rate unlocks it without
+ * one. Each leaves a history entry. A locked quote passes its rate on to the
+ * sales order with no choice; an unlocked one is converted at today's rate
+ * by default (Convert to sales order). A company setting ("Allow locking a
+ * quote's exchange rate", on by default) allows or blocks it; Quotes has no
+ * company settings surface yet, so the setting lives in Quote settings on
+ * the list's header. */
 
 /** The quote's rate is locked: who locked it, when (ISO) and why. */
 export interface QuoteRateLock {
@@ -77,17 +77,9 @@ export const RATE_LOCK_DISALLOWED = "Your company doesn't allow locking quote ra
 
 /* ── The tag and its hover ── */
 
-/** "Locked by Ahtisham Ahmad on Dec 03, 2026." and the reason. */
-export function rateLockTip(lock: QuoteRateLock): React.ReactNode {
-  return (
-    <span className="block space-y-1">
-      <span className="block">
-        Locked by {lock.by} on {formatRateDate(lock.at)}.
-      </span>
-      <span className="block">Reason: {lock.reason}</span>
-      <span className="block text-slate-500">The sales order takes this rate.</span>
-    </span>
-  );
+/** "Locked by {name} on {date}. {reason}" (Mahreen's copy, 7 Dec 2026). */
+export function rateLockTip(lock: QuoteRateLock): string {
+  return `Locked by ${lock.by} on ${formatRateDate(lock.at)}. ${lock.reason}`.trim();
 }
 
 /** "Rate locked": the quote's rate is locked. Its hover says who, when and why. */
@@ -138,42 +130,62 @@ export function RateLockLearnMore({ contentClassName = "z-[200]" }: { contentCla
             don't move.
           </p>
           <p>
-            It doesn't fix what your bank pays or receives. The invoice and the payment still use the rates on their own dates, and any difference
-            posts to currency gain or loss.
+            The sales order and its invoices then use this rate. Payments still use the rate on their own date, and any difference posts to
+            currency gain or loss.
           </p>
-          <p>You can unlock the rate until the quote becomes a sales order.</p>
+          <p>You can edit it until the quote becomes a sales order.</p>
         </div>
       </PopoverContent>
     </Popover>
   );
 }
 
-/* ── "Lock this rate" on the create flow ── */
+/* ── "Lock rate" (Mahreen's copy, 7 Dec 2026) ── */
+
+export const LOCK_RATE_LABEL = "Lock rate";
+export const LOCK_RATE_NOT_LOCKED = "The sales order and its invoices use the rate on their own date.";
+export const LOCK_RATE_WARNING = "Use only when the customer contract fixes the rate. This doesn't follow IFRS or US GAAP.";
+export const LOCK_RATE_REASON_PLACEHOLDER = "Rate fixed in customer contract";
+export const LOCK_RATE_REASON_MISSING = "Enter a reason.";
+export const LOCK_RATE_LOCKED = "The sales order and its invoices will use this rate. You can edit it until the quote becomes a sales order.";
 
 export interface DraftRateLock {
   lock: boolean;
   reason: string;
 }
 
-/** "Lock this rate" with its reason, as the create flow offers it for a
- *  quote in a foreign currency. With locking blocked by the company, the
- *  line saying so. */
-export function LockThisRateField({
+/** The "Lock rate" checkbox, used on the create flow and in Currency
+ *  configuration. Unticked: the "not locked" helper. Ticked on a rate that
+ *  isn't locked yet: the warning and the Reason field ("Enter a reason."
+ *  when saved empty). Ticked on a rate already locked: the "locked" helper.
+ *  With locking blocked by the company (and nothing locked), the line saying so. */
+export function LockRateField({
   value,
   onChange,
-  rateText,
+  locked = false,
+  disabled = false,
   showErrors,
+  tag,
+  note,
+  idSuffix = "",
   popoverClassName,
 }: {
   value: DraftRateLock;
   onChange: (next: DraftRateLock) => void;
-  /** "1 USD = ₨278.52 · Daily market rate, today" */
-  rateText: string;
+  /** The rate is already locked (saved). */
+  locked?: boolean;
+  /** Read-only: the edit window has closed. */
+  disabled?: boolean;
   showErrors?: boolean;
+  /** The "Rate locked" tag, beside the label. */
+  tag?: React.ReactNode;
+  /** A line under the helper (read-only reasons). */
+  note?: React.ReactNode;
+  idSuffix?: string;
   popoverClassName?: string;
 }) {
   const allowed = useAllowQuoteRateLock();
-  if (!allowed) {
+  if (!allowed && !locked) {
     return (
       <p className="flex items-center gap-1.5 text-[11.5px] text-slate-500">
         <LockOpen className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -181,43 +193,58 @@ export function LockThisRateField({
       </p>
     );
   }
-  const missing = value.lock && value.reason.trim() === "";
+  const id = `lock-rate${idSuffix}`;
+  const drafting = value.lock && !locked;
+  const missing = drafting && value.reason.trim() === "";
   return (
     <div className="space-y-2">
       <div className="flex items-start gap-2">
         <input
-          id="lock-this-rate"
+          id={id}
           type="checkbox"
           checked={value.lock}
+          disabled={disabled}
           onChange={(e) => onChange({ ...value, lock: e.target.checked })}
-          className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-[#0A77FF] cursor-pointer"
+          className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-[#0A77FF] cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
         />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-            <label htmlFor="lock-this-rate" className="text-[12.5px] text-slate-800 cursor-pointer" style={{ fontWeight: 600 }}>
-              Lock this rate
+            <label htmlFor={id} className={`text-[12.5px] text-slate-800 ${disabled ? "cursor-default" : "cursor-pointer"}`} style={{ fontWeight: 600 }}>
+              {LOCK_RATE_LABEL}
             </label>
-            <RateLockLearnMore contentClassName={popoverClassName} />
+            {tag}
+            <span className="ml-auto">
+              <RateLockLearnMore contentClassName={popoverClassName} />
+            </span>
           </div>
-          <p className="text-[11.5px] text-slate-500 tabular-nums">{rateText}. The sales order keeps it.</p>
+          {!drafting && (
+            <p className="text-[11.5px] text-slate-500 leading-relaxed">{value.lock ? LOCK_RATE_LOCKED : LOCK_RATE_NOT_LOCKED}</p>
+          )}
+          {note}
         </div>
       </div>
-      {value.lock && (
-        <label className="block pl-6">
-          <span className="block text-[11px] text-slate-600 mb-1" style={{ fontWeight: 600 }}>
-            Reason <span className="text-red-500">*</span>
-          </span>
-          <textarea
-            value={value.reason}
-            onChange={(e) => onChange({ ...value, reason: e.target.value })}
-            placeholder="Enter a reason..."
-            rows={2}
-            className={`w-full px-2.5 py-1.5 rounded-md border bg-white text-[12px] outline-none resize-none focus:ring-1 ${
-              showErrors && missing ? "border-red-400 focus:border-red-500 focus:ring-red-200" : "border-border focus:border-primary focus:ring-primary/20"
-            }`}
-          />
-          {showErrors && missing && <span className="block mt-1 text-[11px] text-red-600">Enter a reason to lock the rate.</span>}
-        </label>
+      {drafting && (
+        <div className="pl-6 space-y-2">
+          <p className="flex items-start gap-1.5 text-[11px] text-amber-800 leading-relaxed">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
+            {LOCK_RATE_WARNING}
+          </p>
+          <label className="block">
+            <span className="block text-[11px] text-slate-600 mb-1" style={{ fontWeight: 600 }}>
+              Reason <span className="text-red-500">*</span>
+            </span>
+            <textarea
+              value={value.reason}
+              onChange={(e) => onChange({ ...value, reason: e.target.value })}
+              placeholder={LOCK_RATE_REASON_PLACEHOLDER}
+              rows={2}
+              className={`w-full px-2.5 py-1.5 rounded-md border bg-white text-[12px] outline-none resize-none focus:ring-1 ${
+                showErrors && missing ? "border-red-400 focus:border-red-500 focus:ring-red-200" : "border-border focus:border-primary focus:ring-primary/20"
+              }`}
+            />
+            {showErrors && missing && <span className="block mt-1 text-[11px] text-red-600">{LOCK_RATE_REASON_MISSING}</span>}
+          </label>
+        </div>
       )}
     </div>
   );

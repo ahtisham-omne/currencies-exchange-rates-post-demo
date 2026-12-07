@@ -187,3 +187,18 @@ The product owner's feedback on Quotes. Paths are under `touchpoints/quotes/src/
 **Seed:** Q-000-000-005 (Eagle County Sheriff's Office, USD, Sent to Customer) is locked from its quote date, so the tag, its hover, unlocking and a locked conversion can be seen (`data/mockQuotes.ts` `lockSampleQuoteRate`).
 
 Checks: `tsc` 23 errors before and after (all upstream); the one test passes; `npm run touchpoints:build -- quotes` builds.
+
+## Mahreen's copy, 7 Dec 2026
+
+The BA lead's copy and controls for the rate lock (written for POs, adapted to a quote, customer side). Paths under `touchpoints/quotes/src/app/`.
+
+- **One "Lock rate" checkbox** (`components/currency/RateLock.tsx` `LockRateField`, the strings as `LOCK_RATE_*` constants) replaces "Lock this rate" on the create flow (`components/CreateQuoteModal.tsx`; the "1 USD = … The sales order keeps it." line is gone) and the Lock / Unlock buttons and reason step in Currency configuration (`components/currency/QuoteCurrencyConfig.tsx`).
+  - Unticked: "The sales order and its invoices use the rate on their own date."
+  - Ticked (not yet locked): amber warning "Use only when the customer contract fixes the rate. This doesn't follow IFRS or US GAAP." and Reason (placeholder "Rate fixed in customer contract"); saving or creating with it empty shows "Enter a reason." under the field.
+  - Locked: "The sales order and its invoices will use this rate. You can edit it until the quote becomes a sales order."
+- **Currency configuration applies the checkbox on Save** (also on a sent quote, where Save now shows when only the lock changed). Unticking a locked rate unlocks it with no reason; history and the status timeline then show no reason. Ticking freezes the rate and currency, as a lock does. Read-only after the quote becomes a sales order (and on cancelled, archived, expired quotes or old versions), with the same lines as before.
+- **Tag** "Rate locked"; hover exactly "Locked by {name} on {date}. {reason}" (`rateLockTip`, date as "Dec 07, 2026"). The "Reason:" and "The sales order takes this rate." lines are gone. Convert to sales order keeps its behaviour and uses the same tag and hover.
+- **List tooltips** (`pages/QuotesListPage.tsx` `HEADER_TIPS`): Quote Value "The total in this quote's currency."; Base equivalent "The total in PKR, so you can compare and add up rows." (`BASE_CURRENCY`).
+- **Kept:** the company setting (Quote settings, "Allow locking a quote's exchange rate") and the Learn more link. Learn more's second paragraph contradicted the new copy (invoices at their own dates) and now reads "The sales order and its invoices then use this rate. Payments still use the rate on their own date, and any difference posts to currency gain or loss."; the last "You can edit it until the quote becomes a sales order."
+
+Checks: `tsc` 23 errors, none in the changed files (all upstream); the one vitest test passes; `npm run touchpoints:build -- quotes` builds.

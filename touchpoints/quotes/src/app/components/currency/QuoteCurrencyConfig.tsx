@@ -32,11 +32,10 @@ import {
 } from "./changeRate";
 import { RateAttachments, type RateAttachment } from "./RateAttachments";
 import {
-  RATE_LOCK_DISALLOWED,
-  RateLockLearnMore,
+  LockRateField,
   RateLockedTag,
   activeRateLock,
-  useAllowQuoteRateLock,
+  type DraftRateLock,
   type QuoteRateLock,
   type QuoteRateLockEvent,
 } from "./RateLock";
@@ -640,11 +639,10 @@ export function QuoteCurrencyConfigDialog({
   const [reason, setReason] = React.useState("");
   const [attachments, setAttachments] = React.useState<RateAttachment[]>([]);
   const [confirming, setConfirming] = React.useState(false);
-  // Lock or unlock: the reason, asked for once the action is picked.
-  const [lockAction, setLockAction] = React.useState<"locked" | "unlocked" | null>(null);
-  const [lockReason, setLockReason] = React.useState("");
-  const allowLock = useAllowQuoteRateLock();
+  // "Lock rate" (Mahreen's copy, 7 Dec 2026): the checkbox's draft, applied on Save.
   const rateLock = fx.isBase ? null : activeRateLock(rateLockProp);
+  const [lockDraft, setLockDraft] = React.useState<DraftRateLock>({ lock: !!rateLock, reason: "" });
+  const [lockErrors, setLockErrors] = React.useState(false);
 
   React.useEffect(() => {
     if (!open) return;
@@ -656,8 +654,8 @@ export function QuoteCurrencyConfigDialog({
     setReason("");
     setAttachments([]);
     setConfirming(false);
-    setLockAction(null);
-    setLockReason("");
+    setLockDraft({ lock: !!rateLock, reason: "" });
+    setLockErrors(false);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const corpQuote = docRateQuote(currency, fx.rateDate, "corporate");
@@ -716,7 +714,11 @@ export function QuoteCurrencyConfigDialog({
     setRateText(null);
     setType(c === "company" ? COMPANY_RATE_TYPE : OTHER_RATE_TYPE);
   };
-  const canSave = dirty && (!needsReason || reason.trim() !== "") && (!entered || typedRate != null);
+  /* The lock can change until the quote becomes a sales order, whatever
+     else is read-only; not alongside unsaved currency or rate changes. */
+  const lockEditable = !fx.isBase && !converted && !!canLock && !!onRateLock;
+  const lockChanged = lockEditable && lockDraft.lock !== !!rateLock;
+  const canSave = lockChanged || (dirty && (!needsReason || reason.trim() !== "") && (!entered || typedRate != null));
 
   const finish = (next: QuoteCurrencyChoice, subject: string) => {
     onChange({ next, subject });
@@ -724,6 +726,14 @@ export function QuoteCurrencyConfigDialog({
   };
 
   const save = () => {
+    // Lock or unlock first: ticking needs a reason, unticking doesn't.
+    if (lockChanged && onRateLock) {
+      if (lockDraft.lock && lockDraft.reason.trim() === "") {
+        setLockErrors(true);
+        return;
+      }
+      onRateLock(lockDraft.lock ? "locked" : "unlocked", lockDraft.lock ? lockDraft.reason.trim() : "");
+    }
     if (!canEdit || !dirty) {
       onOpenChange(false);
       return;
@@ -763,7 +773,7 @@ export function QuoteCurrencyConfigDialog({
   const readOnly = !canEdit;
   /* A locked rate (3 Dec 2026) can't change, nor the currency, until it is
      unlocked. */
-  const rateFrozen = !!rateLock;
+  const rateFrozen = !!rateLock || lockDraft.lock;
   const source = rateEdited
     ? "Entered on this quote"
     : type === "mid"
@@ -896,7 +906,7 @@ export function QuoteCurrencyConfigDialog({
                 ) : (
                   <>
                     <RateCard from={currency} rate={rate} type={type} entered={entered} source={source} day={rateAsOfLine(type, fx.rateDate, corpQuote.effectiveDate, rateEdited)} />
-                    {rateFrozen && !readOnly && (
+                    {rateLock && !readOnly && (
                       <p className="flex items-center gap-1.5 text-[11px] text-slate-500">
                         <Lock className="w-3 h-3 shrink-0" />
                         The rate is locked. Unlock it to change the rate or the currency.
@@ -942,115 +952,45 @@ export function QuoteCurrencyConfigDialog({
               </section>
             )}
 
-            {/* Rate lock (3 Dec 2026): lock or unlock the quote's rate until
-                it becomes a sales order, each with a reason and a history
-                entry. A locked rate passes on to the order with no choice. */}
+            {/* "Lock rate" (3 Dec 2026; Mahreen's copy and controls, 7 Dec
+                2026): tick to lock the quote's rate with a reason, untick to
+                unlock, until it becomes a sales order; applied on Save, each
+                with a history entry. A locked rate passes on to the order. */}
             {!fx.isBase && (
               <section className="space-y-1.5">
-                <div className="flex items-center gap-2">
-                  <p className="text-[12px] text-slate-700" style={{ fontWeight: 600 }}>Rate lock</p>
-                  {rateLock ? (
-                    <RateLockedTag lock={rateLock} />
-                  ) : (
-                    <span className="text-[11px] text-slate-400" style={{ fontWeight: 500 }}>Not locked</span>
-                  )}
-                  <span className="ml-auto"><RateLockLearnMore /></span>
-                </div>
                 <div className="rounded-lg border border-slate-200 bg-white px-3 py-2.5 space-y-2">
-                  {converted ? (
-                    <p className="text-[11.5px] text-slate-500">
-                      {rateLock
-                        ? "The quote became a sales order, which took this locked rate. The lock can't change now."
-                        : "The quote became a sales order, so its rate can't be locked now."}
-                    </p>
-                  ) : !canLock || !onRateLock ? (
-                    <p className="text-[11.5px] text-slate-500">This quote can't be changed now, so its rate lock can't change.</p>
-                  ) : lockAction ? (
-                    <>
-                      <p className="text-[11.5px] text-slate-600 tabular-nums">
-                        {lockAction === "locked"
-                          ? `Lock ${blockRateShort(fx.currency, fx.rate, BASE_CURRENCY)} (${rateLabel(fx.rateType, savedEntered).toLowerCase()}, ${formatRateDate(fx.rateDate)}). The sales order keeps it.`
-                          : "Unlock the rate. The sales order then takes today's rate unless the rep keeps the quote's."}
-                      </p>
-                      <label className="block">
-                        <span className="block text-[11px] text-slate-600 mb-1" style={{ fontWeight: 600 }}>
-                          Reason <span className="text-red-500">*</span>
-                        </span>
-                        <textarea
-                          value={lockReason}
-                          onChange={(e) => setLockReason(e.target.value)}
-                          placeholder="Enter a reason..."
-                          rows={2}
-                          autoFocus
-                          className="w-full px-2.5 py-1.5 rounded-md border border-border bg-white text-[12px] outline-none resize-none focus:border-primary focus:ring-1 focus:ring-primary/20"
-                        />
-                      </label>
-                      <div className="flex items-center justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setLockAction(null);
-                            setLockReason("");
-                          }}
-                          className="inline-flex h-8 items-center rounded-lg border border-slate-200 bg-white px-3 text-[12px] font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          disabled={lockReason.trim() === ""}
-                          onClick={() => {
-                            onRateLock(lockAction, lockReason.trim());
-                            setLockAction(null);
-                            setLockReason("");
-                          }}
-                          className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[12px] font-semibold text-white disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                          style={{ backgroundColor: "#0A77FF" }}
-                        >
-                          {lockAction === "locked" ? <Lock className="w-3.5 h-3.5" /> : <LockOpen className="w-3.5 h-3.5" />}
-                          {lockAction === "locked" ? "Lock rate" : "Unlock rate"}
-                        </button>
-                      </div>
-                    </>
-                  ) : rateLock ? (
-                    <div className="flex items-center gap-2">
-                      <p className="text-[11.5px] text-slate-500 flex-1">The sales order takes this rate. You can unlock it until the quote becomes a sales order.</p>
-                      <button
-                        type="button"
-                        onClick={() => setLockAction("unlocked")}
-                        className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-[12px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
-                      >
-                        <LockOpen className="w-3.5 h-3.5" />
-                        Unlock rate
-                      </button>
-                    </div>
-                  ) : !allowLock ? (
-                    <p className="flex items-center gap-1.5 text-[11.5px] text-slate-500">
-                      <LockOpen className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      {RATE_LOCK_DISALLOWED}
-                    </p>
-                  ) : dirty ? (
-                    <p className="text-[11.5px] text-slate-500">Save your changes first, then lock the rate.</p>
-                  ) : (
-                    <div className="flex items-center gap-2">
-                      <p className="text-[11.5px] text-slate-500 flex-1">Not locked: the sales order takes today's rate by default.</p>
-                      <button
-                        type="button"
-                        onClick={() => setLockAction("locked")}
-                        className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-[12px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
-                      >
-                        <Lock className="w-3.5 h-3.5" />
-                        Lock this rate
-                      </button>
-                    </div>
-                  )}
+                  <LockRateField
+                    value={lockDraft}
+                    onChange={(next) => {
+                      setLockDraft(next);
+                      if (!next.lock) setLockErrors(false);
+                    }}
+                    locked={!!rateLock && lockDraft.lock}
+                    disabled={!lockEditable || (dirty && !rateLock && !lockDraft.lock)}
+                    showErrors={lockErrors}
+                    tag={rateLock ? <RateLockedTag lock={rateLock} /> : undefined}
+                    idSuffix="-config"
+                    note={
+                      converted ? (
+                        <p className="mt-1 text-[11.5px] text-slate-500">
+                          {rateLock
+                            ? "The quote became a sales order, which took this locked rate. The lock can't change now."
+                            : "The quote became a sales order, so its rate can't be locked now."}
+                        </p>
+                      ) : !lockEditable ? (
+                        <p className="mt-1 text-[11.5px] text-slate-500">This quote can't be changed now, so its rate lock can't change.</p>
+                      ) : dirty && !rateLock && !lockDraft.lock ? (
+                        <p className="mt-1 text-[11.5px] text-slate-500">Save your changes first, then lock the rate.</p>
+                      ) : undefined
+                    }
+                  />
                   {rateLockHistory.length > 0 && (
                     <div className="border-t border-slate-100 pt-2 space-y-1">
                       <p className="text-[10px] uppercase text-slate-400" style={{ fontWeight: 600, letterSpacing: "0.06em" }}>History</p>
                       {[...rateLockHistory].reverse().map((e, i) => (
                         <p key={`${e.at}-${i}`} className="text-[11px] text-slate-500 leading-relaxed">
                           <span className="text-slate-700" style={{ fontWeight: 500 }}>{e.action === "locked" ? "Locked" : "Unlocked"}</span> by {e.by} on{" "}
-                          {formatRateDate(e.at)} · {e.reason}
+                          {formatRateDate(e.at)}{e.reason ? ` · ${e.reason}` : ""}
                         </p>
                       ))}
                     </div>
@@ -1077,9 +1017,9 @@ export function QuoteCurrencyConfigDialog({
                 onClick={() => onOpenChange(false)}
                 className="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-white px-4 text-[12.5px] font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:border-slate-300 cursor-pointer"
               >
-                {readOnly ? "Close" : "Cancel"}
+                {readOnly && !lockChanged ? "Close" : "Cancel"}
               </button>
-              {!readOnly && (
+              {(!readOnly || lockChanged) && (
                 <button
                   type="button"
                   onClick={save}

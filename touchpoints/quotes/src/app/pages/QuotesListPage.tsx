@@ -148,11 +148,11 @@ const MAIN_STATUS_PILLS: { key: QuickFilter; label: string; showCount: boolean }
    on every row. Quote No anchors at 260 since it has to host both
    the number and the version badge plus an optional description
    line in relaxed mode. */
-/* The money columns' info tips (product owner's feedback, 3 Dec 2026),
-   word for word; {base currency} is the company's, from the kit. */
+/* The money columns' info tips (Mahreen's copy, 7 Dec 2026), word for
+   word; {base currency} is the company's, from the kit. */
 const HEADER_TIPS: Record<string, string> = {
-  totalValue: "The total in this quote's own currency, as the customer sees it. Use Base equivalent to compare or add up rows in different currencies.",
-  baseEquivalent: `This amount in your base currency (${BASE_CURRENCY}), so you can compare and total rows. Uses this quote's exchange rate. It's an estimate until the invoice posts.`,
+  totalValue: "The total in this quote's currency.",
+  baseEquivalent: `The total in ${BASE_CURRENCY}, so you can compare and add up rows.`,
 };
 
 const COLUMN_DEFS: (ColSelectorConfig & { minWidth: string; sortable?: boolean; align?: 'left' | 'right' })[] = [
@@ -1126,7 +1126,7 @@ export function QuotesListPage() {
       paymentTerms: draft.commercial?.paymentTerms,
       paymentMethod: draft.commercial?.paymentMethod,
     };
-    /* "Lock this rate" on the create flow (3 Dec 2026): locked from the
+    /* "Lock rate" on the create flow (3 Dec 2026): locked from the
        start, with the rep's reason, and a history entry. */
     if (draft.rateLock && !isBaseCurrency(newQuote.currency ?? BASE_CURRENCY)) {
       const at = now.toISOString();
