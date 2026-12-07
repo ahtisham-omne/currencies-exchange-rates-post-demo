@@ -467,7 +467,7 @@ export interface SOCreationPayload {
    *  defaulting to "Current User". */
   salesReps: { name: string; primary: boolean }[];
   /** "Lock rate" (3 Dec 2026; copy 7 Dec): set when the user locked today's rate, with why. */
-  rateLock?: { reason: string };
+  rateLock?: { reason: string; attachments?: { name: string; size: string; type: string }[] };
   lineItems: { catalogCode: string; itemCode: string; itemName: string; itemType: "Serialized" | "Non-Serialized" | "Lot Serialized" | "Lot Non-Serialized"; unitPrice: number; qty: number; priceSource?: LinePriceSource; uom?: string }[];
 }
 
@@ -657,7 +657,7 @@ export function CreateSOModal({ open, onClose, onContinue }: CreateSOModalProps)
       priority,
       tags,
       salesReps: selectedReps.map((r) => ({ name: r.name, primary: r.isPrimary })),
-      ...(lockOffered && rateLock.locked && rateLock.reason.trim() && { rateLock: { reason: rateLock.reason.trim() } }),
+      ...(lockOffered && rateLock.locked && rateLock.reason.trim() && { rateLock: { reason: rateLock.reason.trim(), ...(rateLock.files?.length ? { attachments: rateLock.files.map(({ name, size, type }) => ({ name, size, type })) } : {}) } }),
       lineItems: selectedItems.map(si => {
         const cat = EXTENDED_CATALOG.find(c => c.code === si.productId);
         return {

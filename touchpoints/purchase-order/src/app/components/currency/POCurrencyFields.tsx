@@ -162,6 +162,9 @@ export interface POCurrencyChange {
   next: POCurrencyChoice;
   /** For the version history: "Currency", "Exchange rate". */
   subject: string;
+  /** Lock rate ticked or unticked in the same Save (7 Dec 2026): applied
+   *  after the rate change, so the lock holds the new rate. */
+  lock?: { locked: boolean; reason: string; attachments?: { name: string; size: string; type: string }[] };
 }
 
 export function POCurrencyFields({

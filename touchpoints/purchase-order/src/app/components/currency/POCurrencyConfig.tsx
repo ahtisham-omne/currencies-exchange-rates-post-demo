@@ -604,35 +604,43 @@ export function POCurrencyConfigDialog({
     setRateText(null);
     setType(c === "company" ? COMPANY_RATE_TYPE : OTHER_RATE_TYPE);
   };
-  // The lock can be ticked or unticked while nothing else is being changed,
-  // whatever the PO's status, until the first receipt or bill posts.
-  const lockShown = foreign && sameCurrency && !fx.isBase;
+  // Lock rate is never disabled by what else is picked here (Mahreen, 7 Dec
+  // 2026): the rate type, a typed rate, the currency or the account can
+  // change in the same Save, and the lock then holds the new rate. Only the
+  // first receipt or bill (lockFrozen) ends it.
+  const lockShown = foreign;
   const lockEditable = lockShown && !lockFrozen && canChangeRate && po.status !== "Cancelled";
   const lockDirty = lockEditable && lockTicked !== rateLocked;
-  // A ticked (or saved) lock holds the rate and currency as they are.
-  const rateHeld = rateLocked || lockTicked;
-  // Save stays on with an empty reason, which then says "Enter a reason."
-  const canSave = lockDirty || (dirty && !blocked && (!needsReason || reason.trim() !== "") && (!entered || typedRate != null));
-
-  const finish = (next: POCurrencyChoice, subject: string) => {
-    onChange({ next, subject });
-    onOpenChange(false);
-  };
-
-  const readOnly = !canEdit || locked;
-
-  const save = () => {
-    if (lockDirty) {
-      // "Enter a reason." only once Save is tried; a blank reason is empty.
-      if (lockTicked && !lockReason.trim()) {
-        setLockTried(true);
-        return;
-      }
-      setPORateLock(po.id, {
+  // A saved lock holds the rate and currency until it is unticked; a lock
+  // being added doesn't.
+  const rateHeld = rateLocked && lockTicked;
+  // Change rate and Lock rate each have their own reason and documents.
+  const lockInput = lockDirty
+    ? {
         locked: lockTicked,
         reason: lockTicked ? lockReason : "",
         ...(lockTicked && lockFiles.length ? { attachments: lockFiles.map(({ name, size, type }) => ({ name, size, type })) } : {}),
-      });
+      }
+    : undefined;
+  // Save stays on with an empty reason, which then says "Enter a reason."
+  const readOnly = !canEdit || locked;
+  const changeValid = !blocked && (!needsReason || reason.trim() !== "") && (!entered || typedRate != null);
+  const canSave = !readOnly && dirty ? changeValid : lockDirty;
+
+  const finish = (next: POCurrencyChoice, subject: string) => {
+    onChange({ next, subject, lock: lockInput });
+    onOpenChange(false);
+  };
+
+  const save = () => {
+    // "Enter a reason." only once Save is tried; a blank reason is empty.
+    if (lockDirty && lockTicked && !lockReason.trim()) {
+      setLockTried(true);
+      return;
+    }
+    // The lock alone (or on a PO whose configuration is read-only).
+    if (lockInput && (readOnly || !dirty)) {
+      setPORateLock(po.id, lockInput);
       onOpenChange(false);
       return;
     }
@@ -881,10 +889,10 @@ export function POCurrencyConfigDialog({
                       setLockTicked(next);
                       setLockTried(false);
                     }}
-                    disabled={!lockEditable || dirty}
+                    disabled={!lockEditable}
                     locked={rateLocked}
                     lock={po.rateLock}
-                    rate={{ code: fx.currency, rate: fx.rate, label: poRateLabel(fx), date: fx.rateDate }}
+                    rate={{ code: currency, rate, label: poRateLabel({ rateType: type, entered }), date: fx.rateDate }}
                     reason={lockReason}
                     onReasonChange={setLockReason}
                     error={lockTried && !lockReason.trim()}

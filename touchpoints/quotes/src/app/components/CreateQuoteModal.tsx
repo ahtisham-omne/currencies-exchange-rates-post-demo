@@ -85,7 +85,7 @@ export interface QuoteDraft {
     paymentMethod: string;
   };
   /** "Lock rate" (3 Dec 2026; copy 7 Dec): the rep locked today's rate, with why. */
-  rateLock?: { reason: string };
+  rateLock?: { reason: string; attachments?: { name: string; size: string; type: string }[] };
   lastSaved: Date;
 }
 
@@ -340,7 +340,7 @@ export function CreateQuoteModal({ open: isOpen, onOpenChange, onQuoteCreated, o
       let newQuoteId: string | undefined;
       let newQuoteNumber: string | undefined;
       if (onQuoteCreated) {
-        const result = onQuoteCreated(locking ? { ...quoteDraft, rateLock: { reason: draftLock.reason.trim() } } : quoteDraft);
+        const result = onQuoteCreated(locking ? { ...quoteDraft, rateLock: { reason: draftLock.reason.trim(), ...(draftLock.files?.length ? { attachments: draftLock.files.map(({ name, size, type }) => ({ name, size, type })) } : {}) } } : quoteDraft);
         newQuoteId = result.quoteId;
         newQuoteNumber = result.quoteNumber;
       }

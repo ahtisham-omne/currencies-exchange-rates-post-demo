@@ -11,6 +11,7 @@ import {
   lockRateText,
   lockWhichRate,
 } from "./rateLock";
+import { RateAttachments, type RateAttachment } from "./RateAttachments";
 
 /* ── "Lock rate" when creating a sales order directly ──────────────────
  * A strip above the create screen's footer, on an order in a foreign
@@ -28,6 +29,8 @@ import {
 export interface CreateRateLockValue {
   locked: boolean;
   reason: string;
+  /** The lock's own Supporting Documents (7 Dec 2026). */
+  files?: RateAttachment[];
 }
 
 export function CreateRateLock({
@@ -59,7 +62,7 @@ export function CreateRateLock({
         <input
           type="checkbox"
           checked={value.locked}
-          onChange={(e) => onChange({ locked: e.target.checked, reason: e.target.checked ? value.reason : "" })}
+          onChange={(e) => onChange({ locked: e.target.checked, reason: e.target.checked ? value.reason : "", files: e.target.checked ? value.files : [] })}
           className="w-3.5 h-3.5 accent-primary cursor-pointer"
         />
         <Lock className="w-3 h-3 text-slate-400" />
@@ -99,6 +102,11 @@ export function CreateRateLock({
               {missing && <p id={`${reasonId}-error`} className="mt-1 text-[11px] text-red-600">{LOCK_REASON_MISSING}</p>}
             </div>
           </div>
+        </div>
+      )}
+      {value.locked && (
+        <div className="basis-full">
+          <RateAttachments compact files={value.files ?? []} onChange={(files) => onChange({ ...value, files })} />
         </div>
       )}
     </div>

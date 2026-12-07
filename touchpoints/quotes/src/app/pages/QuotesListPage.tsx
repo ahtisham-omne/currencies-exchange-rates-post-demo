@@ -1130,7 +1130,7 @@ export function QuotesListPage() {
        start, with the rep's reason, and a history entry. */
     if (draft.rateLock && !isBaseCurrency(newQuote.currency ?? BASE_CURRENCY)) {
       const at = now.toISOString();
-      newQuote.rateLock = { locked: true, by: QUOTE_ACTOR, at, reason: draft.rateLock.reason };
+      newQuote.rateLock = { locked: true, by: QUOTE_ACTOR, at, reason: draft.rateLock.reason, ...(draft.rateLock.attachments?.length ? { attachments: draft.rateLock.attachments } : {}) };
       newQuote.rateLockHistory = [{ action: 'locked', by: QUOTE_ACTOR, at, reason: draft.rateLock.reason }];
       newQuote.statusHistory = [
         { timestamp: at, label: 'Draft created', detail: 'Quote drafted', tone: 'neutral' },

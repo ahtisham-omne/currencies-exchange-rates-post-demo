@@ -136,6 +136,7 @@ import {
   setPOAdjustments,
   recalcPOTotals,
   setPOCurrency,
+  setPORateLock,
   describeRateChange,
   poRateFields,
 } from "./poStore";
@@ -4938,11 +4939,13 @@ export default function PurchaseOrderDraft() {
 
   /* Order Summary's currency and rate (spec 4.3): goes through guardEdit
      like every other edit, and is recorded for the version history. */
-  const handleCurrencyChange = ({ next, subject }: POCurrencyChange) => {
+  const handleCurrencyChange = ({ next, subject, lock }: POCurrencyChange) => {
     const detail = describeRateChange(poRateFields(po), next);
     guardEdit(
       () => {
         setPOCurrency(po.id, next);
+        // Locked or unlocked in the same Save: after the change, so the lock holds the new rate.
+        if (lock) setPORateLock(po.id, lock);
         if (subject === "Currency") {
           toast.success(`PO converted to ${next.currency}`, { description: detail, style: { fontFamily: FONT } });
         }

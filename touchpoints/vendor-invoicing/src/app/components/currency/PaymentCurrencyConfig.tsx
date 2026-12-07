@@ -22,6 +22,7 @@ import { AmountBox, LockedCurrency, Section, VarianceCard, baseRate } from './In
 import { CurrencyBlock, PAYMENT_FX_VARIANCE_TITLE, type CurrencyBlockRow } from './CurrencyBlock';
 import { PayFromAccountPicker } from './PayFromAccountPicker';
 import { BankRateBreakdown, BankRateField, SameCurrencyNote, bankRateFigures, parseRateInput, rateInputText } from './BankRateField';
+import { RateAttachments, type RateAttachment } from './RateAttachments';
 
 /* ── A payment's currency: the currency block and Currency Configuration ──
  * The payment counterpart of the invoice's (InvoiceCurrencyConfig), in the
@@ -43,9 +44,12 @@ import { BankRateBreakdown, BankRateField, SameCurrencyNote, bankRateFigures, pa
  *    configuration is read-only once the payment posts.
  *  - "Currency gain or loss": what A/P carried at the invoice rates against
  *    what paying cost. + is a gain, − a loss.
- * In Record Payment the dialog edits the account and the bank's rate (Save
- * writes them back). On a saved payment it is read-only. A payment of
- * base-currency invoices converts nothing. */
+ * In Record Payment the dialog edits the account, the bank's rate, the bank
+ * fees and the proof (Save writes them back). The payment form keeps its
+ * original layout (Mahreen, 7 Dec 2026): everything about the currency is
+ * here, and Record Payment opens this dialog when something here is
+ * missing. On a saved payment it is read-only. A payment of base-currency
+ * invoices converts nothing. */
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -164,6 +168,10 @@ export interface PaymentCurrencyChoice {
   /** From an account in another currency: the bank's rate as typed, in the
    *  account's currency per one unit; null keeps our rate. */
   bankRate: string | null;
+  /** Bank fees as typed, in the account's currency (optional). */
+  fees?: string;
+  /** Proof of the bank's rate, such as the bank advice (optional). */
+  proof?: RateAttachment[];
 }
 
 export interface PaymentCurrencyConfigDialogProps {
@@ -224,10 +232,14 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
 
   const [accountId, setAccountId] = React.useState(value.accountId);
   const [bankRate, setBankRate] = React.useState<string | null>(value.bankRate);
+  const [fees, setFees] = React.useState(value.fees ?? '');
+  const [proof, setProof] = React.useState<RateAttachment[]>(value.proof ?? []);
   React.useEffect(() => {
     if (!open) return;
     setAccountId(value.accountId);
     setBankRate(value.bankRate);
+    setFees(value.fees ?? '');
+    setProof(value.proof ?? []);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const base = isBaseCurrency(currency);
@@ -241,16 +253,25 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
   const ourRate = converts ? accountDayRateOn(currency, accountCurrency, paymentDate) : dayRate;
   const rateText = bankRate ?? rateInputText(ourRate);
   const typedRate = parseRateInput(rateText);
+  const feesAmount = (() => {
+    const n = Number(fees);
+    return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0;
+  })();
   const entered = bankRate != null && bankRate !== rateInputText(ourRate);
   const figures = converts
-    ? bankRateFigures({ currency, accountCurrency, lines, credits, cash: vendorReceives, dayRate, bankRate: typedRate, paymentDate })
+    ? bankRateFigures({ currency, accountCurrency, lines, credits, cash: vendorReceives, dayRate, bankRate: typedRate, paymentDate, fees: feesAmount })
     : null;
   const cost = base ? round2(vendorReceives) : figures ? figures.cost : toBase(vendorReceives, dayRate);
   // A prepayment settles no invoice yet: it is booked at what it cost, so it has no FX variance.
   const fx = base || lines.length === 0 ? null : realizedFxOf(lines, credits, cost);
   const review = converts && entered && bankRateNeedsReview(typedRate, ourRate, allowedPct);
   const blocked = review && !canRecordPastAllowed && !readOnly;
-  const dirty = !readOnly && (accountId !== value.accountId || (bankRate ?? null) !== (value.bankRate ?? null));
+  const dirty =
+    !readOnly &&
+    (accountId !== value.accountId ||
+      (bankRate ?? null) !== (value.bankRate ?? null) ||
+      fees !== (value.fees ?? '') ||
+      proof !== (value.proof ?? []));
   const canSave = dirty && !blocked && !!account && !payFromBlockReason(accountCurrency, currency) && (!converts || typedRate != null);
 
   const save = () => {
@@ -259,13 +280,15 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
       return;
     }
     if (!canSave) return;
-    onSave?.({ accountId, bankRate: converts && entered ? bankRate : null });
+    onSave?.({ accountId, bankRate: converts && entered ? bankRate : null, fees: converts ? fees : '', proof: converts ? proof : [] });
     onOpenChange(false);
   };
   const reset = () => {
     const def = eligible.find((a) => a.currency === youPayIn) ?? eligible.find((a) => isBaseCurrency(a.currency));
     if (def) setAccountId(def.id);
     setBankRate(null);
+    setFees('');
+    setProof([]);
   };
 
   // The configuration is read-only once the payment posts; the rate itself
@@ -346,8 +369,11 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
                   readOnly={readOnly}
                   paymentDate={paymentDate}
                   amount={vendorReceives}
+                  fees={fees}
+                  onFeesChange={readOnly ? undefined : setFees}
                 />
                 {figures && <BankRateBreakdown currency={currency} accountCurrency={accountCurrency} figures={figures} />}
+                {!readOnly && <RateAttachments hint="Such as the bank advice." files={proof} onChange={setProof} />}
               </div>
             </>
           )}

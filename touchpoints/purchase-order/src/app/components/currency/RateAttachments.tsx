@@ -1,13 +1,14 @@
 import * as React from "react";
-import { Paperclip, X } from "lucide-react";
+import { Paperclip, Upload, X } from "lucide-react";
 
-/* ── Attachments for Change rate (Mahad, 2 Dec 2026) ──────────────────
- * Optional proof for a PO's changed rate: the other rate type or a rate
- * entered by hand. Ported from Partners' Attachments section
- * (CreatePartnerStep2 AttachmentsSection), then made compact (7 Dec 2026,
- * round 2): an "Attach file (optional)" link button and the files as small
- * removable chips. Controlled, so the dialog saves the files with the
- * change. */
+/* ── Supporting Documents for a rate (7 Dec 2026, Mahreen) ─────────────
+ * One look for every rate's proof, in every module: the Dispute card's
+ * Supporting Documents (customer invoicing), a small label, the dashed
+ * drop zone ("Click to upload or drag and drop") and the files as
+ * removable chips under it. Changing a rate and locking a rate each keep
+ * their own reason and their own documents (7 Dec 2026), so a dialog
+ * renders this once per reason. Controlled, so the dialog saves the files
+ * with the change. */
 
 export interface RateAttachment {
   id: string;
@@ -24,36 +25,48 @@ const formatFileSize = (bytes: number) => {
 };
 
 /** A file as a small chip: paperclip, name, size; removable when given
- *  onRemove (7 Dec 2026, round 2). */
+ *  onRemove. */
 export function AttachmentChip({ name, size, onRemove }: { name: string; size?: string; onRemove?: () => void }) {
   return (
     <span
-      className="inline-flex items-center gap-1 max-w-[240px] h-6 pl-1.5 pr-1 rounded-md border border-slate-200 bg-white text-[11px] text-slate-700"
+      className="inline-flex items-center gap-1.5 max-w-[240px] px-2 py-1 bg-slate-50 border border-slate-200 rounded-md text-[11px] text-slate-600"
+      style={{ fontWeight: 500 }}
       title={size ? `${name} · ${size}` : name}
     >
-      <Paperclip className="w-3 h-3 text-slate-400 shrink-0" aria-hidden />
-      <span className="truncate" style={{ fontWeight: 500 }}>{name}</span>
-      {size && <span className="text-slate-400 shrink-0">{size}</span>}
-      {onRemove ? (
+      <Paperclip className="w-2.5 h-2.5 text-slate-400 shrink-0" aria-hidden />
+      <span className="truncate">{name}</span>
+      {size && <span className="text-slate-400 shrink-0" style={{ fontWeight: 400 }}>{size}</span>}
+      {onRemove && (
         <button
           type="button"
           onClick={onRemove}
           aria-label={`Remove ${name}`}
-          className="ml-0.5 w-4 h-4 rounded flex items-center justify-center text-slate-400 hover:text-red-500 hover:bg-red-50 cursor-pointer shrink-0"
+          className="ml-0.5 p-0.5 rounded-sm text-slate-400 hover:text-red-500 hover:bg-red-50 transition-colors cursor-pointer shrink-0"
         >
-          <X className="w-3 h-3" />
+          <X className="w-2.5 h-2.5" />
         </button>
-      ) : (
-        <span className="w-0.5" />
       )}
     </span>
   );
 }
 
-/** "📎 Attach file (optional)" as a link button, the chosen files as chips
- *  under it (7 Dec 2026, round 2: in place of the dashed drop zone). Same
- *  data as before; dropping files on the button still adds them. */
-export function RateAttachments({ files, onChange }: { files: RateAttachment[]; onChange: (next: RateAttachment[]) => void }) {
+export function RateAttachments({
+  files,
+  onChange,
+  title = "Supporting Documents",
+  hint,
+  compact = false,
+}: {
+  files: RateAttachment[];
+  onChange: (next: RateAttachment[]) => void;
+  /** The label over the drop zone. */
+  title?: string;
+  /** A line under the label, e.g. "Such as the bank advice." */
+  hint?: string;
+  /** A shorter drop zone, for tight cards. */
+  compact?: boolean;
+}) {
+  const [dragActive, setDragActive] = React.useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   const handleFiles = (fileList: FileList | null) => {
@@ -69,6 +82,10 @@ export function RateAttachments({ files, onChange }: { files: RateAttachment[]; 
 
   return (
     <div className="space-y-1.5">
+      <div>
+        <span className="block text-[11px] text-slate-600" style={{ fontWeight: 600 }}>{title}</span>
+        {hint && <span className="block text-[11px] text-slate-400 mt-0.5">{hint}</span>}
+      </div>
       <input
         ref={fileInputRef}
         type="file"
@@ -84,19 +101,32 @@ export function RateAttachments({ files, onChange }: { files: RateAttachment[]; 
       <button
         type="button"
         onClick={() => fileInputRef.current?.click()}
-        onDragOver={(e) => e.preventDefault()}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragActive(true);
+        }}
+        onDragLeave={() => setDragActive(false)}
         onDrop={(e) => {
           e.preventDefault();
+          setDragActive(false);
           handleFiles(e.dataTransfer.files);
         }}
-        className="inline-flex items-center gap-1.5 text-[11.5px] text-primary hover:underline underline-offset-2 cursor-pointer"
-        style={{ fontWeight: 500 }}
+        className={`w-full flex flex-col items-center justify-center gap-1 rounded-lg border border-dashed px-3 ${compact ? "py-2.5" : "py-4"} transition-colors cursor-pointer ${
+          dragActive ? "border-primary bg-primary/[0.04]" : "border-slate-300 bg-white hover:border-primary/50 hover:bg-primary/[0.03]"
+        }`}
       >
-        <Paperclip className="w-3.5 h-3.5" aria-hidden />
-        Attach file <span className="text-slate-400" style={{ fontWeight: 400 }}>(optional)</span>
+        {!compact && (
+          <span className="w-9 h-9 rounded-lg bg-slate-100 flex items-center justify-center">
+            <Upload className="w-4 h-4 text-slate-500" />
+          </span>
+        )}
+        <span className={`text-[11px] text-slate-600 ${compact ? "" : "mt-1"}`} style={{ fontWeight: 500 }}>
+          <span className="text-primary" style={{ fontWeight: 600 }}>Click to upload</span> or drag and drop
+        </span>
+        <span className="text-[10px] text-slate-400">PDF, DOC, XLS, PNG, JPG up to 10MB</span>
       </button>
       {files.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-1.5 pt-0.5">
           {files.map((file) => (
             <AttachmentChip
               key={file.id}

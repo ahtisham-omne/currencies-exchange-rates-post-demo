@@ -363,10 +363,11 @@ export function QuoteDetails({ quoteId: propQuoteId, onBack }: QuoteDetailsProps
   /** Lock (with a reason) or unlock the quote's rate (3 Dec 2026; unlock
    *  needs no reason since 7 Dec): the
    *  record, its history and the status timeline follow. */
-  const applyRateLock = (action: 'locked' | 'unlocked', reason: string) => {
+  const applyRateLock = (action: 'locked' | 'unlocked', reason: string, attachments?: { name: string }[]) => {
     const at = new Date().toISOString();
     const event: QuoteRateLockEvent = { action, by: QUOTE_ACTOR, at, reason };
-    const lock: QuoteRateLock | null = action === 'locked' ? { locked: true, by: QUOTE_ACTOR, at, reason } : null;
+    const lock: QuoteRateLock | null =
+      action === 'locked' ? { locked: true, by: QUOTE_ACTOR, at, reason, ...(attachments?.length ? { attachments } : {}) } : null;
     const history = [...rateLockHistory, event];
     setRateLockState(lock);
     setRateLockHistory(history);
@@ -2894,8 +2895,8 @@ export function QuoteDetails({ quoteId: propQuoteId, onBack }: QuoteDetailsProps
            whatever else about the configuration is read-only. */
         canLock={!isFullyReadOnly}
         converted={quoteStatus === 'converted'}
-        onRateLock={(action, reason) => {
-          applyRateLock(action, reason);
+        onRateLock={(action, reason, attachments) => {
+          applyRateLock(action, reason, attachments);
           toast.success(action === 'locked' ? 'Rate locked' : 'Rate unlocked', { position: 'top-right' });
         }}
         quoteDay={quoteDay}

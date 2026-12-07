@@ -3119,7 +3119,7 @@ export function SOList() {
           salesRep: primaryRep?.name ?? "",
           salesReps: payload.salesReps,
           /* "Lock rate" on the create screen (3 Dec 2026). */
-          ...(payload.rateLock && { rateLock: { locked: true, by: SO_ACTOR, at: new Date().toISOString(), reason: payload.rateLock.reason } }),
+          ...(payload.rateLock && { rateLock: { locked: true, by: SO_ACTOR, at: new Date().toISOString(), reason: payload.rateLock.reason, ...(payload.rateLock.attachments?.length ? { attachments: payload.rateLock.attachments } : {}) } }),
           lines: payload.lineItems.map(li => ({ id: "", itemCode: li.itemCode, itemName: li.itemName, itemType: li.itemType, warehouse: "Main Warehouse", orderedQty: li.qty, allocatedQty: 0, pickedQty: 0, shippedQty: 0, deliveredQty: 0, unitPrice: li.unitPrice, priceSource: li.priceSource, uom: li.uom, taxRate: 0.08, allocations: [], cancelled: false, cancelledQty: 0, readyToPick: false })),
         });
         /* Partner create toast: "<Entity> <name> created successfully". */

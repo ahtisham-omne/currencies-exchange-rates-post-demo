@@ -7,6 +7,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/app/components/ui/too
 import { Switch } from "@/app/components/ui/switch";
 import { formatRate, formatRateDate, moneyPrefix } from "@/app/currency/money";
 import { BASE_CURRENCY } from "@/app/currency/currencies";
+import { RateAttachments, type RateAttachment } from "./RateAttachments";
 
 /* ── Locking a quote's rate (product owner's feedback, 3 Dec 2026;
  * Mahreen's copy and controls, 7 Dec 2026) ──
@@ -156,6 +157,9 @@ export const LOCK_RATE_UNLOCKING = "Unlocking: the sales order and its invoices 
 export interface DraftRateLock {
   lock: boolean;
   reason: string;
+  /** The lock's own Supporting Documents (7 Dec 2026), apart from a rate
+   *  change's. */
+  files?: RateAttachment[];
 }
 
 /** The rate a lock keeps: the quote's rate, its label ("Daily market rate",
@@ -334,6 +338,7 @@ export function LockRateField({
               </p>
             )}
           </div>
+          <RateAttachments files={value.files ?? []} onChange={(files) => onChange({ ...value, files })} />
         </div>
       )}
     </div>

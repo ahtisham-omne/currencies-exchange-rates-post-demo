@@ -612,7 +612,7 @@ export function QuoteCurrencyConfigDialog({
   canLock?: boolean;
   /** The quote became a sales order: the lock is read-only. */
   converted?: boolean;
-  onRateLock?: (action: "locked" | "unlocked", reason: string) => void;
+  onRateLock?: (action: "locked" | "unlocked", reason: string, attachments?: { name: string; size: string; type: string }[]) => void;
   quoteDay?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -715,27 +715,34 @@ export function QuoteCurrencyConfigDialog({
     setType(c === "company" ? COMPANY_RATE_TYPE : OTHER_RATE_TYPE);
   };
   /* The lock can change until the quote becomes a sales order, whatever
-     else is read-only; not alongside unsaved currency or rate changes. */
-  const lockEditable = !fx.isBase && !converted && !!canLock && !!onRateLock;
+     else is read-only. Never disabled by what else is picked here (Mahreen,
+     7 Dec 2026): a currency or rate change saves with it, then the lock. */
+  const lockEditable = foreign && !converted && !!canLock && !!onRateLock;
   const lockChanged = lockEditable && lockDraft.lock !== !!rateLock;
-  const canSave = lockChanged || (dirty && (!needsReason || reason.trim() !== "") && (!entered || typedRate != null));
+  const changeValid = (!needsReason || reason.trim() !== "") && (!entered || typedRate != null);
+  const canSave = canEdit && dirty ? changeValid : lockChanged;
+  // Locked or unlocked with its own reason and documents, after any change.
+  const applyLock = () => {
+    if (!lockChanged || !onRateLock) return;
+    const files = lockDraft.lock ? (lockDraft.files ?? []).map(({ name, size, type: t }) => ({ name, size, type: t })) : [];
+    onRateLock(lockDraft.lock ? "locked" : "unlocked", lockDraft.lock ? lockDraft.reason.trim() : "", files.length ? files : undefined);
+  };
 
   const finish = (next: QuoteCurrencyChoice, subject: string) => {
     onChange({ next, subject });
+    applyLock();
     onOpenChange(false);
   };
 
   const save = () => {
-    // Lock or unlock first: ticking needs a reason (whitespace counts as
-    // none), unticking doesn't and records none.
-    if (lockChanged && onRateLock) {
-      if (lockDraft.lock && lockDraft.reason.trim() === "") {
-        setLockErrors(true);
-        return;
-      }
-      onRateLock(lockDraft.lock ? "locked" : "unlocked", lockDraft.lock ? lockDraft.reason.trim() : "");
+    // Ticking needs a reason (whitespace counts as none), unticking
+    // doesn't and records none.
+    if (lockChanged && lockDraft.lock && lockDraft.reason.trim() === "") {
+      setLockErrors(true);
+      return;
     }
     if (!canEdit || !dirty) {
+      applyLock();
       onOpenChange(false);
       return;
     }
@@ -774,7 +781,7 @@ export function QuoteCurrencyConfigDialog({
   const readOnly = !canEdit;
   /* A locked rate (3 Dec 2026) can't change, nor the currency, until it is
      unlocked. */
-  const rateFrozen = !!rateLock || lockDraft.lock;
+  const rateFrozen = !!rateLock && lockDraft.lock;
   const source = rateEdited
     ? "Entered on this quote"
     : type === "mid"
@@ -959,7 +966,7 @@ export function QuoteCurrencyConfigDialog({
                 with a history entry. A locked rate passes on to the order.
                 Polish (7 Dec, round 2): the rate it locks, the locked summary
                 inline, no "Rate locked" tag in the dialog. */}
-            {!fx.isBase && (
+            {foreign && (
               <section className="space-y-1.5">
                 <div className="rounded-lg border border-slate-200 bg-white px-3 py-2.5 space-y-2">
                   <LockRateField
@@ -970,8 +977,8 @@ export function QuoteCurrencyConfigDialog({
                       if (!next.lock) setLockErrors(false);
                     }}
                     savedLock={rateLock}
-                    rate={{ currency: fx.currency, rate: fx.rate, label: rateLabel(fx.rateType, savedEntered), date: fx.rateDate }}
-                    disabled={!lockEditable || (dirty && !rateLock && !lockDraft.lock)}
+                    rate={{ currency, rate, label: rateLabel(type, entered), date: fx.rateDate }}
+                    disabled={!lockEditable}
                     showErrors={lockErrors}
                     idSuffix="-config"
                     note={
@@ -983,8 +990,6 @@ export function QuoteCurrencyConfigDialog({
                         </p>
                       ) : !lockEditable ? (
                         <p className="mt-1 text-[11.5px] text-slate-500">This quote can't be changed now, so its rate lock can't change.</p>
-                      ) : dirty && !rateLock && !lockDraft.lock ? (
-                        <p className="mt-1 text-[11.5px] text-slate-500">Save your changes first, then lock the rate.</p>
                       ) : undefined
                     }
                   />

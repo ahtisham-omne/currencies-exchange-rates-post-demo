@@ -107,23 +107,11 @@ import {
   type SettledLine,
 } from '@/app/currency/paymentRules';
 import { useApPermissions, useApSettings } from '@/app/hooks/useApSettings';
-import {
-  BankRateBreakdown,
-  BankRateField,
-  SameCurrencyNote,
-  bankRateFigures,
-  parseRateInput,
-  rateInputText,
-  type BankRateCheck,
-  sharedPoLock,
-} from '@/app/components/currency/BankRateField';
+import { parseRateInput, rateInputText, type BankRateCheck } from '@/app/components/currency/BankRateField';
 import { bankFeeLines } from '@/app/currency/paymentRules';
 import { PaymentCurrencyBlock, PaymentCurrencyConfigDialog } from '@/app/components/currency/PaymentCurrencyConfig';
 import { PAYMENT_FX_VARIANCE_TITLE } from '@/app/components/currency/CurrencyBlock';
-import { PayFromAccountPicker } from '@/app/components/currency/PayFromAccountPicker';
-import { RateAttachments, type RateAttachment } from '@/app/components/currency/RateAttachments';
-import { payFromBlockReason as payFromBlockReasonFor } from '@/app/currency/paymentRules';
-import { sortPayFromAccounts } from '@/app/currency/payFrom';
+import type { RateAttachment } from '@/app/components/currency/RateAttachments';
 import { CurrencyHeaderControls } from '@/app/components/currency/CurrencyHeaderControls';
 import type { DocView } from '@/app/components/currency/docCurrencyContext';
 import { Money } from '@/app/components/currency/Money';
@@ -3941,128 +3929,12 @@ export function RecordPaymentFlow({
                     <p className="text-[11px] text-slate-400 mt-1">System-generated, unique per record.</p>
                   </div>
                 </div>
-                {/* Pay From, then the rate (2 Dec 2026, Vendor payments 8–20;
-                    Nophil, 25 Nov; it was Mahreen's 7a–7d of 27 Nov), after
-                    the vendor is chosen. The vendor always receives the
-                    invoices' currency. Pay From is a dropdown of the accounts
-                    with their currency pills, the vendor's own tagged
-                    "Vendor default". From an account in the invoices'
-                    currency: "Same currency as the invoice. No conversion
-                    needed." From another: one field, the bank's rate,
-                    filled in with today's daily market rate (the direct pair
-                    from a third currency, 1 USD = C$1.3935), optional proof,
-                    and the currency gain or loss it makes. A base-currency
-                    invoice converts nothing, so it shows none of this. */}
-                {(() => {
-                  const v = mode === 'prepay' ? prepayVendor : activePayVendor;
-                  if (!v || isBaseCurrency(settledCurrencyFor(v))) return null;
-                  const cur = settledCurrencyFor(v);
-                  const acct = accountFor(v);
-                  const accCur = payCurrencyFor(v);
-                  const converts = convertsFor(v);
-                  const wantCur = payInWantFor(v);
-                  // The vendor's own account: its primary method's, in the
-                  // currency its invoices' POs ask to pay in.
-                  const vendorDefaultId = isMultiVendorPay
-                    ? defaultCfgFor(v).bankAccount
-                    : (() => {
-                        const pm = vendorMethods.find((m) => m.isPrimary) ?? vendorMethods[0];
-                        return deriveAccountId(pm?.type, pm?.bankName, cur, wantCur, payFromWantFor(v));
-                      })();
-                  const accounts = sortPayFromAccounts(
-                    PAY_FROM_ACCOUNTS.filter((a) => !payFromBlockReasonFor(a.currency, cur)),
-                    cur,
-                  );
-                  const pickAccount = (id: string) => {
-                    if (!isMultiVendorPay) return onAccountApply(id);
-                    // Two-way link (Eli 9/8): the account re-derives the vendor's method.
-                    const derived = deriveMethodFromAccount(id, vendorPaymentMethods(v));
-                    setVendorPayCfg((prev) => ({ ...prev, [v]: { methodId: derived?.id ?? cfgFor(v).methodId, bankAccount: id } }));
-                  };
-                  // A settled invoice had a prepayment applied: its part keeps that rate.
-                  const prepaidNote =
-                    mode === 'pay' &&
-                    (() => {
-                      const row = selectedRows.find((r) => r.vendor === v);
-                      return !!row && vendorMath(row).selectedInvs.some((inv) => (inv.appliedPrepayments ?? []).length > 0);
-                    })();
-                  return (
-                    <div className="space-y-3">
-                      <div className="grid grid-cols-2 gap-4 items-start">
-                        <div>
-                          <Label className="text-xs sm:text-[13px] text-foreground" style={{ fontWeight: 500 }}>Pay From<span className="text-red-500">*</span></Label>
-                          <div className="mt-1">
-                            <PayFromAccountPicker
-                              value={acct?.id ?? ''}
-                              accounts={accounts}
-                              onChange={pickAccount}
-                              documentCurrency={cur}
-                              defaultId={vendorDefaultId}
-                              ariaLabel="Pay from"
-                            />
-                          </div>
-                          <p className="text-[11px] text-slate-400 mt-1 truncate">
-                            {wantCur !== BASE_CURRENCY && acct?.currency === wantCur
-                              ? `The PO says You pay in ${wantCur}. Any account can pay.`
-                              : `${cur} accounts are listed first. Any account can pay.`}
-                          </p>
-                        </div>
-                        {converts ? (
-                          <BankRateField
-                            label="Bank's Rate"
-                            currency={cur}
-                            accountCurrency={accCur}
-                            value={bankRateTextFor(v)}
-                            onChange={(t) => setBankRateFor(v, t)}
-                            ourRate={ourRateFor(v)}
-                            check={bankRateCheckFor(v)}
-                            allowedPct={apSettings.allowedDifferencePct}
-                            paymentDate={paymentDate}
-                            amount={cashFor(v)}
-                            fees={bankFeesTextFor(v)}
-                            onFeesChange={(t) => setBankFeesFor(v, t)}
-                          />
-                        ) : (
-                          <SameCurrencyNote className="sm:mt-6" />
-                        )}
-                      </div>
-                      {converts && (
-                        <div className="grid grid-cols-2 gap-4 items-start">
-                          <RateAttachments
-                            title="Attach proof"
-                            hint="Such as the bank advice."
-                            files={rateProofFor(v)}
-                            onChange={(files) => setRateProofByVendor((prev) => ({ ...prev, [v]: files }))}
-                          />
-                          <BankRateBreakdown
-                            currency={cur}
-                            accountCurrency={accCur}
-                            prepaidNote={prepaidNote}
-                            poLock={
-                              mode === 'pay'
-                                ? (() => {
-                                    const row = selectedRows.find((r) => r.vendor === v);
-                                    return row ? sharedPoLock(vendorMath(row).selectedInvs) : null;
-                                  })()
-                                : null
-                            }
-                            figures={bankRateFigures({
-                              currency: cur,
-                              accountCurrency: accCur,
-                              lines: mode === 'pay' ? settledLinesFor(v) : [],
-                              credits: mode === 'pay' ? creditsUsedFor(v) : [],
-                              cash: cashFor(v),
-                              dayRate: dayRateFor(v),
-                              bankRate: bankRateFor(v),
-                              paymentDate,
-                              fees: bankFeesFor(v),
-                            })}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  );
-                })()}
+                {/* The payment form keeps its original layout (Mahreen, 7 Dec
+                    2026): the pay-from account, the bank's rate, bank fees
+                    and the proof live in Currency configuration (the
+                    Currency information card's Configure currency), and
+                    Record Payment opens it when something there is
+                    missing. */}
                 {/* Row 2: Reference no | (pay: Memo line · prepay: Prepayment amount).
                     Pre-invoice prepay pairs the memo line with the reference
                     like the pay flow (user 11/3); its per-pre-invoice amounts
@@ -7818,8 +7690,15 @@ export function RecordPaymentFlow({
                       {
                         const vs = mode === 'prepay' ? [prepayVendor] : selectedRows.map((r) => r.vendor);
                         // The bank's rate is required where the bank converts (27 Nov 2026).
+                        // Currency configuration holds it (Mahreen, 7 Dec
+                        // 2026), so Record Payment opens it there for you.
+                        const openCurrencyFor = (v: string) => {
+                          if (isMultiVendorPay) setActiveVendorTab(v);
+                          setCurrencyConfigOpen(true);
+                        };
                         const noRateV = vs.find((v) => convertsFor(v) && bankRateFor(v) == null);
                         if (noRateV) {
+                          openCurrencyFor(noRateV);
                           toast.error('Enter the bank’s rate', {
                             description: `${noRateV}: enter the exchange rate the bank gave you.`,
                           });
@@ -7827,6 +7706,7 @@ export function RecordPaymentFlow({
                         }
                         const blockedV = vs.find((v) => bankRateCheckFor(v) === 'blocked');
                         if (blockedV) {
+                          openCurrencyFor(blockedV);
                           toast.error('The bank’s rate needs someone who can change a payment’s rate', {
                             description: `${blockedV}: ${pairRateText(settledCurrencyFor(blockedV), payCurrencyFor(blockedV), bankRateFor(blockedV) ?? ourRateFor(blockedV))} is more than ${apSettings.allowedDifferencePct}% from the ${paymentDate} daily market rate. Check the bank’s rate, or ask someone allowed in Settings, Permissions.`,
                           });
@@ -8508,7 +8388,7 @@ export function RecordPaymentFlow({
             // Only the accounts that can pay: in the invoices' currency or
             // the base (Currency Touchpoints Map; the dialog leaves out the rest).
             accounts={PAY_FROM_ACCOUNTS}
-            value={{ accountId: current?.id ?? '', bankRate: bankEnteredFor(v) ? bankRateTextFor(v) : null }}
+            value={{ accountId: current?.id ?? '', bankRate: bankEnteredFor(v) ? bankRateTextFor(v) : null, fees: bankFeesTextFor(v), proof: rateProofFor(v) }}
             youPayIn={payInWantFor(v)}
             paymentDate={paymentDate}
             dayRate={dayRateFor(v)}
@@ -8531,6 +8411,8 @@ export function RecordPaymentFlow({
                 delete rest[k];
                 return next.bankRate != null ? { ...rest, [k]: next.bankRate } : rest;
               });
+              setBankFeesByVendor((prev) => ({ ...prev, [`${v}|${nextCur}`]: next.fees ?? '' }));
+              setRateProofByVendor((prev) => ({ ...prev, [v]: next.proof ?? [] }));
             }}
           />
         );

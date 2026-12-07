@@ -567,7 +567,7 @@ export function SOCurrencyConfigDialog({
      rate can't change: unlock it first. */
   const savedLocked = soRateIsLocked(so);
   const postedInvoice = firstPostedInvoice(so);
-  const lockEditable = !fx.isBase && !postedInvoice && so.status !== "Cancelled" && so.status !== "Archived";
+  const lockOpen = !postedInvoice && so.status !== "Cancelled" && so.status !== "Archived";
   const [lockOn, setLockOn] = React.useState(savedLocked);
   const [lockReason, setLockReason] = React.useState("");
   /* Saving a lock change with no reason: "Enter a reason." under the field. */
@@ -575,7 +575,7 @@ export function SOCurrencyConfigDialog({
   const [lockFiles, setLockFiles] = React.useState<RateAttachment[]>([]);
   /* Locked and staying locked: the rate and the currency are fixed. */
   const rateHeld = savedLocked && lockOn;
-  const currencyFixed = readOnly || !!fromQuote || savedLocked;
+  const currencyFixed = readOnly || !!fromQuote || rateHeld;
 
   const [currency, setCurrency] = React.useState(fx.currency);
   const [accountId, setAccountId] = React.useState(savedAccount);
@@ -664,7 +664,11 @@ export function SOCurrencyConfigDialog({
     setRateText(null);
     setType(c === "company" ? COMPANY_RATE_TYPE : OTHER_RATE_TYPE);
   };
-  const lockDirty = lockEditable && sameCurrency && lockOn !== savedLocked;
+  /* Never disabled by what else is picked here (Mahreen, 7 Dec 2026): a
+     currency, account or rate change saves with it, and the lock then holds
+     the new rate. Only a posted invoice ends it. */
+  const lockEditable = foreign && lockOpen;
+  const lockDirty = lockEditable && lockOn !== savedLocked;
   const canSave =
     (dirty || lockDirty) &&
     (!dirty || ((!needsReason || reason.trim() !== "") && (!entered || typedRate != null) && !pastBlock));
@@ -955,7 +959,7 @@ export function SOCurrencyConfigDialog({
                 first invoice posts; read-only after, with the summary. No
                 "Rate locked" tag beside the title here: the checkbox and the
                 summary say it. */}
-            {!fx.isBase && sameCurrency && (
+            {foreign && (
               <section className="space-y-1.5">
                 <p className="text-[12px] text-slate-700" style={{ fontWeight: 600 }}>Rate lock</p>
                 <label
@@ -1025,7 +1029,7 @@ export function SOCurrencyConfigDialog({
                             <p id={`${lockReasonId}-error`} className="mt-1 text-[11px] text-red-600">{LOCK_REASON_MISSING}</p>
                           )}
                         </div>
-                        <RateAttachments compact files={lockFiles} onChange={setLockFiles} />
+                        <RateAttachments files={lockFiles} onChange={setLockFiles} />
                       </>
                     )}
                   </>
