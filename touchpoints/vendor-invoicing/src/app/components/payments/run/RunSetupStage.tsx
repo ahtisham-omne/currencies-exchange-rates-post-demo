@@ -39,7 +39,7 @@ import {
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/app/components/ui/hover-card';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/app/components/ui/tooltip';
 import { AGING_BUCKETS, OVERDUE_BUCKET_LABELS, localTodayIso, overdueDaysOf, overdueLabel } from '@/app/lib/dueBucket';
-import { VendorCell, highlightText, highlightAmount, renderType, TodayBaseCell, TODAY_BASE_TOOLTIP, todayBaseText } from '@/app/components/InvoiceDataTable';
+import { VendorCell, highlightText, highlightAmount, renderType, TodayBaseCell, AMOUNT_DUE_BASE_LABEL, AMOUNT_DUE_BASE_TOOLTIP, todayBaseText } from '@/app/components/InvoiceDataTable';
 import { rowMatchesColumns } from '@/app/components/data-table/tableSearch';
 import { DateCalendar } from '@/app/components/ui/date-picker';
 import { DateRangePanel } from '@/app/components/data-table/DateRangePanel';
@@ -266,7 +266,7 @@ const DUE_PRESETS = [7, 14, 30, 60, 90] as const;
 // between scrolls horizontally.
 // Currency sits beside Amount Due (Currency & Exchange Rates): the flag
 // and code say what the figure next to it is in.
-// Amount Due (PKR), the base-currency estimate at today's rate, sits before
+// Base equivalent, the base-currency estimate at today's rate, sits before
 // them (25 Nov 2026, Nophil item 8): Amount Due stays the real amount.
 const STEP1_COLUMN_ORDER = ['invoice', 'type', 'vendor', 'invoiceDate', 'dueDate', 'discount', 'amountDueBase', 'currency', 'amount'];
 
@@ -491,8 +491,8 @@ export function RunSetupStage({
     // today's rate, marked ≈; hide it from the header menu.
     {
       key: 'amountDueBase',
-      label: `Amount Due (${BASE_CURRENCY})`,
-      tooltip: TODAY_BASE_TOOLTIP,
+      label: AMOUNT_DUE_BASE_LABEL,
+      tooltip: AMOUNT_DUE_BASE_TOOLTIP,
       minWidth: 140,
       defaultWidth: 180,
       align: 'right',
