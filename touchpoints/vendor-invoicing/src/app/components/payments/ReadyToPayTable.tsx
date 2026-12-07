@@ -85,7 +85,7 @@ const READY_COLUMN_CATALOG: { key: string; label: string }[] = [
   { key: 'outstandingBalance', label: 'Amount Due' },
   // The base-currency estimate of what's due, beside the real amount due
   // (25 Nov 2026, Nophil item 8). Visible by default.
-  { key: 'amountDueBase', label: `Amount Due (${BASE_CURRENCY})` },
+  { key: 'amountDueBase', label: 'Base equivalent' },
   { key: 'apAccount', label: 'A/P Account' },
   { key: 'description', label: 'Description' },
   { key: 'updatedBy', label: 'Last Updated By' },

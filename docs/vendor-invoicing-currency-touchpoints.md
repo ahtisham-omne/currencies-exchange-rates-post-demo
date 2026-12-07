@@ -586,3 +586,14 @@ amount is a loss, so it costs you more."
 - Vendor payment ("the invoice", "payment"): the payment's currency gain or
   loss in Currency information (now an info icon, the rates stay on the
   amount's hover) and Record Payment's FX Variance column header.
+
+## Vendor payments: Base equivalent on Invoices to Pay (7 Dec 2026)
+
+The pay queue (Vendor Payments › Invoices to Pay) and a payment run's
+invoice step name their base column "Base equivalent", as every other
+module's list does ("Amount Due (PKR)" until now), with the tooltip "The
+amount due in your base currency at today's rate, so you can compare and
+add up rows in different currencies. The amount it's paid at can differ."
+Amount Due reads plainly in the invoice's currency; the exchange icon and
+converter card are on Base equivalent only. Payment History already had
+its Base equivalent column.

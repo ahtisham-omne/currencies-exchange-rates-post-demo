@@ -1620,6 +1620,11 @@ export const INVOICE_AMOUNT_TOOLTIP =
 /** Header tooltip for the base-currency estimate beside it (Nophil item 8). */
 export const TODAY_BASE_TOOLTIP = "An estimate in your base currency at today's rate. The amount the invoice is paid at can differ.";
 
+/** The pay queue's base column, named as in every other module's list
+ *  (7 Dec 2026: "Amount Due (PKR)" became "Base equivalent"). */
+export const AMOUNT_DUE_BASE_LABEL = 'Base equivalent';
+export const AMOUNT_DUE_BASE_TOOLTIP = "The amount due in your base currency at today's rate, so you can compare and add up rows in different currencies. The amount it's paid at can differ.";
+
 /** An invoice amount in the base currency at today's rate (25 Nov 2026,
  *  Nophil item 8): an estimate beside the invoice's own amount, never in
  *  place of it, with the exchange icon, in black like every converted
@@ -2074,9 +2079,9 @@ export const INVOICE_COLUMNS: ColumnDef<Invoice>[] = [
           // heavier font for money columns, design feedback 7/13/26).
           style={{ fontWeight: 400, color: row.outstandingBalance > 0 ? palette.slate[900] : palette.slate[400] }}
         >
-          <Money value={row.outstandingBalance} currency={row.currency} fx={invoiceFx(row)}>
-            {highlightAmount(formatMoney(row.outstandingBalance, row.currency), searchQuery)}
-          </Money>
+          {/* Plain in the invoice's own currency, as Amount; the converter
+              card sits on Base equivalent beside it (7 Dec 2026). */}
+          <span className="tabular-nums">{highlightAmount(formatMoney(row.outstandingBalance, row.currency), searchQuery)}</span>
         </span>
       </AmountWithPrepaidNote>
     ),
@@ -2085,8 +2090,8 @@ export const INVOICE_COLUMNS: ColumnDef<Invoice>[] = [
   // beside Amount Due on the pay queue: today's rate, marked ≈.
   {
     key: 'amountDueBase',
-    label: `Amount Due (${BASE_CURRENCY})`,
-    tooltip: TODAY_BASE_TOOLTIP,
+    label: AMOUNT_DUE_BASE_LABEL,
+    tooltip: AMOUNT_DUE_BASE_TOOLTIP,
     minWidth: 140,
     defaultWidth: 180,
     sortable: true,
