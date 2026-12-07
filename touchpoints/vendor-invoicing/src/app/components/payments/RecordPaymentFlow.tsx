@@ -119,6 +119,7 @@ import {
 } from '@/app/components/currency/BankRateField';
 import { bankFeeLines } from '@/app/currency/paymentRules';
 import { PaymentCurrencyBlock, PaymentCurrencyConfigDialog } from '@/app/components/currency/PaymentCurrencyConfig';
+import { PAYMENT_FX_VARIANCE_TITLE } from '@/app/components/currency/CurrencyBlock';
 import { PayFromAccountPicker } from '@/app/components/currency/PayFromAccountPicker';
 import { RateAttachments, type RateAttachment } from '@/app/components/currency/RateAttachments';
 import { payFromBlockReason as payFromBlockReasonFor } from '@/app/currency/paymentRules';
@@ -4600,7 +4601,7 @@ export function RecordPaymentFlow({
                                   <FxHeader tip={rowConverts ? `What this part cost in ${BASE_CURRENCY}, at the bank’s rate.` : `Nothing converts from a ${settledCurrencyFor(row.vendor)} account; this part is valued at the payment date’s daily market rate.`}>Paid in {BASE_CURRENCY}</FxHeader>
                                 </th>
                                 <th className="text-right px-3 py-2 text-[11px] text-slate-400 whitespace-nowrap" style={{ fontWeight: 600 }}>
-                                  <FxHeader tip="A/P carried minus what paying cost. + is a gain and posts to FX Gain; − is a loss and posts to FX Loss.">FX Variance</FxHeader>
+                                  <FxHeader tip={PAYMENT_FX_VARIANCE_TITLE}>FX Variance</FxHeader>
                                 </th>
                               </>
                             )}

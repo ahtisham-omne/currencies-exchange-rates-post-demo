@@ -572,3 +572,17 @@ The product owner's feedback on Vendor Invoicing and Vendor Payments. Paths are 
 | Change: a locked PO doesn't change the payment | Built | `BankRateBreakdown` takes `poLock` (`sharedPoLock()` over the settled invoices): rows "PO's locked rate · 1 USD = ₨271.0646" (with "The invoice took PO-9106's locked rate"), "Bank's rate · 1 USD = ₨…", then the currency gain or loss and "A locked PO doesn't change the payment: the bank's rate sets what it costs." On Record Payment and Mark as paid. INV-000222 shows it. |
 | Confirmed: prepayment keeps its rate; part payments each their gain or loss; one bank figure per currency in a run | Kept | |
 | In your notes: pay only from a bank account; the direct rate between the account's and the bill's currency | Kept | |
+
+## FX variance tooltip (Mahreen, 7 Dec 2026)
+
+One sentence pattern, `fxVarianceTip(earlierStep, document)` in
+`components/currency/CurrencyBlock.tsx`: "The difference in {base currency}
+because the exchange rate changed between {earlier step} and this
+{document}. A positive amount is a gain, so it costs you less. A negative
+amount is a loss, so it costs you more."
+- Vendor invoice ("receiving", "invoice"): Currency information's FX variance
+  info icon, and a new info icon on the FX variance footer of Currency
+  configuration's table.
+- Vendor payment ("the invoice", "payment"): the payment's currency gain or
+  loss in Currency information (now an info icon, the rates stay on the
+  amount's hover) and Record Payment's FX Variance column header.

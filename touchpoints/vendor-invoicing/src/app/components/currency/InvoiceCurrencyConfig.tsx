@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { AlertCircle, AlertTriangle, Check, ChevronDown, ChevronRight, Lock, Pencil, RotateCcw, Settings2 } from 'lucide-react';
+import { AlertCircle, AlertTriangle, Check, ChevronDown, ChevronRight, Info, Lock, Pencil, RotateCcw, Settings2 } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/app/components/ui/popover';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/app/components/ui/dialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/app/components/ui/tooltip';
@@ -1178,7 +1178,19 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
                     <tfoot>
                       <tr className="bg-[#FAFBFC] border-t border-[#E8ECF1]">
                         <td colSpan={2} className="px-3 py-2 text-[12px] text-slate-800" style={{ fontWeight: 600 }}>
-                          FX variance
+                          <span className="inline-flex items-center gap-1">
+                            FX variance
+                            <Tooltip delayDuration={200}>
+                              <TooltipTrigger asChild>
+                                <span tabIndex={0} className="inline-flex cursor-help text-slate-400 hover:text-slate-600" aria-label="What is FX variance?">
+                                  <Info className="w-3 h-3" />
+                                </span>
+                              </TooltipTrigger>
+                              <TooltipContent side="top" className="max-w-[260px] text-[11px] z-[300]">
+                                {INVOICE_FX_VARIANCE_TITLE}
+                              </TooltipContent>
+                            </Tooltip>
+                          </span>
                           {/* Its own account, apart from payment gains and losses (3 Dec 2026). */}
                           <span className="block text-[10.5px] text-slate-400" style={{ fontWeight: 400 }}>Posts to {FX_VARIANCE_ACCOUNT_LABEL}</span>
                         </td>

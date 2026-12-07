@@ -5,7 +5,6 @@ import { BASE_CURRENCY, getCurrency, isBaseCurrency } from '@/app/currency/curre
 import { formatMoney, formatRate, formatRateShort, moneyPrefix } from '@/app/currency/money';
 import { RATE_TYPE_LABEL, type RateType } from '@/app/currency/rates';
 import { gainLossOf } from '@/app/currency/fxVariance';
-import { FX_GAIN_LOSS_ACCOUNT_LABEL, FX_VARIANCE_ACCOUNT_LABEL } from '@/app/data/glAccounts';
 import { CurrencyFlag } from './CurrencyChip';
 
 /* ── The currency block (Currency Touchpoints Map, 25 Nov 2026) ─────────
@@ -330,11 +329,14 @@ export function CurrencyBlock({ currency, rateType, rateTip, rateEntered = false
  *  2026, which defaults to the vendor's invoice date). */
 /* The receipt-to-bill difference posts to its own account, apart from a
  * payment's currency gain or loss (3 Dec 2026, as NetSuite and SAP do). */
-export const INVOICE_FX_VARIANCE_TITLE =
-  `The difference between the receiving-day rate and the posting date's rate. Posts to ${FX_VARIANCE_ACCOUNT_LABEL}, not to the payment's currency gain or loss.`;
+/* Mahreen's tooltip, 7 Dec 2026: "The difference in {base currency} because
+ * the exchange rate changed between {earlier step} and this {document}. …" */
+export const fxVarianceTip = (earlierStep: string, document: string) =>
+  `The difference in ${BASE_CURRENCY} because the exchange rate changed between ${earlierStep} and this ${document}. A positive amount is a gain, so it costs you less. A negative amount is a loss, so it costs you more.`;
 
-export const PAYMENT_FX_VARIANCE_TITLE =
-  `What A/P carried at the invoice's rate against what this payment cost in the base currency. Costing less is a gain (+), costing more a loss (−); either posts to ${FX_GAIN_LOSS_ACCOUNT_LABEL}.`;
+export const INVOICE_FX_VARIANCE_TITLE = fxVarianceTip('receiving', 'invoice');
+
+export const PAYMENT_FX_VARIANCE_TITLE = fxVarianceTip('the invoice', 'payment');
 
 /** A small hover-free account line: flag, "1010 · JPMorgan Operating", code. */
 export function AccountName({ label, currency, size = 12 }: { label: string; currency: string; size?: number }) {

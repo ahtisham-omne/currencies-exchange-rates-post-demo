@@ -146,7 +146,8 @@ export function PaymentCurrencyBlock({
               amount: realized,
               // A payment's is its currency gain or loss (2 Dec 2026, Vendor payments 17).
               label: realized > 0.004 ? 'Currency gain' : realized < -0.004 ? 'Currency loss' : 'Currency gain or loss',
-              title: third ? PAYMENT_FX_VARIANCE_TITLE : `${paymentRatesText(lines, rate)}. ${PAYMENT_FX_VARIANCE_TITLE}`,
+              title: third ? undefined : paymentRatesText(lines, rate),
+              tip: PAYMENT_FX_VARIANCE_TITLE,
             }
           : null
       }

@@ -29,7 +29,7 @@ Functional Spec* (Outline); the prototype repo's commit log.
 7. Accounting (R23 to R25)
 8. Copy (R26 to R28)
 9. Still open: don't build (P1, P2, P5, P7)
-10. Feedback of 3 Dec 2026 (R29), lock copy and polish of 7 Dec 2026 (R30, R31)
+10. Feedback of 3 Dec 2026 (R29), lock copy and polish of 7 Dec 2026 (R30, R31), FX variance tooltip (R32)
 
 ## 1. Base currency
 
@@ -889,3 +889,11 @@ same day).** On POs, quotes and sales orders; R30's copy otherwise stays.
   date."). "Enter a reason." shows only after Save or Create is tried.
 - Attachments: an "Attach file (optional)" link with removable chips, not a
   drop zone.
+
+**R32. The FX variance tooltip (Mahreen, 7 Dec 2026).** Wherever an FX
+variance or a payment's currency gain or loss has an info icon: "The
+difference in {base currency} because the exchange rate changed between
+{earlier step} and this {document}. A positive amount is a gain, so it costs
+you less. A negative amount is a loss, so it costs you more." A vendor
+invoice reads "between receiving and this invoice"; a vendor payment
+"between the invoice and this payment". It replaces R24's tooltip.
