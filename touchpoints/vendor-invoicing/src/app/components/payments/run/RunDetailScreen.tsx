@@ -57,7 +57,7 @@ import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/app/components/
 import { MultiSelectFilter } from '@/app/components/data-table/MultiSelectFilter';
 import { groupCurrency, groupKeyOf, lineCurrency, liveLines, type PaymentRun, type PaymentRunLine, type PaymentRunStatus } from '@/app/data/paymentRuns';
 import type { PaymentRunsApi } from '@/app/hooks/usePaymentRuns';
-import { accountTotals, addByCurrency, convertOn, groupAmount, groupCredit, groupFx, groupLines, groupNet, paymentRateOn, runGlRows, runNetByCurrency, type CurrencyAmount } from '@/app/lib/runMath';
+import { accountTotals, addByCurrency, convertOn, groupAmount, groupBankTook, groupConverts, groupCredit, groupFx, groupLines, groupNet, paymentRateOn, runGlRows, type CurrencyAmount } from '@/app/lib/runMath';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/app/components/ui/tooltip';
 import {
   DropdownMenu,
@@ -77,6 +77,8 @@ import { highlightText } from '@/app/components/InvoiceDataTable';
 import { InvoiceReasonDialog } from '@/app/components/InvoiceReasonDialog';
 import { InvoiceTransitionOverlay } from '@/app/components/invoice-details/InvoiceTransitionOverlay';
 import { RunChecksRecordedModal, RunExecuteStage, RunGlSummaryModal, initialExecutePhase, type ExecutePhase } from './RunExecuteStage';
+import { RunFxCell, RunFxSummary, RunGroupCurrencyDialog, RunRateCell } from './RunCurrency';
+import { groupFxOf, runNetAtRunRates } from '@/app/lib/runFx';
 import { ManualCheckModal } from '@/app/components/payments/ManualCheckModal';
 import { ReleaseHoldDialog, type ReleaseHoldResult } from '@/app/components/ReleaseHoldDialog';
 import { FlowStepTabs } from './RunStageRail';
@@ -88,7 +90,7 @@ import { RunIssuesPanel, MoveLineModal } from './RunIssuesPanel';
 import { RUN_CANCEL_OVERRIDE, RUN_HOLD_OVERRIDE } from './runReasonConfigs';
 import { RunStatusPill, DueDatePill, humanDate, openInvoiceTab, exportRunCsv } from './runUi';
 import { BaseMoney, Money } from '@/app/components/currency/Money';
-import { BASE_CURRENCY, getCurrency } from '@/app/currency/currencies';
+import { BASE_CURRENCY, getCurrency, isBaseCurrency } from '@/app/currency/currencies';
 import { formatMoney } from '@/app/currency/money';
 import { toBase } from '@/app/currency/rates';
 import { invoiceFx, toInvoiceBase } from '@/app/currency/invoiceFx';
@@ -404,8 +406,11 @@ export function RunDetailScreen({
   const lines = liveLines(run);
   const totals = useMemo(() => accountTotals(run), [run]);
   // Cash out per currency plus the base total (Currency & Exchange
-  // Rates): each payment at its rate on the payment date.
-  const netItems = useMemo(() => runNetByCurrency(run), [run]);
+  // Rates): each payment at the rate it uses, its bank's rate or the daily
+  // market rate ("PKR at this run's rates", 7 Dec 2026, evening).
+  const netItems = useMemo(() => runNetAtRunRates(run), [run]);
+  // The payment whose Configure currency window is open.
+  const [currencyGroup, setCurrencyGroup] = useState<PaymentRun['groups'][number] | null>(null);
   const vendorCount = new Set(run.groups.map((g) => g.vendor)).size;
   const runPayments = useMemo(() => payments.filter((p) => p.runId === run.id), [payments, run.id]);
   const executed = ['Executed', 'Partially Executed', 'Completed'].includes(run.status);
@@ -1297,6 +1302,7 @@ export function RunDetailScreen({
                     runPayments={runPayments}
                     executed={executed}
                     onViewPayment={onViewPayment}
+                    onConfigureCurrency={setCurrencyGroup}
                     onFlagLine={run.status === 'Pending Approval' ? (id) => setFlagInvoiceId(id) : undefined}
                     onRemoveLine={preExecution && !held ? removeInvoiceFromRun : undefined}
                     onRemoveVendor={preExecution && !held ? removeVendorFromRun : undefined}
@@ -1476,12 +1482,16 @@ export function RunDetailScreen({
               lines={lines}
               totals={totals}
               netItems={netItems}
+              invoices={invoices}
               statusPalette={statusPalette}
               displayStatus={displayStatus}
             />
           </div>
         </div>
       </div>
+
+      {/* One payment's Configure currency window (7 Dec 2026, evening). */}
+      <RunGroupCurrencyDialog run={run} group={currencyGroup} invoices={invoices} runsApi={runsApi} onOpenChange={(o) => { if (!o) setCurrencyGroup(null); }} />
 
       {/* ── Approval decisions — page-level heads-up modals (8/4/26):
           all the review data already lives on this page, so approving
@@ -2150,13 +2160,17 @@ function RunLinkedRecordsTab({
 // menu. Weights stay at 500 or lighter, nothing bold. Detail page
 // ONLY; the authoring modal keeps its card composition.
 // ══════════════════════════════════════════════════════════════════
-type PayTableCol = 'vendor' | 'currency' | 'method' | 'status' | 'payment' | 'net';
+type PayTableCol = 'vendor' | 'currency' | 'method' | 'status' | 'payment' | 'rate' | 'fx' | 'net';
 
 const PAY_COLS: { key: PayTableCol; label: string; alignRight?: boolean; sortable?: boolean; width?: number }[] = [
   { key: 'vendor', label: 'Vendor', sortable: true },
   // The payment's currency in its own column, right after Vendor (24 Nov
   // 2026), not as a tag in the vendor cell: a vendor paid in two reads apart.
-  { key: 'currency', label: 'Currency', sortable: true, width: 264 },
+  { key: 'currency', label: 'Currency', sortable: true, width: 190 },
+  // Each payment's own rate and FX variance, beside its currency (Mahreen,
+  // 7 Dec 2026, evening).
+  { key: 'rate', label: 'Exchange Rate', width: 190 },
+  { key: 'fx', label: 'FX Variance', alignRight: true, sortable: true },
   { key: 'method', label: 'Payment Method', sortable: true },
   { key: 'status', label: 'Status', sortable: true },
   { key: 'payment', label: 'Payment Record' },
@@ -2185,11 +2199,14 @@ function RunPaymentsTable({
   runPayments,
   executed,
   onViewPayment,
+  onConfigureCurrency,
   onFlagLine,
   onRemoveLine,
   onRemoveVendor,
 }: {
   run: PaymentRun;
+  /** Opens a payment's Configure currency window (7 Dec 2026, evening). */
+  onConfigureCurrency: (group: PaymentRun['groups'][number]) => void;
   /** For each invoice line's rate hover (Currency & Exchange Rates). */
   invoices: Invoice[];
   runPayments: Payment[];
@@ -2219,7 +2236,8 @@ function RunPaymentsTable({
   const [colOrder, setColOrder] = useState<PayTableCol[]>(PAY_COLS.map((c) => c.key));
   const dragColRef = useRef<PayTableCol | null>(null);
   const [dragOverCol, setDragOverCol] = useState<PayTableCol | null>(null);
-  const visibleCols = colOrder.filter((k) => (executed ? true : k !== 'status'));
+  // Status and Payment Record have nothing to say before the run is sent.
+  const visibleCols = colOrder.filter((k) => (executed ? true : k !== 'status' && k !== 'payment'));
 
   const invoiceById = useMemo(() => new Map(invoices.map((inv) => [inv.id, inv])), [invoices]);
   const allRows = useMemo(
@@ -2292,6 +2310,8 @@ function RunPaymentsTable({
       method: (r) => r.group.methodType,
       status: (r) => r.payment?.status ?? '',
       payment: (r) => r.payment?.paymentNumber ?? '',
+      rate: (r) => r.currency,
+      fx: (r) => groupFxOf(run, r.group, invoices)?.amount ?? 0,
       // Compared in the base currency (Currency & Exchange Rates).
       net: (r) => r.netBase,
     };
@@ -2331,7 +2351,8 @@ function RunPaymentsTable({
           label: t.account.label,
           account: t.account,
           rows,
-          net: Math.round(rows.reduce((s, r) => s + convertOn(r.net, r.currency, t.account.currency, run.paymentDate), 0) * 100) / 100,
+          // A payment the bank converts at its own rate (7 Dec 2026, evening).
+          net: Math.round(rows.reduce((s, r) => s + (groupConverts(r.group) && isBaseCurrency(t.account.currency) ? groupBankTook(run, r.group) : convertOn(r.net, r.currency, t.account.currency, run.paymentDate)), 0) * 100) / 100,
           items: addByCurrency(rows.map((r) => groupAmount(run, r.group, r.net))),
         };
       })
@@ -2601,6 +2622,18 @@ function RunPaymentsTable({
             ) : (
               <span className="text-slate-300">·</span>
             )}
+          </td>
+        );
+      case 'rate':
+        return (
+          <td key={key} className="px-2.5 py-2 align-top">
+            <RunRateCell run={run} group={r.group} onConfigure={onConfigureCurrency} />
+          </td>
+        );
+      case 'fx':
+        return (
+          <td key={key} className="px-3 py-2.5 text-right">
+            <RunFxCell run={run} group={r.group} invoices={invoices} />
           </td>
         );
       case 'net':
@@ -3098,9 +3131,11 @@ function RunPaymentsTable({
 }
 
 function RunDetailSidebar({
-  run, lines, totals, netItems, statusPalette, displayStatus,
+  run, lines, totals, netItems, invoices, statusPalette, displayStatus,
 }: {
   run: PaymentRun;
+  /** For each invoice's rate in the FX variance by currency. */
+  invoices: Invoice[];
   lines: ReturnType<typeof liveLines>;
   totals: ReturnType<typeof accountTotals>;
   /** Cash out per currency with base equivalents (Currency & Exchange Rates). */
@@ -3140,7 +3175,13 @@ function RunDetailSidebar({
               {byCurrency.length <= 3 ? amountsText(byCurrency) : `Across ${byCurrency.length} currencies`}
             </p>
           )}
+          {byCurrency.some((c) => !isBaseCurrency(c.currency)) && (
+            <p className="text-[10.5px] text-slate-400 mt-0.5">{BASE_CURRENCY} at this run's rates</p>
+          )}
         </div>
+        {/* FX variance per currency, the net and what the run costs against
+            the invoices (Mahreen, 7 Dec 2026, evening). */}
+        <RunFxSummary run={run} invoices={invoices} className="mt-3 pt-2.5 border-t border-muted" />
         {/* Status rides the data grid (BA 8/12/26), not the hero: the
             pill under the big figure repeated the header. */}
         <div className="mt-3 pt-2.5 border-t border-muted grid grid-cols-2 gap-x-4 gap-y-2.5">

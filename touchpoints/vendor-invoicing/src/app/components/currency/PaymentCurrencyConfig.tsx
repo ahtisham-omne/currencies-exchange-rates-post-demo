@@ -1,5 +1,7 @@
 import * as React from 'react';
-import { Info, RotateCcw, Settings2 } from 'lucide-react';
+import { AlertCircle, CalendarClock, Info, Paperclip, RotateCcw, Settings2 } from 'lucide-react';
+import { Checkbox } from '@/app/components/ui/checkbox';
+import { localTodayIso } from '@/app/lib/dueBucket';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/app/components/ui/tooltip';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/app/components/ui/dialog';
 import type { PayFromAccount } from '@/app/data/mockPayments';
@@ -15,6 +17,7 @@ import {
   isThirdCurrency,
   pairRateText,
   payFromBlockReason,
+  rateGapPct,
   realizedFxOf,
   type CreditUsed,
   type SettledLine,
@@ -59,6 +62,8 @@ import { RateAttachments, type RateAttachment } from './RateAttachments';
  * invoices converts nothing. */
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+/** "a PKR account", "an AED account". */
+const articleForCode = (code: string) => (/^[AEIO]/.test(code) && code !== 'EUR' ? 'an' : 'a');
 
 /** "invoice rate 279.5200 → 280.2200" */
 export function paymentRatesText(lines: Pick<SettledLine, 'rate'>[], paidRate: number): string {
@@ -190,6 +195,10 @@ export interface PaymentCurrencyChoice {
   fees?: string;
   /** Proof of the bank's rate, such as the bank advice (optional). */
   proof?: RateAttachment[];
+  /** Why the rate is far from the daily market rate (a run's payment, asked at 5%). */
+  reason?: string;
+  /** Saved with "Use this rate for the other USD payments in this run" ticked. */
+  applyToOthers?: boolean;
 }
 
 export interface PaymentCurrencyConfigDialogProps {
@@ -223,6 +232,31 @@ export interface PaymentCurrencyConfigDialogProps {
   readOnly?: boolean;
   /** A saved payment that posted: its configuration is read-only. */
   posted?: boolean;
+  /** A scheduled payment before its payment date (Mahreen, 7 Dec 2026,
+   *  evening): the rate is today's, an estimate, and nothing can be entered
+   *  until the payment date. */
+  estimate?: boolean;
+  /** Today (the estimate's rate day). */
+  today?: string;
+  /** The primary button: "Save", or "Mark as Paid" from Mark as paid. */
+  primaryLabel?: string;
+  /** The primary button acts with nothing changed too (Mark as paid). */
+  confirmUnchanged?: boolean;
+  /** The account is set elsewhere (a payment run's row): shown, not picked. */
+  accountLocked?: boolean;
+  /** Offer bank fees (a single payment); a run's payment has none here. */
+  showFees?: boolean;
+  /** A run's payment (Mahreen, 7 Dec 2026, evening): at this far or more
+   *  from the daily market rate (5%) it warns and asks a reason, never
+   *  blocks. Without it, Settings' allowed difference applies. */
+  reasonFromPct?: number;
+  /** The run's other payments in this currency the rate can go to. */
+  applyToOthers?: { count: number };
+  /** Read-only, and why (a reconciled bank account). */
+  readOnlyNote?: string;
+  /** A line under the title naming the payment ("Acme Supplies Co. ·
+   *  RUN-000004"), where several open from one page. */
+  subtitle?: string;
   onSave?: (next: PaymentCurrencyChoice) => void;
 }
 
@@ -243,21 +277,40 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
     credits = [],
     allowedPct,
     canRecordPastAllowed,
-    readOnly = false,
+    readOnly: readOnlyProp = false,
     posted = false,
+    estimate = false,
+    today = localTodayIso(),
+    primaryLabel = 'Save',
+    confirmUnchanged = false,
+    accountLocked = false,
+    showFees = true,
+    reasonFromPct,
+    applyToOthers,
+    readOnlyNote,
+    subtitle,
     onSave,
   } = props;
+  // Before the payment date nothing can be entered: the rate is today's.
+  const readOnly = readOnlyProp || estimate;
+  const rateDate = estimate ? today : paymentDate;
 
   const [accountId, setAccountId] = React.useState(value.accountId);
   const [bankRate, setBankRate] = React.useState<string | null>(value.bankRate);
   const [fees, setFees] = React.useState(value.fees ?? '');
   const [proof, setProof] = React.useState<RateAttachment[]>(value.proof ?? []);
+  const [reason, setReason] = React.useState(value.reason ?? '');
+  const [toOthers, setToOthers] = React.useState(false);
+  const [tried, setTried] = React.useState(false);
   React.useEffect(() => {
     if (!open) return;
     setAccountId(value.accountId);
     setBankRate(value.bankRate);
     setFees(value.fees ?? '');
     setProof(value.proof ?? []);
+    setReason(value.reason ?? '');
+    setToOthers(false);
+    setTried(false);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const base = isBaseCurrency(currency);
@@ -268,7 +321,7 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
   const converts = convertsAtBank(accountCurrency, currency);
   const third = isThirdCurrency(accountCurrency, currency);
   // Our rate in the account's currency; the bank's as typed, else ours.
-  const ourRate = converts ? accountDayRateOn(currency, accountCurrency, paymentDate) : dayRate;
+  const ourRate = converts ? accountDayRateOn(currency, accountCurrency, rateDate) : dayRate;
   const rateText = bankRate ?? rateInputText(ourRate);
   const typedRate = parseRateInput(rateText);
   const feesAmount = (() => {
@@ -279,45 +332,69 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
   // The rate the card shows: the bank's as entered, else the payment date's.
   const shownRate = converts && !third ? typedRate ?? ourRate : dayRate;
   const figures = converts
-    ? bankRateFigures({ currency, accountCurrency, lines, credits, cash: vendorReceives, dayRate, bankRate: typedRate, paymentDate, fees: feesAmount })
+    ? bankRateFigures({ currency, accountCurrency, lines, credits, cash: vendorReceives, dayRate, bankRate: typedRate, paymentDate: rateDate, fees: feesAmount })
     : null;
   const cost = base ? round2(vendorReceives) : figures ? figures.cost : toBase(vendorReceives, dayRate);
   // A prepayment settles no invoice yet: it is booked at what it cost, so it has no FX variance.
   const fx = base || lines.length === 0 ? null : realizedFxOf(lines, credits, cost);
-  const review = converts && entered && bankRateNeedsReview(typedRate, ourRate, allowedPct);
-  const blocked = review && !canRecordPastAllowed && !readOnly;
+  // A run's payment (7 Dec 2026, evening) warns at 5% or more and asks a
+  // reason, never blocks; elsewhere Settings' allowed difference applies.
+  const runCheck = reasonFromPct != null;
+  const review =
+    converts &&
+    entered &&
+    typedRate != null &&
+    (runCheck ? Math.abs(rateGapPct(typedRate, ourRate)) >= reasonFromPct - 1e-9 : bankRateNeedsReview(typedRate, ourRate, allowedPct));
+  const blocked = review && !runCheck && !canRecordPastAllowed && !readOnly;
+  const reasonMissing = runCheck && review && !readOnly && !reason.trim();
   const dirty =
     !readOnly &&
     (accountId !== value.accountId ||
       (bankRate ?? null) !== (value.bankRate ?? null) ||
       fees !== (value.fees ?? '') ||
-      proof !== (value.proof ?? []));
-  const canSave = dirty && !blocked && !!account && !payFromBlockReason(accountCurrency, currency) && (!converts || typedRate != null);
+      proof !== (value.proof ?? []) ||
+      reason !== (value.reason ?? '') ||
+      toOthers);
+  const canSave =
+    (dirty || confirmUnchanged) && !blocked && !reasonMissing && !!account && !payFromBlockReason(accountCurrency, currency) && (!converts || typedRate != null);
 
   const save = () => {
-    if (readOnly || !dirty) {
+    if (readOnly || (!dirty && !confirmUnchanged)) {
       onOpenChange(false);
       return;
     }
+    setTried(true);
     if (!canSave) return;
-    onSave?.({ accountId, bankRate: converts && entered ? bankRate : null, fees: converts ? fees : '', proof: converts ? proof : [] });
+    onSave?.({
+      accountId,
+      bankRate: converts && entered ? bankRate : null,
+      fees: converts ? fees : '',
+      proof: converts ? proof : [],
+      ...(runCheck ? { reason: review ? reason.trim() : '' } : {}),
+      ...(applyToOthers ? { applyToOthers: converts && toOthers } : {}),
+    });
     onOpenChange(false);
   };
   const reset = () => {
     const def = eligible.find((a) => a.currency === youPayIn) ?? eligible.find((a) => isBaseCurrency(a.currency));
-    if (def) setAccountId(def.id);
+    if (def && !accountLocked) setAccountId(def.id);
     setBankRate(null);
     setFees('');
     setProof([]);
+    setReason('');
   };
 
   // The configuration is read-only once the payment posts; the rate itself
   // shows no lock (25 Nov 2026).
-  const description = posted
-    ? "This payment is posted, so its currency configuration can't be changed."
-    : readOnly
-      ? "This payment can't be changed now, so its currency configuration is read-only."
-      : "For this payment only. The invoices' currency stays the same.";
+  const description = readOnlyNote
+    ? readOnlyNote
+    : estimate
+      ? `Scheduled for ${formatRateDate(paymentDate)}. Until then it shows today's rate, an estimate.`
+      : posted
+        ? "This payment is posted, so its currency configuration can't be changed."
+        : readOnly
+          ? "This payment can't be changed now, so its currency configuration is read-only."
+          : "For this payment only. The invoices' currency stays the same.";
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -335,6 +412,11 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
               <DialogTitle className="text-slate-900" style={{ fontSize: 15, fontWeight: 700, lineHeight: 1.3 }}>
                 Currency configuration
               </DialogTitle>
+              {subtitle && (
+                <p className="text-slate-700 truncate" style={{ fontSize: 12, fontWeight: 600, marginTop: 2 }}>
+                  {subtitle}
+                </p>
+              )}
               <DialogDescription className="text-slate-500" style={{ fontSize: 12, marginTop: 4, lineHeight: 1.5 }}>
                 {description}
               </DialogDescription>
@@ -368,7 +450,7 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
                 if (accounts.find((a) => a.id === id)?.currency !== accountCurrency) setBankRate(null);
                 setAccountId(id);
               }}
-              readOnly={readOnly}
+              readOnly={readOnly || accountLocked}
               documentCurrency={currency}
               ariaLabel="You pay in account"
             />
@@ -406,11 +488,28 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
                     </div>
                   </div>
                   <div className="mt-1.5 text-[10.5px] text-slate-400 tabular-nums">
-                    {entered ? `Entered on this payment · payment date ${formatRateDate(paymentDate)}` : rateAsOfLine('mid', paymentDate)}
+                    {estimate
+                      ? `Today's rate, ${formatRateDate(today)} · estimate until the payment date`
+                      : entered
+                        ? `Entered on this payment · payment date ${formatRateDate(paymentDate)}`
+                        : rateAsOfLine('mid', paymentDate)}
                   </div>
                 </div>
               )}
-              {converts ? (
+              {/* Before the payment date (Mahreen, 7 Dec 2026, evening): today's
+                  rate and the gain or loss at it, nothing to enter yet. */}
+              {estimate && converts && figures ? (
+                <div className="space-y-2">
+                  <BankRateBreakdown currency={currency} accountCurrency={accountCurrency} figures={figures} paymentLabel="Payment at today's rate" />
+                  <p className="flex items-start gap-1.5 text-[11px] text-slate-500 leading-snug">
+                    <CalendarClock className="w-3.5 h-3.5 mt-px shrink-0 text-slate-400" />
+                    <span>
+                      On the payment date, {formatRateDate(paymentDate)}, this switches to that day's rate. Then you can enter the bank's rate or the
+                      amount it took, to match the bank statement.
+                    </span>
+                  </p>
+                </div>
+              ) : converts ? (
                 <div className="space-y-2">
                   <BankRateField
                     variant="section"
@@ -425,10 +524,60 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
                     paymentDate={paymentDate}
                     amount={vendorReceives}
                     fees={fees}
-                    onFeesChange={readOnly ? undefined : setFees}
+                    onFeesChange={readOnly || !showFees ? undefined : setFees}
                   />
+                  {/* A run's payment 5% or more from the daily market rate:
+                      the reason, here in its own window (7 Dec 2026, evening). */}
+                  {runCheck && review && !readOnly && (
+                    <div>
+                      <label htmlFor="payment-rate-reason" className="text-[12px] text-slate-700 flex items-center gap-1" style={{ fontWeight: 600 }}>
+                        Reason <span className="text-red-500">*</span>
+                      </label>
+                      <textarea
+                        id="payment-rate-reason"
+                        value={reason}
+                        onChange={(e) => setReason(e.target.value)}
+                        rows={2}
+                        placeholder="Such as the rate on the bank advice"
+                        className={`mt-1.5 w-full rounded-lg border bg-white px-3 py-2 text-[12.5px] text-slate-700 outline-none resize-none ${
+                          tried && reasonMissing ? 'border-red-400 ring-2 ring-red-100' : 'border-border focus:border-primary focus:ring-1 focus:ring-primary/20'
+                        }`}
+                      />
+                      {tried && reasonMissing && (
+                        <p className="text-[11px] mt-1 flex items-start gap-1 leading-snug text-red-600">
+                          <AlertCircle className="w-3 h-3 mt-px shrink-0" />
+                          <span>Enter a reason.</span>
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  {readOnly && value.reason && <p className="text-[11px] text-slate-500 leading-snug">Reason: {value.reason}</p>}
                   {figures && <BankRateBreakdown currency={currency} accountCurrency={accountCurrency} figures={figures} />}
                   {!readOnly && <RateAttachments hint="Such as the bank advice." files={proof} onChange={setProof} />}
+                  {readOnly && (value.proof?.length ?? 0) > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {value.proof!.map((f) => (
+                        <span key={f.name} className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-600">
+                          <Paperclip className="w-3 h-3 text-slate-400" />
+                          {f.name}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {/* The run's other payments in this currency (7 Dec 2026, evening). */}
+                  {applyToOthers && applyToOthers.count > 0 && !readOnly && (
+                    <label className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-white px-3 py-2.5 cursor-pointer">
+                      <Checkbox checked={toOthers} onCheckedChange={(c) => setToOthers(c === true)} className="mt-0.5" aria-label={`Use this rate for the other ${currency} payments in this run`} />
+                      <span className="min-w-0">
+                        <span className="block text-[12px] text-slate-700" style={{ fontWeight: 600 }}>
+                          Use this rate for the other {currency} payments in this run
+                        </span>
+                        <span className="block text-[11px] text-slate-500 mt-0.5">
+                          {applyToOthers.count} other payment{applyToOthers.count === 1 ? '' : 's'} paid in {currency} from {articleForCode(BASE_CURRENCY)} {BASE_CURRENCY} account. They show "Rate changed" too.
+                        </span>
+                      </span>
+                    </label>
+                  )}
                 </div>
               ) : (
                 <SameCurrencyNote />
@@ -487,7 +636,7 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
                     </div>
                   )}
                   <div className="flex justify-between gap-3">
-                    <span>You pay: at the {formatRateDate(paymentDate)} rate</span>
+                    <span>{estimate ? `You pay: at today's rate (${formatRateDate(today)})` : `You pay: at the ${formatRateDate(paymentDate)} rate`}</span>
                     <span className="text-slate-700">−{formatMoney(fx.cost, BASE_CURRENCY)}</span>
                   </div>
                 </div>
@@ -526,11 +675,11 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
               <button
                 type="button"
                 onClick={save}
-                disabled={dirty && !canSave}
+                disabled={(dirty || confirmUnchanged) && !canSave && !reasonMissing}
                 className="inline-flex h-9 items-center rounded-lg px-4 text-[12.5px] font-semibold text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                style={{ backgroundColor: '#0A77FF' }}
+                style={{ backgroundColor: confirmUnchanged ? '#047857' : '#0A77FF' }}
               >
-                Save
+                {primaryLabel}
               </button>
             )}
           </div>

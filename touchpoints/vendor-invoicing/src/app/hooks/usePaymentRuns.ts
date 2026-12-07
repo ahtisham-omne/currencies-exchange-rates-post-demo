@@ -11,7 +11,9 @@ import {
   type PaymentRunStatus,
   type CheckAssignment,
 } from '@/app/data/paymentRuns';
-import { deriveGroups, buildRunExecution, revalidateRun, discountTermsFor, discountIsLive, discountAmountOn, groupLines } from '@/app/lib/runMath';
+import { deriveGroups, buildRunExecution, revalidateRun, discountTermsFor, discountIsLive, discountAmountOn, groupBankRate, groupLines, groupRate } from '@/app/lib/runMath';
+import { groupRateChanged, setGroupRate, type GroupRateChoice } from '@/app/lib/runFx';
+import { applyBankRate } from '@/app/currency/paymentLedger';
 import { buildNachaFile, type NachaFile } from '@/app/lib/nacha';
 import { PAY_FROM_ACCOUNTS } from '@/app/data/mockPayments';
 
@@ -445,7 +447,16 @@ export function usePaymentRuns(deps: UsePaymentRunsDeps) {
       const validation = revalidateRun(run, invoices);
       if (!validation.ok) return { ok: false as const, validation };
 
-      const plan = buildRunExecution(run, run.approvedBy, groupKeys, cashAmounts, invoices);
+      // Vendor credit keeps the rate its prepayment was paid at (Mahreen,
+      // 7 Dec 2026, evening): a draw saved without one reads it here.
+      const withCreditRates: PaymentRun = {
+        ...run,
+        groups: run.groups.map((g) => ({
+          ...g,
+          creditApplied: g.creditApplied.map((d) => (d.rate ? d : { ...d, rate: payments.find((p) => p.id === d.paymentId)?.exchangeRate })),
+        })),
+      };
+      const plan = buildRunExecution(withCreditRates, run.approvedBy, groupKeys, cashAmounts, invoices);
       if (plan.records.length === 0) return { ok: false as const };
       setPayments((prev) => [...plan.records, ...prev]);
       if (plan.settleNow.length > 0) settleInvoices(plan.settleNow);
@@ -740,6 +751,40 @@ export function usePaymentRuns(deps: UsePaymentRunsDeps) {
    *  the P1 greyed rows and the Ready-to-pay "In Run" chips. */
   const lockedInvoiceIds = useMemo(() => openRunInvoiceIds(runs), [runs]);
 
+  /** One payment's rate from its Configure currency window (Mahreen, 7 Dec
+   *  2026, evening), and with "Use this rate for the other USD payments"
+   *  the other payments' in its currency. Payments already sent (until the
+   *  bank account is reconciled) are re-rated with it: their bank figure,
+   *  rate and FX gain or loss move. */
+  const setRunGroupRate = useCallback(
+    (runId: string, groupKey: string, choice: GroupRateChoice) => {
+      const run = runs.find((r) => r.id === runId);
+      if (!run || run.reconciled) return { changed: [] as string[] };
+      const { run: next, changed } = setGroupRate(run, groupKey, choice);
+      patchRun(runId, () => ({ ...next, updatedAt: nowIso(), updatedBy: BY }));
+      // Sent payments take the new rate (the day's when it went back to it).
+      const posted = next.groups.filter((g) => changed.includes(groupKeyOf(g)));
+      const byPayment = new Map<string, number>();
+      posted.forEach((g) => {
+        const rate = groupBankRate(next, g) ?? groupRate(next, g);
+        [g.paymentId, ...(g.partialPaymentIds ?? [])].filter((id): id is string => !!id).forEach((id) => byPayment.set(id, rate));
+      });
+      if (byPayment.size > 0) {
+        setPayments((prev) =>
+          prev.map((p) => {
+            const rate = byPayment.get(p.id);
+            if (rate == null) return p;
+            const g = posted.find((x) => x.paymentId === p.id || (x.partialPaymentIds ?? []).includes(p.id));
+            const rerated = applyBankRate(p, rate, invoices);
+            return { ...rerated, rateEdited: groupRateChanged(next, g!) || undefined, ...(g?.rateProof?.length ? { rateProof: g.rateProof } : {}) };
+          }),
+        );
+      }
+      return { changed };
+    },
+    [runs, patchRun, setPayments, invoices],
+  );
+
   return {
     runs,
     lockedInvoiceIds,
@@ -761,6 +806,7 @@ export function usePaymentRuns(deps: UsePaymentRunsDeps) {
     reopenRun,
     rejectLines,
     executeRun,
+    setRunGroupRate,
     assignCheckLot,
     markLotPrinted,
     confirmLot,

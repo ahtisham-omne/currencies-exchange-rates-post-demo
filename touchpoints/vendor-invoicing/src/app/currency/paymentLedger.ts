@@ -222,7 +222,16 @@ export function costAtBankRate(p: Pick<Payment, 'amount' | 'paymentDate' | 'bank
  *  at what it cost, the rest to Realized FX Gain/Loss). `rate` is the bank's,
  *  in the account's currency per one unit of the invoice's. */
 export function withBankRate(p: Payment, rate: number, invoices: Invoice[]): Payment {
-  if (!needsBankRate(p) || !(rate > 0)) return p;
+  if (!needsBankRate(p)) return p;
+  return applyBankRate(p, rate, invoices);
+}
+
+/** withBankRate for any payment the bank converts, whatever its status: a
+ *  run's payment re-rated in its Configure currency window after it was
+ *  sent, until the bank account is reconciled (Mahreen, 7 Dec 2026,
+ *  evening). */
+export function applyBankRate(p: Payment, rate: number, invoices: Invoice[]): Payment {
+  if (!convertsAtBank(accountCurrencyOf(p), settledCurrencyOf(p)) || !(rate > 0)) return p;
   const currency = settledCurrencyOf(p);
   const accountCurrency = accountCurrencyOf(p);
   const { cost, accountAmount } = costAtBankRate(p, rate);

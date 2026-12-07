@@ -62,8 +62,10 @@ import type { Invoice } from '@/app/data/mockInvoices';
 import { actionToneClass, type ActionTone } from '@/app/lib/actionMenuTone';
 import { downloadRemittanceAdvice } from '@/app/lib/remittanceAdvice';
 import { localTodayIso } from '@/app/lib/dueBucket';
+import { scheduledRateState } from '@/app/lib/runFx';
+import { parseRateInput } from '@/app/components/currency/BankRateField';
 import { BASE_CURRENCY, isBaseCurrency } from '@/app/currency/currencies';
-import { formatMoney, rateSentence } from '@/app/currency/money';
+import { formatMoney, formatRateDate, rateSentence } from '@/app/currency/money';
 import { RATE_TYPE_LABEL } from '@/app/currency/rates';
 import { paymentFx, paymentRateLocked, settledCurrencyOf } from '@/app/currency/paymentFx';
 import { bankRateOf, bankRatePairOf, needsBankRate, paymentAccountCurrencyOf, paymentLedger, type PaymentLedger } from '@/app/currency/paymentLedger';
@@ -200,6 +202,7 @@ export function PaymentDetailScreen({
   onReversePayment,
   onVoidPayment,
   onMarkPaid,
+  onSavePaymentRate,
   notes = [],
   onAddNote,
   onUpdateNote,
@@ -221,6 +224,10 @@ export function PaymentDetailScreen({
    *  listing's action verbatim (applied invoices settle now). A payment the
    *  bank converts passes the rate the bank used (25 Nov 2026, Nophil item 9). */
   onMarkPaid?: (paymentId: string, bankRate?: number, rateProof?: Payment['rateProof']) => void;
+  /** A scheduled payment's bank rate, saved from its Currency configuration
+   *  on or after its payment date (Mahreen, 7 Dec 2026, evening). Null goes
+   *  back to the daily market rate. */
+  onSavePaymentRate?: (paymentId: string, bankRate: number | null, rateProof?: Payment['rateProof']) => void;
   /** Notes for this payment (user 10/22/26), the invoice Notes tab. */
   notes?: InvoiceNote[];
   onAddNote?: (text: string) => void;
@@ -298,6 +305,10 @@ export function PaymentDetailScreen({
   const headerView = docViewOf({ currency: (payment.currency || BASE_CURRENCY).toUpperCase(), fx: ledger === 'ap' ? paymentFx(payment) : null, view });
   const headerMoney = (n: number) => formatMoney(headerView.toView(n), headerView.viewCurrency);
   const [currencyOpen, setCurrencyOpen] = useState(false);
+  // A scheduled payment (Mahreen, 7 Dec 2026, evening): today's rate until
+  // its payment date; from that day its bank's rate can be entered.
+  const scheduledEstimate = payment.status === 'Scheduled' && scheduledRateState(payment.paymentDate) === 'estimate';
+  const scheduledEditable = payment.status === 'Scheduled' && !scheduledEstimate && needsBankRate(payment) && !!onSavePaymentRate;
   const apSettings = useApSettings();
   const apPerms = useApPermissions();
   const glLines = useMemo(() => {
@@ -962,12 +973,24 @@ export function PaymentDetailScreen({
       </div>
       </DocCurrencyProvider>
 
-      {/* Currency Configuration, read-only: what this payment posted. */}
+      {/* Currency Configuration: read-only, what this payment posted. A
+          scheduled one (Mahreen, 7 Dec 2026, evening) shows today's rate,
+          an estimate, until its payment date; from that day its bank's rate
+          or the amount the bank took can be entered to match the statement. */}
       {ledgerFx && (
         <PaymentCurrencyConfigDialog
           open={currencyOpen}
           onOpenChange={setCurrencyOpen}
-          readOnly
+          readOnly={!scheduledEditable}
+          estimate={scheduledEstimate}
+          accountLocked
+          onSave={(next) =>
+            onSavePaymentRate?.(
+              payment.id,
+              parseRateInput(next.bankRate),
+              next.proof?.length ? next.proof.map(({ name, size, type }) => ({ name, size, type })) : undefined,
+            )
+          }
           documentLabel={payment.paymentNumber}
           invoiceLabel={payment.appliedInvoices.map((a) => a.invoiceNumber).join(', ') || undefined}
           posted={paymentRateLocked(payment)}
@@ -975,7 +998,11 @@ export function PaymentDetailScreen({
           currency={ledgerFx.currency}
           vendorReceives={payment.amount}
           accounts={PAY_FROM_ACCOUNTS}
-          value={{ accountId: payment.bankAccount, bankRate: ledgerFx.converts ? String(+bankRateOf(payment).toFixed(4)) : null }}
+          value={{
+            accountId: payment.bankAccount,
+            bankRate: ledgerFx.converts && !scheduledEstimate && (payment.status !== 'Scheduled' || payment.rateEdited) ? String(+bankRateOf(payment).toFixed(4)) : null,
+            proof: payment.rateProof?.map((f) => ({ ...f, id: f.name })),
+          }}
           youPayIn={ledgerFx.youPayIn}
           paymentDate={payment.paymentDate}
           dayRate={ledgerFx.dayRate}
@@ -1485,8 +1512,14 @@ function PaymentDetailSidebar({
                       {RATE_TYPE_LABEL[payment.rateType ?? 'mid']}
                     </span>
                   )}
-                  {' · '}{fmtSidebarDate(payment.rateDate || payment.paymentDate)} (payment date)
-                  {ledgerFx?.converts ? (payment.rateEdited ? ' · the bank’s rate' : ' · estimated at the daily market rate') : ''}
+                  {payment.status === 'Scheduled' && scheduledRateState(payment.paymentDate) === 'estimate' ? (
+                    <>{' · '}Today's rate, {fmtSidebarDate(localTodayIso())} · estimate until the payment date</>
+                  ) : (
+                    <>
+                      {' · '}{fmtSidebarDate(payment.rateDate || payment.paymentDate)} (payment date)
+                      {ledgerFx?.converts ? (payment.rateEdited ? ' · the bank’s rate' : ' · estimated at the daily market rate') : ''}
+                    </>
+                  )}
                 </p>
               </div>
             )}
@@ -1610,6 +1643,13 @@ function PaymentDetailSidebar({
               realized={ledgerFx.realized}
               locked={paymentRateLocked(payment)}
               past={paymentRateLocked(payment)}
+              // Scheduled, before its payment date: today's rate, an estimate
+              // (Mahreen, 7 Dec 2026, evening).
+              qualifier={
+                payment.status === 'Scheduled' && scheduledRateState(payment.paymentDate) === 'estimate'
+                  ? `Today's rate, ${formatRateDate(localTodayIso())} · estimate until the payment date`
+                  : undefined
+              }
               onViewConfig={onViewCurrency}
             />
           </div>

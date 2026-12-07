@@ -473,11 +473,15 @@ export function BankRateBreakdown({
   figures,
   prepaidNote = false,
   poLock = null,
+  paymentLabel,
   className = '',
 }: {
   currency: string;
   accountCurrency: string;
   figures: BankRateFigures;
+  /** The payment row's label: "Payment at today's rate" for a scheduled
+   *  payment before its date (an estimate, 7 Dec 2026, evening). */
+  paymentLabel?: string;
   /** A settled invoice had a prepayment applied. */
   prepaidNote?: boolean;
   /** The settled invoices came from a PO with a locked rate (3 Dec 2026):
@@ -521,7 +525,7 @@ export function BankRateBreakdown({
       <Row
         label={
           <>
-            {noInvoices ? 'Payment' : poLock ? "Bank's rate" : "Payment at the bank's rate"}
+            {paymentLabel ?? (noInvoices ? 'Payment' : poLock ? "Bank's rate" : "Payment at the bank's rate")}
             {bankRateText ? ` · ${bankRateText}` : ''}
             {/* A third currency: what the bank took, in the account's currency. */}
             {third && accountTook != null && <span className="block text-[10.5px] text-slate-400">The bank took {formatMoney(accountTook, accountCurrency)}</span>}

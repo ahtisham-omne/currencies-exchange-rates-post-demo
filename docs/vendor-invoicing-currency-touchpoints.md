@@ -597,3 +597,34 @@ add up rows in different currencies. The amount it's paid at can differ."
 Amount Due reads plainly in the invoice's currency; the exchange icon and
 converter card are on Base equivalent only. Payment History already had
 its Base equivalent column.
+
+## Mahreen's payment points, 7 Dec 2026 (evening)
+
+### A. Scheduled payments use the same window
+
+| Point | Status | Where |
+|---|---|---|
+| Before the payment date: today's rate and the FX variance at it, read-only, "Today's rate, Dec 07, 2026 · estimate until the payment date" | Built | `PaymentCurrencyConfig.tsx` (`estimate`), `PaymentDetailScreen.tsx` (Payment Details rate line and Currency information). PMT-000125 (pays Dec 10) shows it. |
+| On or after the payment date: that day's rate, editable through the bank's rate or the amount the bank took; the payment stays Scheduled | Built | `scheduledRateState()` in `lib/runFx.ts`; `handleSavePaymentRate` in `App.tsx` with `applyBankRate()` (`currency/paymentLedger.ts`). PMT-000124 (due today) shows it. |
+| Opened from the payment detail page, Payment History and Mark as paid | Built | One converting payment marked paid opens the same window with "Mark as Paid" (`MarkPaidDialog.tsx`, `MarkOnePaidWindow`); several still use the per-currency list. |
+
+### B. Payment runs
+
+| Point | Status | Where |
+|---|---|---|
+| B1 One payment per vendor per currency | Verified | `deriveGroups`, key `vendor::CUR`. |
+| B2/B3 "Configure currency" on each foreign row; the same window (rate, base amount, FX variance, proof) | Built | `components/payments/run/RunCurrency.tsx` (`RunRateCell`, `RunGroupCurrencyDialog`), on the run detail and Record Payment Run tables. |
+| B4 Each row shows its rate: the daily market rate, then "Rate changed" after an edit | Built | `groupRateChanged()`. |
+| B5 "Use this rate for the other USD payments in this run" (the currency's code) | Built | `setGroupRate(..., { applyToOthers })`, `otherGroupsInCurrency()`. The rate is kept on each payment (`RunVendorGroup.bankRate`); a run saved with one rate per currency moves it onto the payments. |
+| B6 Each row's signed FX variance, green gain, red loss | Built | `groupFxOf()`, `RunFxCell`. |
+| B7 Run summary: FX variance per currency, net, "This run costs ₨X more/less than the invoices in PKR.", "PKR at this run's rates" with no "≈" | Built | `runFxSummary()`, `runCostSentence()`, `RunFxSummary` (run sidebar, and above the Record Payment Run table). |
+| B8 5% warning and reason inside the window | Built | Reason is required from 5% (R29: warns, never blocks the window); recording the run waits for the reason. |
+| B9 Paid from an account in the invoice's currency: "No conversion", no button. Vendor credit keeps its own rate | Built | `groupNoConversion()`; credit draws carry `rate` and are valued at it (`groupCreditBase` in `lib/runMath.ts`). RUN-000004 has Elite Suppliers paid from 1040 FX Settlement. |
+| B10 After sending, the button stays until the bank account is reconciled; scheduled runs show today's rate until the payment date | Built | `PaymentRun.reconciled`, `runRateState()`. RUN-000001 is seeded reconciled ("View currency", read-only); a rate saved after sending re-rates the posted payments (`setRunGroupRate` in `usePaymentRuns.ts`). |
+| The per-payment window replaces the run's "Bank's rate by currency" card | Built | Removed from `RunExecuteStage.tsx`. |
+
+New demo data: RUN-000004 (Approved, paid today, three USD vendors from PKR
+accounts and one with no conversion) and PMT-000125 (scheduled in 3 days).
+Tests: `lib/__tests__/runFx.test.ts` (summary per currency, net and
+sentence, apply to the other payments, No conversion, credit at its own
+rate, estimate vs editable).

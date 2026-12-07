@@ -837,6 +837,12 @@ export const SCHEDULED_FX_DEMO: Payment[] = [
   DUE_TODAY_INVOICE
     ? paymentFxDemo({ n: 124, invoiceNumber: DUE_TODAY_INVOICE, paymentDate: daysFromToday(0), scheduledOn: daysFromToday(-7), bankAccount: '1010-Operating', method: 'Wire', reference: 'WIRE-771224' })
     : null,
+  /* Scheduled for three days from now (Mahreen, 7 Dec 2026, evening):
+   *   PMT-000125 pays Global Logistics Partners' INV-000161 from 1010
+   *   JPMorgan Operating (PKR). Until its payment date its Currency
+   *   configuration shows today's rate, an estimate, and its FX variance at
+   *   it; nothing can be entered until that day. */
+  paymentFxDemo({ n: 125, invoiceNumber: 'INV-000161', paymentDate: daysFromToday(3), scheduledOn: daysFromToday(-1), bankAccount: '1010-Operating', method: 'Wire', reference: 'WIRE-771225' }),
 ].filter((p): p is Payment => p !== null);
 
 export const mockPayments = [

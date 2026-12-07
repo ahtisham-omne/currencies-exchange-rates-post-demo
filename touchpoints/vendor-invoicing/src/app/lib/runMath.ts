@@ -483,12 +483,27 @@ export function groupBankTook(run: PaymentRun, group: RunVendorGroup, cash: numb
   return toBase(cash, groupBankRate(run, group) ?? groupRate(run, group));
 }
 
-/** The bank's rate for the group's currency, entered once for the run
- *  (2 Dec 2026, Vendor payments 25); null while it's the estimate. */
+/** The bank's rate for the payment: its own, set in its Configure currency
+ *  window (Mahreen, 7 Dec 2026, evening), else the run's older rate for
+ *  its currency (2 Dec 2026, Vendor payments 25); null while it's the
+ *  daily market rate. */
 export function groupBankRate(run: PaymentRun, group: RunVendorGroup): number | null {
   if (!groupConverts(group)) return null;
-  const rate = run.bankRates?.[groupCurrency(group)];
+  const rate = group.bankRate ?? run.bankRates?.[groupCurrency(group)];
   return rate != null && rate > 0 ? rate : null;
+}
+
+/** Vendor credit drawn, in base, each draw at the rate its prepayment was
+ *  paid at (it keeps its own rate, so it adds no FX variance); a draw
+ *  saved without one takes `fallbackRate`. */
+export function groupCreditBase(group: RunVendorGroup, fallbackRate: number): number {
+  return round2(group.creditApplied.reduce((s, d) => s + toBase(d.amount, d.rate && d.rate > 0 ? d.rate : fallbackRate), 0));
+}
+
+/** The credit's rate as one figure (amount-weighted across its draws). */
+export function groupCreditRate(group: RunVendorGroup, fallbackRate: number): number {
+  const amount = groupCredit(group);
+  return amount > 0.004 ? groupCreditBase(group, fallbackRate) / amount : fallbackRate;
 }
 
 /** The rate the group's cash goes out at: the bank's from a base account
@@ -575,7 +590,8 @@ export function runGlRows(run: PaymentRun, groups: RunVendorGroup[] = run.groups
     });
     const debits = [...inBase.entries()].map(([account, base]) => ({ account, base }));
     const cashBase = foreign && groupConverts(g) ? groupBankTook(run, g, net) : toBase(net, rate);
-    const creditBase = toBase(credit, rate);
+    // Vendor credit at the rates it was paid (it keeps its own rate).
+    const creditBase = foreign && credit > 0.004 ? toBase(credit, groupCreditRate(g, rate)) : toBase(credit, rate);
     const balancedInCurrency = Math.abs(groupGross(run, g) - round2(net + credit)) < 0.005;
     const diff = round2(cashBase + creditBase - debits.reduce((s, d) => s + d.base, 0));
     if (foreign && balancedInCurrency) {
@@ -647,7 +663,13 @@ export function accountTotalsFromPairs(
 /** P2 rail: totals from the proposal's groups (net of credit). */
 export function accountTotals(run: PaymentRun): AccountTotal[] {
   return accountTotalsFromPairs(
-    run.groups.map((g) => ({ accountId: g.payFromAccountId, amount: groupNet(run, g), currency: groupCurrency(g) })),
+    // A payment the bank converts counts what the bank takes, at its own
+    // rate (7 Dec 2026, evening), else its amount at the payment date's.
+    run.groups.map((g) =>
+      groupConverts(g)
+        ? { accountId: g.payFromAccountId, amount: groupBankTook(run, g), currency: BASE_CURRENCY }
+        : { accountId: g.payFromAccountId, amount: groupNet(run, g), currency: groupCurrency(g) },
+    ),
     run.paymentDate,
   );
 }
@@ -1128,7 +1150,8 @@ export function buildRunExecution(
               apAccount: c.line.apAccount ?? groupApAccount,
             })),
             apAccount: groupApAccount,
-            credits: creditTotal > 0.004 ? [{ amount: creditTotal, rate: payRate, account: DEFAULT_PREPAYMENT_ASSET_ACCOUNT }] : [],
+            // Vendor credit keeps the rate it was paid at (7 Dec 2026, evening).
+            credits: creditTotal > 0.004 ? [{ amount: creditTotal, rate: groupCreditRate(group, payRate), account: DEFAULT_PREPAYMENT_ASSET_ACCOUNT }] : [],
             cash: amount,
             bankGl: payFromGlFor(group.payFromAccountId),
             accountCurrency,

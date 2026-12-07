@@ -1,6 +1,7 @@
 import { mockInvoices, type Invoice } from './mockInvoices';
 import {
   PAY_FROM_ACCOUNTS,
+  SCHEDULED_FX_DEMO,
   accountTypeForMethod,
   runAccountsForCurrency,
   vendorPaymentCurrency,
@@ -135,6 +136,10 @@ export interface RunCreditDraw {
    *  (8/28/26 review): the draw auto-applies when that invoice enters a
    *  run, and its allocation goes to that invoice first, never spread. */
   anchoredInvoiceNumber?: string;
+  /** The rate the prepayment was paid at, base per one unit (Mahreen,
+   *  7 Dec 2026, evening): vendor credit keeps its own rate, so it adds no
+   *  FX variance. Absent on older draws: the payment's rate stands in. */
+  rate?: number;
 }
 
 export interface RunVendorGroup {
@@ -157,6 +162,18 @@ export interface RunVendorGroup {
    *  Exchange Rates, rule 7): what the bank took, in base, entered when the
    *  payment is recorded. Absent: estimated at the payment date's rate. */
   bankAmount?: number;
+  /** The bank's rate for this payment (Mahreen, 7 Dec 2026, evening): set
+   *  in its Configure currency window, base per one unit. It wins over the
+   *  run's older per-currency rate (bankRates). Absent: the daily market
+   *  rate, today's until the payment date. */
+  bankRate?: number;
+  /** Why the rate is 5% or more from the daily market rate (asked in the window). */
+  rateReason?: string;
+  /** Proof of the bank's rate, such as the bank advice. */
+  rateProof?: { name: string; size: string; type: string }[];
+  /** The rate came from another payment in this run ("Use this rate for
+   *  the other USD payments"): that payment's vendor. */
+  rateFrom?: string;
   /** Advances account the vendor's pre-invoice payments debit (user
    *  10/22/26, the Record Payment "Prepayment Account" field). Blank =
    *  1205 Advance Payments, the account a pre-invoice names. */
@@ -280,8 +297,14 @@ export interface PaymentRun {
   groups: RunVendorGroup[];
   /** The bank's rate per invoice currency, base per one unit, entered at
    *  Execute (2 Dec 2026, Vendor payments 25): one rate for every payment
-   *  in that currency from a base account. Absent: the payment date's. */
+   *  in that currency from a base account. Absent: the payment date's.
+   *  Since 7 Dec 2026 (evening) each payment sets its own (group.bankRate),
+   *  which wins; this is kept for runs saved before. */
   bankRates?: Record<string, number>;
+  /** The pay-from bank account is reconciled for this run's payments
+   *  (Mahreen, 7 Dec 2026, evening): their rates can't change any more, so
+   *  Configure currency opens read-only. */
+  reconciled?: { by: string; at: string };
   /** Acknowledged exception ids (possible duplicates the user vouched for). */
   exceptionAcks: Record<string, { reason?: string; by: string; at: string }>;
   submittedAt?: string;
@@ -683,6 +706,9 @@ function buildSeeds(): { runs: PaymentRun[]; payments: Payment[] } {
       remittanceSentAt: atDaysAgo(21),
     },
     completedAt: atDaysAgo(21),
+    // Its bank accounts are reconciled (Mahreen, 7 Dec 2026, evening): the
+    // payments' rates are read-only now, so the read-only window shows.
+    reconciled: { by: BY, at: atDaysAgo(15) },
   };
 
   /* Pending approval run: submitted yesterday, waiting on the approver.
@@ -749,7 +775,42 @@ function buildSeeds(): { runs: PaymentRun[]; payments: Payment[] } {
     print: { checkLots: [], nachaFiles: [], wires: [] },
   };
 
-  return { runs: [pendingRun, changesRun, completedRun], payments: completedPayments };
+  /* Approved run paying today (Mahreen, 7 Dec 2026, evening): several
+   * vendors paid in USD from rupee accounts, so each row's Configure
+   * currency window can set its rate and offer it to the other USD
+   * payments; one USD vendor is paid from the USD account (No conversion).
+   * Its lines come from the pool the two open runs left. */
+  const changesIds = new Set(changesInvoices.map((i) => i.id));
+  // Not the invoices the seeded scheduled payments already pay.
+  const scheduledPaid = new Set(SCHEDULED_FX_DEMO.flatMap((p) => p.appliedInvoices.map((a) => a.invoiceNumber)));
+  const todayPool = eligible.filter(
+    (i) => !pendingIds.has(i.id) && !changesIds.has(i.id) && !scheduledPaid.has(i.invoiceNumber) && (i.currency || '').toUpperCase() === 'USD',
+  );
+  const todayVendors = Array.from(new Set(todayPool.map((i) => i.vendor))).slice(0, 4);
+  const todayInvoices = todayVendors.flatMap((v) => todayPool.filter((i) => i.vendor === v).slice(0, 1));
+  const todayLines = todayInvoices.map(toLine);
+  const todayGroups = groupsFor(todayLines).map((g) => ({ ...g, payFromAccountId: isBaseCurrency(PAY_FROM_ACCOUNTS.find((a) => a.id === g.payFromAccountId)?.currency ?? 'PKR') ? g.payFromAccountId : '1010-Operating' }));
+  // The last vendor pays from the USD account: nothing converts.
+  if (todayGroups.length > 1) todayGroups[todayGroups.length - 1] = { ...todayGroups[todayGroups.length - 1], payFromAccountId: '1040-FX Settlement', accountOverridden: true };
+  const todayRun: PaymentRun = {
+    id: formatRunId(4),
+    status: 'Approved',
+    stage: 'proposal',
+    createdBy: 'Mahreen Ghafoor',
+    createdAt: atDaysAgo(1),
+    paymentDate: daysFromNow(0),
+    filters: { currencies: ['USD'] },
+    lines: todayLines,
+    groups: todayGroups,
+    exceptionAcks: {},
+    submittedAt: atDaysAgo(1),
+    submittedBy: 'Mahreen Ghafoor',
+    approvedAt: atDaysAgo(0),
+    approvedBy: APPROVER,
+    print: { checkLots: [], nachaFiles: [], wires: [] },
+  };
+
+  return { runs: [todayRun, pendingRun, changesRun, completedRun], payments: completedPayments };
 }
 
 const seeds = buildSeeds();

@@ -30,6 +30,10 @@ import { applyColumnFilters } from '@/app/components/data-table/applyColumnFilte
 import type { ColumnDef, ColumnFilterState, SortConfig } from '@/app/components/data-table/types';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/app/components/ui/tooltip';
 import { humanDate, RUN_FOOTER_FLUSH, FOOTER_BTN_PRIMARY } from './runUi';
+import { RunFxCell, RunFxSummary, RunGroupCurrencyDialog, RunRateCell } from './RunCurrency';
+import { groupFxOf } from '@/app/lib/runFx';
+import { RATE_CHANGE_WARN_PCT } from '@/app/components/currency/changeRate';
+import { PAYMENT_FX_VARIANCE_TITLE } from '@/app/components/currency/CurrencyBlock';
 import { BASE_CURRENCY, isBaseCurrency } from '@/app/currency/currencies';
 import { formatAmount, formatMoney, formatRate, formatRateDate, moneyPrefix, rateSentence } from '@/app/currency/money';
 import { toPaymentBase } from '@/app/currency/paymentFx';
@@ -228,7 +232,11 @@ export function RunExecuteStage({
   const selectedGroups = phaseGroups.filter((g) => selected.has(groupKeyOf(g)));
   // What this pass records, per currency with its base equivalent at the
   // payment date's rate (Currency & Exchange Rates): never one raw sum.
-  const selectedItems: CurrencyAmount[] = selectedGroups.map((g) => groupAmount(run, g, amountFor(g)));
+  // Each payment's base at the rate it uses: the bank's when it converts
+  // (its Configure currency window, 7 Dec 2026, evening).
+  const selectedItems: CurrencyAmount[] = selectedGroups.map((g) =>
+    groupConverts(g) ? { ...groupAmount(run, g, amountFor(g)), base: groupBankTook(run, g, amountFor(g)) } : groupAmount(run, g, amountFor(g)),
+  );
   const selectedByCurrency = addByCurrency(selectedItems).filter((c) => Math.abs(c.amount) >= 0.005);
   const selectedInvoiceCount = selectedGroups.reduce((s, g) => s + groupLines(run, g).filter((l) => lineRemaining(l) > 0.004).length, 0);
 
@@ -247,7 +255,7 @@ export function RunExecuteStage({
   const [accountFilter, setAccountFilter] = useState<string[]>([]);
   const [activePopover, setActivePopover] = useState<string | null>(null);
   // Currency sits beside Amount (Currency & Exchange Rates).
-  const [columnOrder, setColumnOrder] = useState<string[]>(['vendor', 'invoices', 'method', 'account', 'reference', 'memo', 'proof', 'currency', 'amount']);
+  const [columnOrder, setColumnOrder] = useState<string[]>(['vendor', 'invoices', 'method', 'account', 'rate', 'fx', 'reference', 'memo', 'proof', 'currency', 'amount']);
   const [columnVisibility, setColumnVisibility] = useState<Record<string, boolean>>({});
   const [columnFilters, setColumnFilters] = useState<Record<string, ColumnFilterState>>({});
   const [frozenColumns, setFrozenColumns] = useState<Set<string>>(() => new Set(['vendor']));
@@ -373,64 +381,10 @@ export function RunExecuteStage({
   // to the estimate at the payment date's rate.
   const apSettings = useApSettings();
   const apPerms = useApPermissions();
-  const toBaseAt = (n: number, rate: number) => Math.round(n * rate * 100) / 100;
-  /* One bank rate per currency (2 Dec 2026, Vendor payments 24–26): the
-   * run asks for the rate the bank used once for each currency it pays
-   * from a base account, and every payment in that currency takes it.
-   * Each currency shows its currency gain or loss, then the run's total.
-   * It replaced a "Bank Took" figure typed on every payment. */
-  const [bankRateText, setBankRateText] = useState<Record<string, string>>({});
-  /** "Amount the bank took" while it's typed, per currency (3 Dec 2026): it
-   *  and the rate are linked, so typing either works out the other. */
-  const [bankTookText, setBankTookText] = useState<Record<string, string>>({});
-  const convertingGroups = phaseGroups.filter(groupConverts);
-  const bankCurrencies = Array.from(new Set(convertingGroups.map(groupCurrency))).sort();
-  const dayRateOf = (cur: string) => {
-    const g = convertingGroups.find((x) => groupCurrency(x) === cur);
-    return g ? groupRate(run, g) : 1;
-  };
-  const rateTextOf = (cur: string) => bankRateText[cur] ?? rateInputText(run.bankRates?.[cur] ?? dayRateOf(cur));
-  const setCurrencyBankRate = (cur: string, text: string) => {
-    setBankRateText((prev) => ({ ...prev, [cur]: text }));
-    const rate = parseRateInput(text);
-    runsApi.updateRun(run.id, (r) => {
-      const rates = { ...(r.bankRates ?? {}) };
-      if (rate != null && Math.abs(rate - dayRateOf(cur)) > 1e-9) rates[cur] = rate;
-      else delete rates[cur];
-      return {
-        ...r,
-        bankRates: rates,
-        // The currency's rate wins over any figure typed on one payment before.
-        groups: r.groups.map((g) => (groupCurrency(g) === cur && g.bankAmount != null ? { ...g, bankAmount: undefined } : g)),
-      };
-    });
-  };
-  /** A payment's currency gain or loss for this pass: the cash at each
-   *  invoice's own rate against the bank's. Credit drawn keeps the rate it
-   *  was paid at, so it has none. */
-  const passFxOf = (g: (typeof phaseGroups)[number]) => {
-    const plan = planGroupPass(run, g, amountFor(g));
-    const day = groupRate(run, g);
-    const bank = groupBankRate(run, g) ?? day;
-    const invRate = (line: (typeof plan.slices)[number]['line']) => {
-      if (line.isPreInvoice) return bank;
-      if (line.invoiceRate) return line.invoiceRate;
-      const inv = invoices.find((i) => i.id === line.invoiceId);
-      return inv ? invoiceFx(inv).rate : day;
-    };
-    const carried = plan.slices.reduce((sum, x) => sum + toBaseAt(x.cash, invRate(x.line)), 0);
-    return Math.round((carried - toBaseAt(plan.cash, bank)) * 100) / 100;
-  };
-  const currencyRows = bankCurrencies.map((cur) => {
-    const groups = convertingGroups.filter((g) => groupCurrency(g) === cur);
-    const amount = Math.round(groups.reduce((sum, g) => sum + amountFor(g), 0) * 100) / 100;
-    const invoiceCount = groups.reduce((sum, g) => sum + groupLines(run, g).filter((l) => lineRemaining(l) > 0.004).length, 0);
-    const fx = Math.round(groups.reduce((sum, g) => sum + passFxOf(g), 0) * 100) / 100;
-    const rate = parseRateInput(rateTextOf(cur));
-    const gap = rate != null ? rateGapPct(rate, dayRateOf(cur)) : 0;
-    return { cur, groups, amount, invoiceCount, fx, rate, gap, far: rate != null && bankRateNeedsReview(rate, dayRateOf(cur), apSettings.allowedDifferencePct) };
-  });
-  const runFx = Math.round(currencyRows.reduce((sum, r) => sum + r.fx, 0) * 100) / 100;
+  // Each payment sets its own rate in its Configure currency window
+  // (Mahreen, 7 Dec 2026, evening): it replaced one bank rate per currency
+  // typed over the table (2 Dec 2026).
+  const [currencyGroup, setCurrencyGroup] = useState<(typeof run.groups)[number] | null>(null);
   const setGroupAccount = (key: string, payFromAccountId: string) => {
     runsApi.updateRun(run.id, (r) => ({
       ...r,
@@ -629,19 +583,18 @@ export function RunExecuteStage({
       setConfirmOpen(false);
       return;
     }
-    // A bank rate past the allowed difference from the day's (Currency &
-    // Exchange Rates) needs a role that may change a payment's rate.
-    const blockedBank = apPerms.canChangePaymentRate
-      ? undefined
-      : selectedGroups.find((g) => {
-          if (!groupConverts(g)) return false;
-          const rate = g.bankAmount != null ? derivedRate(amountFor(g), g.bankAmount) : groupBankRate(run, g);
-          return rate != null && bankRateNeedsReview(rate, groupRate(run, g), apSettings.allowedDifferencePct);
-        });
-    if (blockedBank) {
+    // A rate 5% or more from the daily market rate needs its reason, given
+    // in the payment's Configure currency window (7 Dec 2026, evening).
+    const noReason = selectedGroups.find((g) => {
+      if (!groupConverts(g)) return false;
+      const rate = g.bankAmount != null ? derivedRate(amountFor(g), g.bankAmount) : groupBankRate(run, g);
+      return rate != null && Math.abs(rateGapPct(rate, groupRate(run, g))) >= RATE_CHANGE_WARN_PCT - 1e-9 && !(g.rateReason ?? '').trim();
+    });
+    if (noReason) {
       setConfirmOpen(false);
-      toast.error('The bank’s rate needs someone who can change a payment’s rate', {
-        description: `${blockedBank.vendor}: more than ${apSettings.allowedDifferencePct}% from the payment date’s daily market rate. Check the bank’s figure, or ask someone allowed in Settings, Permissions.`,
+      setCurrencyGroup(noReason);
+      toast.error('The bank’s rate needs a reason', {
+        description: `${noReason.vendor}: ${RATE_CHANGE_WARN_PCT}% or more from the daily market rate. Enter the reason in Configure currency.`,
       });
       return;
     }
@@ -921,40 +874,35 @@ export function RunExecuteStage({
       render: (g) => <CurrencyCell code={groupCurrency(g)} />,
     },
     {
-      // From a base account paying foreign invoices, what the bank took
-      // (Currency & Exchange Rates, rule 7): estimated at the payment
-      // date's rate until entered; the rate is worked out from it. A bank
-      // rate past Settings' allowed difference needs review, and a role
-      // without "Change the Exchange Rate on a Payment" can't record it.
-      key: 'bank',
-      label: `Bank Took (${BASE_CURRENCY})`,
-      tooltip: `From a ${BASE_CURRENCY} account paying invoices in another currency: what the bank took, at the currency's bank rate entered above, and the payment's currency gain or loss.`,
-      minWidth: 150,
-      defaultWidth: 170,
-      align: 'right',
+      // Each payment's own rate (Mahreen, 7 Dec 2026, evening): the daily
+      // market rate until edited in its Configure currency window, then
+      // "Rate changed". From the invoices' own currency, "No conversion".
+      key: 'rate',
+      label: 'Exchange Rate',
+      tooltip: 'The rate this payment uses: the daily market rate, or the bank\'s rate set in Configure currency. From an account in the invoices\' currency nothing converts.',
+      minWidth: 180,
+      defaultWidth: 200,
       sortable: false,
       filterable: false,
-      getValue: (g) => g.bankAmount ?? 0,
-      render: (g) => {
-        const cur = groupCurrency(g);
-        if (isBaseCurrency(cur)) return <span className="text-[11px] text-slate-400">No conversion</span>;
-        if (!groupConverts(g)) return <span className="text-[11px] text-slate-400">Paid in {cur}, nothing converts</span>;
-        // At the currency's bank rate, entered once above (2 Dec 2026).
-        const rate = groupBankRate(run, g);
-        const value = groupBankTook(run, g, amountFor(g));
-        const fx = passFxOf(g);
-        return (
-          <div className="w-full text-right">
-            <span className="block text-[12.5px] tabular-nums text-foreground" style={{ fontWeight: 500 }}>{formatMoney(value, BASE_CURRENCY)}</span>
-            <span className="block text-[10.5px] mt-0.5 tabular-nums text-slate-500" style={{ fontWeight: 500 }}>
-              {rate != null ? `At ${rateSentence(cur, rate)}` : 'At the daily market rate'}
-              {Math.abs(fx) >= 0.005 && (
-                <span style={{ color: varianceHex(fx) }}> · {signedVariance(fx)}</span>
-              )}
-            </span>
-          </div>
-        );
-      },
+      getValue: (g) => groupBankRate(run, g) ?? 0,
+      render: (g) => <RunRateCell run={run} group={g} onConfigure={setCurrencyGroup} />,
+    },
+    {
+      // The payment's FX variance at that rate: + gain green, − loss red.
+      key: 'fx',
+      label: 'FX Variance',
+      tooltip: PAYMENT_FX_VARIANCE_TITLE,
+      minWidth: 120,
+      defaultWidth: 140,
+      align: 'right',
+      sortable: true,
+      filterable: false,
+      getValue: (g) => groupFxOf(run, g, invoices)?.amount ?? 0,
+      render: (g) => (
+        <div className="w-full text-right">
+          <RunFxCell run={run} group={g} invoices={invoices} />
+        </div>
+      ),
     },
     {
       key: 'amount',
@@ -1323,122 +1271,16 @@ export function RunExecuteStage({
         </div>
       </div>
 
-      {/* The bank's rate by currency (2 Dec 2026, Vendor payments 24–26):
-          one rate for each currency paid from a base account, used for
-          every invoice in it, with that currency's gain or loss and the
-          run's total. */}
-      {currencyRows.length > 0 && (
-        <div className="px-3 sm:px-4 lg:px-5 py-3 bg-white border-b border-slate-100 shrink-0">
-          <div className="flex items-baseline justify-between gap-3 mb-2 flex-wrap">
-            <p className="text-[12.5px] text-foreground" style={{ fontWeight: 600 }}>Bank's rate by currency</p>
-            <p className="text-[11px] text-slate-500">One rate per currency, used for every invoice in it. Enter the rate your bank used.</p>
-          </div>
-          <div className="rounded-xl border border-[#E8ECF1] bg-white overflow-hidden">
-            <table className="w-full border-collapse">
-              <thead>
-                <tr className="bg-[#FAFBFC] border-b border-[#E8ECF1]">
-                  <th className="px-3 py-2 text-[11px] text-slate-500 text-left" style={{ fontWeight: 600 }}>Currency</th>
-                  <th className="px-3 py-2 text-[11px] text-slate-500 text-left" style={{ fontWeight: 600 }}>Invoices</th>
-                  <th className="px-3 py-2 text-[11px] text-slate-500 text-left" style={{ fontWeight: 600 }}>Bank's rate</th>
-                  <th className="px-3 py-2 text-[11px] text-slate-500 text-left" style={{ fontWeight: 600 }}>Amount the bank took</th>
-                  <th className="px-3 py-2 text-[11px] text-slate-500 text-right" style={{ fontWeight: 600 }}>Currency gain or loss</th>
-                </tr>
-              </thead>
-              <tbody>
-                {currencyRows.map((row, i) => {
-                  const text = rateTextOf(row.cur);
-                  const edited = row.rate == null || Math.abs(row.rate - dayRateOf(row.cur)) > 1e-9;
-                  return (
-                    <tr key={row.cur} className={i > 0 ? 'border-t border-[#F1F5F9]' : undefined}>
-                      <td className="px-3 py-2 align-top"><CurrencyCell code={row.cur} /></td>
-                      <td className="px-3 py-2 align-top text-[12px] text-slate-700 tabular-nums whitespace-nowrap">
-                        {row.invoiceCount} invoice{row.invoiceCount === 1 ? '' : 's'} · {formatMoney(row.amount, row.cur)}
-                      </td>
-                      <td className="px-3 py-2 align-top">
-                        <div
-                          className={`h-9 w-[220px] rounded-lg px-2.5 flex items-center gap-1 text-[12.5px] bg-white border ${
-                            row.rate == null ? 'border-red-400 ring-2 ring-red-100' : row.far ? 'border-amber-300' : 'border-border focus-within:border-primary focus-within:ring-1 focus-within:ring-primary/20'
-                          }`}
-                        >
-                          <span className="text-slate-500 whitespace-nowrap shrink-0">1 {row.cur} = {moneyPrefix(BASE_CURRENCY).trim()}</span>
-                          <input
-                            inputMode="decimal"
-                            aria-label={`Bank's rate, ${BASE_CURRENCY} per 1 ${row.cur}`}
-                            value={text}
-                            onChange={(e) => setCurrencyBankRate(row.cur, e.target.value.replace(/[^\d.]/g, ''))}
-                            className="flex-1 min-w-0 bg-transparent outline-none tabular-nums text-slate-700"
-                            style={{ fontWeight: 500 }}
-                          />
-                          {edited && (
-                            <button
-                              type="button"
-                              onClick={() => setCurrencyBankRate(row.cur, rateInputText(dayRateOf(row.cur)))}
-                              className="shrink-0 text-slate-400 hover:text-primary cursor-pointer"
-                              title={`Back to the daily market rate, ${formatRate(dayRateOf(row.cur))}`}
-                              aria-label="Back to the daily market rate"
-                            >
-                              <RotateCcw className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                        <p className={`text-[10.5px] mt-1 leading-snug ${row.far ? 'text-amber-800' : 'text-slate-400'}`}>
-                          {row.rate == null
-                            ? "Enter the bank's rate, above zero."
-                            : row.far
-                              ? `This rate is ${Math.abs(row.gap).toFixed(2)}% ${row.gap > 0 ? 'higher' : 'lower'} than the daily market rate for ${formatRateDate(run.paymentDate)}.`
-                              : edited
-                                ? `Used for ${row.groups.length} payment${row.groups.length === 1 ? '' : 's'}.`
-                                : "Filled in with the payment date's daily market rate."}
-                        </p>
-                      </td>
-                      {/* Linked to the rate (3 Dec 2026): the amount at it, in
-                          the base account's currency; typing it works out the rate. */}
-                      <td className="px-3 py-2 align-top">
-                        <div className="h-9 w-[200px] rounded-lg px-2.5 flex items-center gap-1 text-[12.5px] bg-white border border-border focus-within:border-primary focus-within:ring-1 focus-within:ring-primary/20">
-                          <span className="text-slate-500 whitespace-nowrap shrink-0">{moneyPrefix(BASE_CURRENCY).trim()}</span>
-                          <input
-                            inputMode="decimal"
-                            aria-label={`Amount the bank took for ${row.cur}, in ${BASE_CURRENCY}`}
-                            value={bankTookText[row.cur] ?? (row.rate != null ? bankTookAt(row.amount, row.rate).toFixed(2) : '')}
-                            onChange={(e) => {
-                              const t = e.target.value.replace(/[^\d.]/g, '');
-                              setBankTookText((prev) => ({ ...prev, [row.cur]: t }));
-                              const r = rateFromBankTook(row.amount, Number(t));
-                              if (r != null) setCurrencyBankRate(row.cur, String(r));
-                            }}
-                            onBlur={() => setBankTookText((prev) => { const next = { ...prev }; delete next[row.cur]; return next; })}
-                            className="flex-1 min-w-0 bg-transparent outline-none tabular-nums text-slate-700"
-                            style={{ fontWeight: 500 }}
-                          />
-                        </div>
-                        <p className="text-[10.5px] mt-1 leading-snug text-slate-400">Enter the rate or this amount; the other is worked out.</p>
-                      </td>
-                      <td className="px-3 py-2 align-top text-right text-[12px] tabular-nums whitespace-nowrap" style={{ fontWeight: 600, color: Math.abs(row.fx) < 0.005 ? '#64748B' : varianceHex(row.fx) }}>
-                        {Math.abs(row.fx) < 0.005 ? 'None' : `Currency ${row.fx > 0 ? 'gain' : 'loss'}: ${formatMoney(Math.abs(row.fx), BASE_CURRENCY)}`}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-              <tfoot>
-                <tr className="bg-[#FAFBFC] border-t border-[#E8ECF1]">
-                  <td colSpan={4} className="px-3 py-2 text-[12px] text-slate-800" style={{ fontWeight: 600 }}>
-                    Total
-                    {Math.abs(runFx) >= 0.005 && (
-                      <span className="ml-2 text-[11px] text-slate-500" style={{ fontWeight: 400 }}>
-                        This run costs {runFx < 0 ? 'more' : 'less'} in your base currency than the invoices.
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-3 py-2 text-right text-[12px] tabular-nums whitespace-nowrap" style={{ fontWeight: 700, color: Math.abs(runFx) < 0.005 ? '#334155' : varianceHex(runFx) }}>
-                    {Math.abs(runFx) < 0.005 ? 'No currency gain or loss' : `Currency ${runFx > 0 ? 'gain' : 'loss'}: ${formatMoney(Math.abs(runFx), BASE_CURRENCY)}`}
-                  </td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+      {/* The run's FX variance by currency, its net and what it costs
+          against the invoices (Mahreen, 7 Dec 2026, evening). Each payment
+          sets its own rate in its Configure currency window, in the table. */}
+      {phaseGroups.some((g) => !isBaseCurrency(groupCurrency(g))) && (
+        <div className="px-3 sm:px-4 lg:px-5 py-2.5 bg-white border-b border-slate-100 shrink-0">
+          <RunFxSummary run={run} invoices={invoices} layout="row" />
         </div>
       )}
+
+      <RunGroupCurrencyDialog run={run} group={currencyGroup} invoices={invoices} runsApi={runsApi} onOpenChange={(o) => { if (!o) setCurrencyGroup(null); }} />
 
       {/* The listing DataTable (user 10/15): same table as the start-run
           step and every listing page. Header menus sort, filter, freeze,

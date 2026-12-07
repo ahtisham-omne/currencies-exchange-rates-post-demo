@@ -1,5 +1,7 @@
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
-import { estimatedRateOf, needsBankRate, withBankRate } from '@/app/currency/paymentLedger';
+import { estimatedRateOf, needsBankRate, paymentAccountCurrencyOf, withBankRate } from '@/app/currency/paymentLedger';
+import { accountDayRateOn, pairRateText } from '@/app/currency/paymentRules';
+import { settledCurrencyOf } from '@/app/currency/paymentFx';
 import { localTodayIso } from '@/app/lib/dueBucket';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Layout, type AppView } from '@/app/components/Layout';
@@ -545,6 +547,21 @@ export default function App() {
     if (allocations.length > 0) handleSettleInvoices(allocations);
     toast.success('Payment marked as paid', { description: 'Applied invoices settled and balances updated.' });
   }, [payments, invoices, handleSettleInvoices]);
+
+  // A scheduled payment's bank rate, saved from its Currency configuration
+  // on or after its payment date (Mahreen, 7 Dec 2026, evening): it stays
+  // Scheduled, carrying the rate (or the amount the bank took) to match the
+  // bank statement; Mark as paid starts from it. Null goes back to the day's.
+  const handleSavePaymentRate = useCallback((paymentId: string, bankRate: number | null, rateProof?: Payment['rateProof']) => {
+    const target = payments.find((p) => p.id === paymentId && p.status === 'Scheduled');
+    if (!target || !needsBankRate(target)) return;
+    const accountCurrency = paymentAccountCurrencyOf(target);
+    const currency = settledCurrencyOf(target);
+    const rate = bankRate ?? accountDayRateOn(currency, accountCurrency, target.paymentDate);
+    const next = { ...withBankRate(target, rate, invoices), rateEdited: bankRate != null || undefined, ...(rateProof?.length ? { rateProof } : {}) };
+    setPayments((prev) => prev.map((p) => (p.id === paymentId ? next : p)));
+    toast.success('Bank rate saved', { description: `${target.paymentNumber}: ${pairRateText(currency, accountCurrency, rate)}. Its gain or loss moved with it.` });
+  }, [payments, invoices]);
 
   const handleReversePayment = useCallback((args: { invoiceId?: string; paymentReference: string; amount?: number; reason?: string }) => {
     const { invoiceId, paymentReference, amount, reason } = args;
@@ -1225,6 +1242,7 @@ export default function App() {
             onReversePayment={handleReversePayment}
             onVoidPayment={handleVoidPayment}
             onMarkPaid={ledger === 'ap' ? handleMarkPaymentPaid : undefined}
+            onSavePaymentRate={ledger === 'ap' ? handleSavePaymentRate : undefined}
             // Notes share the invoice notes store, keyed per payment (user 10/22/26).
             notes={invoiceNotes[`payment:${selectedPayment.id}`] ?? EMPTY_NOTES}
             onAddNote={(text) => handleAddNote(`payment:${selectedPayment.id}`, text)}

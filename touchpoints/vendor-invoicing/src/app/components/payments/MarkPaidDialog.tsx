@@ -19,6 +19,9 @@ import { bankRatePairOf, estimatedRateOf, needsBankRate, paymentAccountCurrencyO
 import { accountDayRateOn, bankRateNeedsReview, dayRateOn } from '@/app/currency/paymentRules';
 import { useApSettings } from '@/app/hooks/useApSettings';
 import { RateAttachments, type RateAttachment } from '@/app/components/currency/RateAttachments';
+import { PaymentCurrencyConfigDialog } from '@/app/components/currency/PaymentCurrencyConfig';
+import { bankRateOf } from '@/app/currency/paymentLedger';
+import { useApPermissions } from '@/app/hooks/useApSettings';
 
 /** Proof of the bank's rate, per currency pair (2 Dec 2026). */
 export type RateProof = { name: string; size: string; type: string }[];
@@ -89,7 +92,75 @@ function pairGroupsOf(payments: Payment[]): PairGroup[] {
   });
 }
 
-export function MarkPaidDialog({
+/** One scheduled payment the bank converts opens its own Currency
+ *  configuration window to be marked paid (Mahreen, 7 Dec 2026, evening:
+ *  "use this modal for vendor payments"): the payment date's rate, the
+ *  bank's rate or the amount it took, the gain or loss and the proof, with
+ *  Mark as Paid. Several payments keep one rate per currency pair below. */
+function MarkOnePaidWindow({
+  open,
+  onOpenChange,
+  payment,
+  invoices,
+  onConfirm,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  payment: Payment;
+  invoices: Invoice[];
+  onConfirm: (rates: Record<string, number>, proofs: Record<string, RateProof>) => void;
+}) {
+  const allowedPct = useApSettings().allowedDifferencePct;
+  const perms = useApPermissions();
+  const ledger = useMemo(() => paymentLedger(payment, invoices), [payment, invoices]);
+  const currency = settledCurrencyOf(payment);
+  const accountCurrency = paymentAccountCurrencyOf(payment);
+  const dayRate = dayRateOn(currency, payment.paymentDate);
+  return (
+    <PaymentCurrencyConfigDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      documentLabel={payment.paymentNumber}
+      invoiceLabel={payment.appliedInvoices.map((a) => a.invoiceNumber).join(', ') || undefined}
+      vendorName={payment.vendor}
+      currency={currency}
+      vendorReceives={payment.amount}
+      accounts={PAY_FROM_ACCOUNTS}
+      value={{ accountId: payment.bankAccount, bankRate: payment.rateEdited ? rateInputText(bankRateOf(payment)) : null }}
+      youPayIn={ledger.youPayIn}
+      paymentDate={payment.paymentDate}
+      dayRate={dayRate}
+      lines={ledger.lines}
+      credits={ledger.credits}
+      allowedPct={allowedPct}
+      canRecordPastAllowed={perms.canChangePaymentRate}
+      accountLocked
+      primaryLabel="Mark as Paid"
+      confirmUnchanged
+      onSave={(next) => {
+        const pair = bankRatePairOf(payment);
+        // Left as it was: the payment date's daily market rate, confirmed.
+        const rate = parseRateInput(next.bankRate) ?? accountDayRateOn(currency, accountCurrency, payment.paymentDate);
+        const files = next.proof ?? [];
+        onConfirm({ [pair]: rate }, files.length ? { [pair]: files.map(({ name, size, type }) => ({ name, size, type })) } : {});
+      }}
+    />
+  );
+}
+
+export function MarkPaidDialog(props: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  payments: Payment[];
+  invoices?: Invoice[];
+  onConfirm: (rates: Record<string, number>, proofs: Record<string, RateProof>) => void;
+}) {
+  const one = props.payments.length === 1 && needsBankRate(props.payments[0]) ? props.payments[0] : null;
+  if (one) return <MarkOnePaidWindow open={props.open} onOpenChange={props.onOpenChange} payment={one} invoices={props.invoices ?? []} onConfirm={props.onConfirm} />;
+  return <MarkPaidPairsDialog {...props} />;
+}
+
+function MarkPaidPairsDialog({
   open,
   onOpenChange,
   payments,
