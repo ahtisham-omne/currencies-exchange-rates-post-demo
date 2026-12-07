@@ -1,10 +1,11 @@
 import * as React from 'react';
-import { RotateCcw, Settings2 } from 'lucide-react';
+import { Info, RotateCcw, Settings2 } from 'lucide-react';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/app/components/ui/tooltip';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/app/components/ui/dialog';
 import type { PayFromAccount } from '@/app/data/mockPayments';
 import { BASE_CURRENCY, isBaseCurrency } from '@/app/currency/currencies';
-import { formatMoney, formatRate, formatRateDate } from '@/app/currency/money';
-import { RATE_PROVIDER, toBase } from '@/app/currency/rates';
+import { formatMoney, formatRate, formatRateDate, formatRateShort, moneyPrefix } from '@/app/currency/money';
+import { RATE_PROVIDER, RATE_TYPE_LABEL, toBase } from '@/app/currency/rates';
 import {
   OTHER_CURRENCY_NOTE,
   accountDayRateOn,
@@ -19,8 +20,10 @@ import {
   type SettledLine,
 } from '@/app/currency/paymentRules';
 import { sortPayFromAccounts } from '@/app/currency/payFrom';
-import { AmountBox, LockedCurrency, Section, VarianceCard, baseRate } from './InvoiceCurrencyConfig';
-import { CurrencyBlock, PAYMENT_FX_VARIANCE_TITLE, type CurrencyBlockRow } from './CurrencyBlock';
+import { AmountRow, LockedCurrency, Section, VarianceCard, baseRate, rateAsOfLine } from './InvoiceCurrencyConfig';
+import { CurrencyBlock, PAYMENT_FX_VARIANCE_TITLE, RateTypeChip, type CurrencyBlockRow } from './CurrencyBlock';
+import { CompareRatesLink } from './CompareRates';
+import { linkProvider } from './ProviderLink';
 import { PayFromAccountPicker } from './PayFromAccountPicker';
 import { BankRateBreakdown, BankRateField, SameCurrencyNote, bankRateFigures, parseRateInput, rateInputText } from './BankRateField';
 import { RateAttachments, type RateAttachment } from './RateAttachments';
@@ -29,7 +32,10 @@ import { RateAttachments, type RateAttachment } from './RateAttachments';
  * The payment counterpart of the invoice's (InvoiceCurrencyConfig), in the
  * Currency Touchpoints Map's shape (24 Nov 2026), on the payment rules
  * (currency/paymentRules.ts):
- *  - "Pay from": any account (27 Nov 2026, D7: a third currency too), the
+ *  - Laid out as the vendor invoice's (Mahreen, 7 Dec 2026): Vendor
+ *    receives, You pay in, Exchange rate (rate card, type chip, Compare
+ *    rates), then the payment's own fields under the rate.
+ *  - "You pay in": any account (27 Nov 2026, D7: a third currency too), the
  *    invoices' currency first; the PO's "You pay in" (or the invoice's own
  *    pay-from account) picked the default.
  *  - "Vendor receives": the invoices' currency, fixed.
@@ -127,7 +133,7 @@ export function PaymentCurrencyBlock({
   rows.push({
     label: past ? 'You paid in' : 'You pay in',
     code: accountCurrency,
-    title: account ? `From ${account.label} (${account.currency})${converts ? '; the base equivalent is what the bank took' : ''}` : undefined,
+    title: account ? `From ${account.label} (${account.currency})` : undefined,
   });
   // "You pay", as the vendor invoice's block reads (Mahreen, 7 Dec 2026; it
   // was "Base equivalent"): from a base account, what the bank took; from an
@@ -270,6 +276,8 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
     return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0;
   })();
   const entered = bankRate != null && bankRate !== rateInputText(ourRate);
+  // The rate the card shows: the bank's as entered, else the payment date's.
+  const shownRate = converts && !third ? typedRate ?? ourRate : dayRate;
   const figures = converts
     ? bankRateFigures({ currency, accountCurrency, lines, credits, cash: vendorReceives, dayRate, bankRate: typedRate, paymentDate, fees: feesAmount })
     : null;
@@ -314,7 +322,7 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="sm:max-w-[600px] p-0 gap-0 overflow-hidden !rounded-2xl border-0"
+        className="sm:max-w-[720px] p-0 gap-0 overflow-hidden !rounded-2xl border-0"
         style={{ boxShadow: '0 24px 48px -12px rgba(0,0,0,0.18), 0 0 0 1px rgba(0,0,0,0.05)' }}
         onOpenAutoFocus={(e) => e.preventDefault()}
       >
@@ -335,8 +343,23 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
         </div>
 
         <div className="px-5 py-4 space-y-4 max-h-[70vh] overflow-y-auto" style={{ backgroundColor: '#FAFBFC' }}>
-          {/* The account only (the PO's "You pay in" picked the default). */}
-          <Section label="Pay from">
+          {/* As the vendor invoice's Currency configuration reads (Mahreen,
+              7 Dec 2026): Vendor receives, You pay in, Exchange rate, then
+              what a payment captures besides (the bank's rate, bank fees and
+              the bank advice) under the rate. */}
+          <Section label="Vendor receives">
+            <AmountRow
+              amount={vendorReceives}
+              code={currency}
+              sideWidth={248}
+              side={<LockedCurrency code={currency} detail="· invoice currency" note={`Fixed: the invoices are in ${currency}. ${OTHER_CURRENCY_NOTE}`} />}
+            />
+            <p className="text-[11px] text-slate-500 leading-relaxed">
+              What you owe stays in {currency}, so this payment reduces the {currency} balance.
+            </p>
+          </Section>
+
+          <Section label="You pay in">
             <PayFromAccountPicker
               value={accountId}
               accounts={eligible}
@@ -347,60 +370,71 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
               }}
               readOnly={readOnly}
               documentCurrency={currency}
-              ariaLabel="Pay from account"
+              ariaLabel="You pay in account"
             />
           </Section>
 
-          <Section label="Vendor receives">
-            <div className="flex items-stretch gap-2">
-              <AmountBox text={formatMoney(vendorReceives, currency)} />
-              <div className="w-[248px] shrink-0">
-                <LockedCurrency code={currency} detail="· invoice currency" note={`Fixed: the invoices are in ${currency}. ${OTHER_CURRENCY_NOTE}`} />
-              </div>
-            </div>
-            <p className="text-[11px] text-slate-500 leading-relaxed">
-              What you owe stays in {currency}, so this payment reduces the {currency} balance.
-            </p>
-          </Section>
+          {/* No Base equivalent here, as on the vendor invoice: the base
+              amount shows in the payment's Currency information. */}
 
-          {/* The bank's rate (2 Dec 2026): the one rate entered, and the
-              currency gain or loss it makes. From an account in the
-              invoices' currency there's no rate to enter. */}
-          {!base && converts && (
-            <>
-              <div className="space-y-2">
-                <BankRateField
-                  variant="section"
-                  currency={currency}
-                  accountCurrency={accountCurrency}
-                  value={rateText}
-                  onChange={(t) => setBankRate(t)}
-                  ourRate={ourRate}
-                  check={blocked ? 'blocked' : review ? 'review' : 'ok'}
-                  allowedPct={allowedPct}
-                  readOnly={readOnly}
-                  paymentDate={paymentDate}
-                  amount={vendorReceives}
-                  fees={fees}
-                  onFeesChange={readOnly ? undefined : setFees}
-                />
-                {figures && <BankRateBreakdown currency={currency} accountCurrency={accountCurrency} figures={figures} />}
-                {!readOnly && <RateAttachments hint="Such as the bank advice." files={proof} onChange={setProof} />}
-              </div>
-            </>
+          {!base && (
+            <Section
+              label="Exchange rate"
+              right={
+                <span className="inline-flex items-center gap-1">
+                  {!third && <RateTypeChip type="mid" entered={entered} />}
+                  <CompareRatesLink currency={currency} to={third ? accountCurrency : undefined} selected="mid" />
+                </span>
+              }
+            >
+              {/* The rate card, as the invoice's: type and source, the rate
+                  and its inverse, then the date line. A third currency's
+                  rate is the direct pair, entered below. */}
+              {!third && (
+                <div className="rounded-lg border border-slate-200 bg-white px-3 py-2.5">
+                  <div className="flex items-center gap-1.5 text-[11px] min-w-0">
+                    <span className="inline-block w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: entered ? '#475569' : '#7C3AED' }} />
+                    <span className="shrink-0" style={{ color: entered ? '#475569' : '#7C3AED', fontWeight: 600 }}>
+                      {entered ? 'Entered rate' : RATE_TYPE_LABEL.mid}
+                    </span>
+                    <span className="text-slate-500 min-w-0">· {entered ? "The bank's rate, entered on this payment" : linkProvider(RATE_PROVIDER)}</span>
+                  </div>
+                  <div className="mt-1.5 text-[12px] text-slate-700 tabular-nums leading-5" style={{ fontWeight: 500 }}>
+                    <div>1 {currency} = {moneyPrefix(BASE_CURRENCY).trim()}{formatRateShort(shownRate)}</div>
+                    <div className="text-slate-500" style={{ fontWeight: 400 }}>
+                      1 {BASE_CURRENCY} = {moneyPrefix(currency).trim()}{formatRateShort(1 / shownRate)}
+                    </div>
+                  </div>
+                  <div className="mt-1.5 text-[10.5px] text-slate-400 tabular-nums">
+                    {entered ? `Entered on this payment · payment date ${formatRateDate(paymentDate)}` : rateAsOfLine('mid', paymentDate)}
+                  </div>
+                </div>
+              )}
+              {converts ? (
+                <div className="space-y-2">
+                  <BankRateField
+                    variant="section"
+                    currency={currency}
+                    accountCurrency={accountCurrency}
+                    value={rateText}
+                    onChange={(t) => setBankRate(t)}
+                    ourRate={ourRate}
+                    check={blocked ? 'blocked' : review ? 'review' : 'ok'}
+                    allowedPct={allowedPct}
+                    readOnly={readOnly}
+                    paymentDate={paymentDate}
+                    amount={vendorReceives}
+                    fees={fees}
+                    onFeesChange={readOnly ? undefined : setFees}
+                  />
+                  {figures && <BankRateBreakdown currency={currency} accountCurrency={accountCurrency} figures={figures} />}
+                  {!readOnly && <RateAttachments hint="Such as the bank advice." files={proof} onChange={setProof} />}
+                </div>
+              ) : (
+                <SameCurrencyNote />
+              )}
+            </Section>
           )}
-          {!base && !converts && <SameCurrencyNote />}
-
-          <Section label="Base equivalent">
-            <AmountBox text={`${base || converts ? '' : '≈ '}${formatMoney(cost, BASE_CURRENCY)} ${BASE_CURRENCY}`} />
-            {converts && (
-              <p className="text-[11px] text-slate-500 leading-relaxed">
-                {third
-                  ? `What the bank took, at the ${formatRateDate(paymentDate)} ${accountCurrency} rate.`
-                  : "What the bank took, at the bank's rate."}
-              </p>
-            )}
-          </Section>
 
           {/* The vendor credit applied, each at the rate it was paid at
               (Mahreen, 2026-11-20), as on the invoice. */}
@@ -425,7 +459,21 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
           )}
 
           {!base && !converts && fx && (
-            <Section label="Currency gain or loss">
+            <Section
+              label="Currency gain or loss"
+              right={
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span tabIndex={0} className="inline-flex cursor-help text-slate-400 hover:text-slate-600" aria-label="What is currency gain or loss?">
+                      <Info className="w-3 h-3" />
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent side="top" className="max-w-[260px] text-[11px] z-[300]">
+                    {PAYMENT_FX_VARIANCE_TITLE}
+                  </TooltipContent>
+                </Tooltip>
+              }
+            >
               <VarianceCard amount={fx.amount} caption={paymentRatesText(lines, dayRate)}>
                 <div className="mt-2 pt-2 border-t border-[#EEF2F6] space-y-0.5 text-[11px] text-slate-500 tabular-nums">
                   <div className="flex justify-between gap-3">

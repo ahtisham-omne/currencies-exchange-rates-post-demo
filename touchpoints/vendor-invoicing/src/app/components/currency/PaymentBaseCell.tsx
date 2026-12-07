@@ -3,7 +3,7 @@ import { BASE_CURRENCY, isBaseCurrency } from '@/app/currency/currencies';
 import { formatMoney } from '@/app/currency/money';
 import { paymentFx, settledCurrencyOf } from '@/app/currency/paymentFx';
 import { bankRateOf, paymentAccountCurrencyOf } from '@/app/currency/paymentLedger';
-import { convertsAtBank, costInBase, isThirdCurrency, pairRateText } from '@/app/currency/paymentRules';
+import { convertsAtBank, costInBase, dayRateOn, isThirdCurrency, pairRateText } from '@/app/currency/paymentRules';
 import { DEFAULT_RATE_TYPE, RATE_TYPE_LABEL } from '@/app/currency/rates';
 import type { Payment } from '@/app/data/mockPayments';
 import { BaseMoney } from './Money';
@@ -46,7 +46,12 @@ function paymentRateLine(p: Payment): React.ReactNode {
   if (p.status === 'Scheduled') return <RateLine color={typeColor} label={RATE_TYPE_LABEL[type]} note="Estimate until paid" />;
   if (convertsAtBank(acc, cur)) {
     // A third currency's bank rate is the direct pair (1 USD = C$1.3935).
-    return <RateLine color="#475569" label="Bank's rate" note={isThirdCurrency(acc, cur) ? pairRateText(cur, acc, bankRateOf(p)) : undefined} />;
+    if (isThirdCurrency(acc, cur)) return <RateLine color="#475569" label="Bank's rate" note={pairRateText(cur, acc, bankRateOf(p))} />;
+    // As the vendor invoice's hover and the payment's Currency information
+    // read (7 Dec 2026): the daily market rate, or "Entered rate" once the
+    // bank's rate differs from it.
+    const entered = Math.abs(bankRateOf(p) - dayRateOn(cur, p.paymentDate)) > 1e-9;
+    return entered ? <RateLine color="#475569" label="Entered rate" note="Bank's rate" /> : <RateLine color="#7C3AED" label={RATE_TYPE_LABEL.mid} />;
   }
   return undefined;
 }
