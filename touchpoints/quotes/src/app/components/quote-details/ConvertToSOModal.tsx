@@ -3,7 +3,8 @@ import {
   X, FileCheck, Upload, FileText, Trash2, Plus, AlertCircle, Package,
   Calendar, Truck, ChevronDown, ChevronUp, ArrowLeftRight, Lock, AlertTriangle,
 } from 'lucide-react';
-import { RateLockedTag, activeRateLock, type QuoteRateLock } from '@/app/components/currency/RateLock';
+import { LockedRateSummary, activeRateLock, type QuoteRateLock } from '@/app/components/currency/RateLock';
+import { rateLabel } from '@/app/components/currency/changeRate';
 import { TitledSection } from '../shared/TitledSection';
 import { DatePickerField } from '../quote-creation/date-picker-field';
 import { useDesignMoney, useDocCurrency } from '@/app/components/currency/docCurrencyContext';
@@ -387,21 +388,15 @@ export function ConvertToSOModal({ isOpen, onClose, onConfirm, quoteNumber, cust
               </div>
             </div>
             {lock && fx ? (
-              /* Locked: the quote's rate, read-only, with the Rate locked tag. */
+              /* Locked: the quote's rate, read-only, as the locked summary
+                 (7 Dec 2026, round 2): the rate and its type, who locked it,
+                 when and why. */
               <div style={{ marginTop: '12px' }}>
                 <label style={{ ...labelStyle, fontSize: '10px' }}>Exchange rate</label>
-                <div style={{ ...readOnlyBox, height: 'auto', minHeight: '40px', padding: '8px 12px', alignItems: 'flex-start' }}>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0, flex: 1 }}>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                      <span style={{ fontWeight: 600, color: 'var(--foreground)', fontVariantNumeric: 'tabular-nums' }}>{rateSentence(doc.currency, fx.rate)}</span>
-                      <RateLockedTag lock={lock} />
-                    </span>
-                    <span style={{ fontSize: '11px', color: 'var(--muted-foreground)' }}>
-                      {RATE_TYPE_LABEL[fx.rateType]} · {formatRateDate(fx.rateDate)} · the quote's locked rate
-                    </span>
-                  </div>
-                  <Lock style={{ width: '12px', height: '12px', color: '#CBD5E1', marginTop: '4px', flexShrink: 0 }} />
-                </div>
+                <LockedRateSummary
+                  lock={lock}
+                  rate={{ currency: doc.currency, rate: fx.rate, label: rateLabel(fx.rateType), date: fx.rateDate }}
+                />
                 <p style={{ fontSize: '11px', color: 'var(--muted-foreground)', margin: '8px 0 0', lineHeight: '1.4' }}>
                   The quote's rate is locked, so the sales order takes it.
                 </p>

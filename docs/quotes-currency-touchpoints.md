@@ -202,3 +202,20 @@ The BA lead's copy and controls for the rate lock (written for POs, adapted to a
 - **Kept:** the company setting (Quote settings, "Allow locking a quote's exchange rate") and the Learn more link. Learn more's second paragraph contradicted the new copy (invoices at their own dates) and now reads "The sales order and its invoices then use this rate. Payments still use the rate on their own date, and any difference posts to currency gain or loss."; the last "You can edit it until the quote becomes a sales order."
 
 Checks: `tsc` 23 errors, none in the changed files (all upstream); the one vitest test passes; `npm run touchpoints:build -- quotes` builds.
+
+## Lock rate polish, 7 Dec 2026
+
+Round 2 on the "Lock rate" checkbox; all of Mahreen's strings are unchanged. Paths under `touchpoints/quotes/src/app/`.
+
+- **List tooltips** (`pages/QuotesListPage.tsx` `HEADER_TIPS`): Quote Value "The total in the document's own currency, so it matches what your customer or vendor sees."; Base equivalent "The same total in your base currency, so you can compare and add up rows in different currencies."
+- **Which rate gets locked** (`components/currency/RateLock.tsx` `LockRateField`, `lockRateLine`): ticked and not yet saved, a muted line under the warning, e.g. "Locks 1 EUR = ₨312.63 (Daily market rate, Aug 22, 2026)." In Currency configuration it is the quote's rate (label "Daily market rate", "Corporate rate" or "Entered rate"); on the create flow, today's rate the new quote takes (`stampQuoteRate`).
+- **Locked summary inline** (`LockedRateSummary`): under "Lock rate", a light grey box with "1 EUR = ₨312.63 · Daily market rate" and the hover's sentence "Locked by {name} on {date}. {reason}", plus attachment names as chips when the lock has any (Quotes has no lock attachments today, so none show). The locked helper stays under it.
+- **No "Rate locked" tag in the dialog** (it sat beside the checkbox label). It stays on Currency information's Exchange rate row and on the list.
+- **Unticking a locked rate:** no reason (as before); an amber line instead: "Unlocking: the sales order and its invoices will use the rate on their own date." History and the status timeline record the unlock with no reason.
+- **Reason:** "Enter a reason." only after Save or Create is tried (the create flow has its own flag now, so an earlier step's errors don't show it); whitespace-only counts as empty; the reason is saved trimmed; still a 2-row textarea.
+- **Attachments:** the lock has none in Quotes, so there is nothing to replace. The dashed drop zone in Change rate (`RateAttachments`) is not part of the lock and is unchanged.
+- **Read-only** (after the quote becomes a sales order, or when it can't be changed): checkbox disabled, the summary and the existing "can't change" line; the "You can edit it until…" helper is hidden there because it would contradict that line.
+- **Accessibility:** the checkbox label is clickable; the checkbox is described by its helper; the Reason field has a label, `aria-required`, and, once the error shows, `aria-invalid` and `aria-describedby` pointing at "Enter a reason." (`role="alert"`).
+- **Convert to sales order** (`components/quote-details/ConvertToSOModal.tsx`): a locked quote's read-only Exchange rate box is now the same summary (rate · type, who/when/why) in place of the rate, tag and "· the quote's locked rate" line; "The quote's rate is locked, so the sales order takes it." stays.
+
+Checks: `tsc` 23 errors before and after (all upstream, none new); the one vitest test passes; `npm run touchpoints:build -- quotes` builds. Playwright screenshots (unticked, ticked, ticked with error, locked, unlocking, read-only, create flow, Convert to sales order, list tips) checked at deviceScaleFactor 1.

@@ -7,8 +7,9 @@ import { ConfirmDiscardModal } from '@/app/components/shared/ConfirmDiscardModal
 import { toast } from 'sonner';
 import { DocCurrencyProvider } from '@/app/components/currency/DocCurrency';
 import { isBaseCurrency } from '@/app/currency/currencies';
-import { convertOn, customerCurrency, localTodayIso, todayFx } from '@/app/currency/qFx';
+import { convertOn, customerCurrency, localTodayIso, stampQuoteRate, todayFx } from '@/app/currency/qFx';
 import { LockRateField, useAllowQuoteRateLock, type DraftRateLock } from '@/app/components/currency/RateLock';
+import { rateLabel } from '@/app/components/currency/changeRate';
 import { BASE_CURRENCY } from '@/app/currency/currencies';
 
 interface CreateQuoteModalProps {
@@ -128,6 +129,8 @@ export function CreateQuoteModal({ open: isOpen, onOpenChange, onQuoteCreated, o
   /* "Lock rate" (3 Dec 2026; Mahreen's copy 7 Dec), offered for a quote in a foreign
      currency; locking needs a reason. */
   const [draftLock, setDraftLock] = useState<DraftRateLock>({ lock: false, reason: '' });
+  // "Enter a reason." only once Create has been tried (7 Dec 2026, round 2).
+  const [lockErrors, setLockErrors] = useState(false);
   const allowLock = useAllowQuoteRateLock();
   
   const [quoteDraft, setQuoteDraft] = useState<QuoteDraft>({
@@ -176,6 +179,7 @@ export function CreateQuoteModal({ open: isOpen, onOpenChange, onQuoteCreated, o
       setIsCreating(false);
       setShowErrors(false);
       setDraftLock({ lock: false, reason: '' });
+      setLockErrors(false);
       setQuoteDraft({
         id: `D-${Math.random().toString(36).substr(2, 9).toUpperCase()}`,
         customer: null,
@@ -324,7 +328,7 @@ export function CreateQuoteModal({ open: isOpen, onOpenChange, onQuoteCreated, o
     }
     const locking = allowLock && !isBaseCurrency(draftCurrency) && draftLock.lock;
     if (locking && draftLock.reason.trim() === '') {
-      setShowErrors(true);
+      setLockErrors(true);
       return;
     }
     /* Line items are optional at creation: the quote lands as a Draft
@@ -345,6 +349,7 @@ export function CreateQuoteModal({ open: isOpen, onOpenChange, onQuoteCreated, o
       if (mode === 'another') {
         setQuoteDraft(freshDraft());
         setDraftLock({ lock: false, reason: '' });
+        setLockErrors(false);
         setCurrentStep(1);
         setShowErrors(false);
         setIsCreating(false);
@@ -613,8 +618,13 @@ export function CreateQuoteModal({ open: isOpen, onOpenChange, onQuoteCreated, o
             <div className="shrink-0 border-t border-border bg-slate-50/60 px-4 sm:px-6 py-3">
               <LockRateField
                 value={draftLock}
-                onChange={(next) => { setDraftLock(next); setHasUnsavedChanges(true); }}
-                showErrors={showErrors}
+                onChange={(next) => { setDraftLock(next); setHasUnsavedChanges(true); if (!next.lock) setLockErrors(false); }}
+                rate={(() => {
+                  // The rate the new quote takes: today's, as the list stamps it.
+                  const stamp = stampQuoteRate(draftCurrency, new Date());
+                  return { currency: stamp.currency, rate: stamp.exchangeRate, label: rateLabel(stamp.rateType), date: stamp.rateDate };
+                })()}
+                showErrors={lockErrors}
                 idSuffix="-create"
                 popoverClassName="z-[12500]"
               />

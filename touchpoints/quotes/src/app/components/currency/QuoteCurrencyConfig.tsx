@@ -726,7 +726,8 @@ export function QuoteCurrencyConfigDialog({
   };
 
   const save = () => {
-    // Lock or unlock first: ticking needs a reason, unticking doesn't.
+    // Lock or unlock first: ticking needs a reason (whitespace counts as
+    // none), unticking doesn't and records none.
     if (lockChanged && onRateLock) {
       if (lockDraft.lock && lockDraft.reason.trim() === "") {
         setLockErrors(true);
@@ -955,7 +956,9 @@ export function QuoteCurrencyConfigDialog({
             {/* "Lock rate" (3 Dec 2026; Mahreen's copy and controls, 7 Dec
                 2026): tick to lock the quote's rate with a reason, untick to
                 unlock, until it becomes a sales order; applied on Save, each
-                with a history entry. A locked rate passes on to the order. */}
+                with a history entry. A locked rate passes on to the order.
+                Polish (7 Dec, round 2): the rate it locks, the locked summary
+                inline, no "Rate locked" tag in the dialog. */}
             {!fx.isBase && (
               <section className="space-y-1.5">
                 <div className="rounded-lg border border-slate-200 bg-white px-3 py-2.5 space-y-2">
@@ -963,12 +966,13 @@ export function QuoteCurrencyConfigDialog({
                     value={lockDraft}
                     onChange={(next) => {
                       setLockDraft(next);
+                      // "Enter a reason." waits for the next Save once unticked.
                       if (!next.lock) setLockErrors(false);
                     }}
-                    locked={!!rateLock && lockDraft.lock}
+                    savedLock={rateLock}
+                    rate={{ currency: fx.currency, rate: fx.rate, label: rateLabel(fx.rateType, savedEntered), date: fx.rateDate }}
                     disabled={!lockEditable || (dirty && !rateLock && !lockDraft.lock)}
                     showErrors={lockErrors}
-                    tag={rateLock ? <RateLockedTag lock={rateLock} /> : undefined}
                     idSuffix="-config"
                     note={
                       converted ? (
