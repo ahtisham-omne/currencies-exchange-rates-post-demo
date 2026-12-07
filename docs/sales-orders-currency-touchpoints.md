@@ -181,6 +181,26 @@ The product owner's feedback on Sales Orders. Paths are under `touchpoints/sales
 - SO-000-000-013 (Released, USD): locked directly; no warning.
 - Unlocked orders from a quote (e.g. SO-000-000-000, a Draft) show "From quote".
 
+### Mahreen's copy, 7 Dec 2026
+
+The BA lead set the rate-lock copy and controls (written for POs, carried over to orders on the customer side). They replace the 3 Dec wording above; the 5% / 10% invoice check and the "From quote" tag on unlocked orders from a quote are unchanged.
+
+| Where | Copy |
+|---|---|
+| Checkbox (create screen and Currency configuration) | Lock rate |
+| Unticked | Customer invoices use the rate on their own date. |
+| Ticked (amber warning, before saving) | Use only when the customer contract fixes the rate. This doesn't follow IFRS or US GAAP. |
+| Reason field | Label "Reason", placeholder "Rate fixed in customer contract" |
+| Saving or creating with no reason | Enter a reason. (under the field; Save / Create stays enabled) |
+| Once locked | Customer invoices will use this rate. You can edit it until the first one posts. |
+| Tag / hover | Rate locked / "Locked by {name} on {date}. {reason}"; on an order locked on a quote " From quote {number}." follows (a reason with no full stop gets one first) |
+| Order Value header tooltip | The total in this order's currency. |
+| Base equivalent header tooltip | The total in PKR, so you can compare and add up rows. (`BASE_CURRENCY`) |
+
+- Unticking a locked rate unlocks it; it still asks for a reason (no placeholder), and attachments stay optional when locking. After the first invoice posts the section is read-only, as before.
+- Removed: "Lock this rate", "Enter a reason..." placeholders, "Enter a reason to lock the rate.", the old helper and the "Locked on quote … Reason: …" sentence under the checkbox, "Unlock the rate to change it.", the attachments line in the hover, and the 3 Dec header tooltips. The "From quote" tag's hover now ends "Customer invoices use the rate on their own date."; lock/unlock toasts read "Rate locked" / "Rate unlocked" with the Locked / Unticked lines.
+- The copy lives in one place: `components/currency/rateLock.ts` (`LOCK_*` constants, `rateLockSentence`), used by `CreateRateLock.tsx`, `SOCurrencyConfig.tsx` and `SOSidebar.tsx`; tooltips in `so/SOList.tsx` `HEADER_TIPS`. Activity entries use the same sentence.
+
 ## 8. Updating from the design repo
 
 ```bash

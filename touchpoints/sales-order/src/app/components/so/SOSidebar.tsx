@@ -48,7 +48,7 @@ import { SO_SALES_REP_ROSTER } from "./salesRepRoster";
 import { ArrowRight } from "lucide-react";
 import { type SOCurrencyChange, type SOCurrencyTotals } from "@/app/components/currency/SOCurrencyFields";
 import { SOCurrencyConfigDialog, SOCurrencySummary } from "@/app/components/currency/SOCurrencyConfig";
-import { rateLockSentence } from "@/app/components/currency/rateLock";
+import { LOCK_LOCKED_HELP, LOCK_NOT_LOCKED_HELP, rateLockSentence } from "@/app/components/currency/rateLock";
 import { currencyOriginText } from "@/app/components/currency/SOCurrencyHeaderControls";
 import { DocMoney } from "@/app/components/currency/DocCurrency";
 import { useDocWhole } from "@/app/components/currency/docCurrencyContext";
@@ -1244,9 +1244,9 @@ export function SOSidebar({ so, onOpenInvoicing, onMaterialEvent, pricingAPI, ad
     if (subject === "Rate lock") {
       if (!next.rateLock || !lockEntry) return;
       store.updateSO(so.id, { rateLock: next.rateLock, activityLog: [...so.activityLog, lockEntry] });
-      toast.success(next.rateLock.locked ? "Exchange rate locked" : "Exchange rate unlocked", {
+      toast.success(next.rateLock.locked ? "Rate locked" : "Rate unlocked", {
         position: "top-right",
-        description: next.rateLock.locked ? "The invoice takes this order's rate." : "The invoice takes the daily market rate on its posting date.",
+        description: next.rateLock.locked ? LOCK_LOCKED_HELP : LOCK_NOT_LOCKED_HELP,
       });
       return;
     }

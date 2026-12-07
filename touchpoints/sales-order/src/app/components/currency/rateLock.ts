@@ -7,8 +7,8 @@ import { localTodayIso, soFx } from "@/app/currency/soFx";
  * A user can lock an order's exchange rate, so the invoice takes it rather
  * than the daily market rate on its posting date:
  *  - converted from a quote whose rate was locked: the order is locked with
- *    no choice, "Locked on quote QT-1042 by … on … Reason: …";
- *  - created directly: "Lock this rate" on the create screen, with a reason;
+ *    no choice, "Locked by … on …. {reason} From quote QT-1042.";
+ *  - created directly: "Lock rate" on the create screen, with a reason;
  *  - later: lock or unlock in the order's Currency configuration, with a
  *    reason, until the first invoice posts. After that it is read-only.
  * Invoicing a locked order checks the locked rate against today's daily
@@ -40,13 +40,27 @@ export function firstPostedInvoice(so: Pick<SalesOrder, "linkedTransactions">): 
   return so.linkedTransactions.find((t) => t.type === "Invoice" && !/^(draft|voided?)$/i.test(t.status)) ?? null;
 }
 
-/** "Locked on quote QT-1042 by Sarah Chen on Nov 20, 2026. Reason: …" or
- *  "Locked by … on … Reason: …" (an unlocked one: "Unlocked by …"). */
+/** The "Rate locked" tag's hover (Mahreen's copy, 7 Dec 2026):
+ *  "Locked by {name} on {date}. {reason}", and on an order locked on a
+ *  quote " From quote {number}." after it. An unlocked one (activity log
+ *  only): "Unlocked by … on …. {reason}". */
 export function rateLockSentence(lock: SORateLock): string {
   const verb = lock.locked ? "Locked" : "Unlocked";
-  const where = lock.fromQuote ? ` on quote ${lock.fromQuote}` : "";
-  return `${verb}${where} by ${lock.by} on ${formatRateDate(lock.at)}. Reason: ${lock.reason}`;
+  const reason = lock.reason.trim();
+  const from = lock.fromQuote ? ` From quote ${lock.fromQuote}.` : "";
+  /* A reason with no full stop gets one before " From quote …", so the two sentences read apart. */
+  const said = reason && from && !/[.!?]$/.test(reason) ? `${reason}.` : reason;
+  return `${verb} by ${lock.by} on ${formatRateDate(lock.at)}.${said ? ` ${said}` : ""}${from}`;
 }
+
+/* Rate lock copy (Mahreen, 7 Dec 2026), shared by the create screen and
+ * Currency configuration. */
+export const LOCK_RATE_LABEL = "Lock rate";
+export const LOCK_NOT_LOCKED_HELP = "Customer invoices use the rate on their own date.";
+export const LOCK_WARNING = "Use only when the customer contract fixes the rate. This doesn't follow IFRS or US GAAP.";
+export const LOCK_REASON_PLACEHOLDER = "Rate fixed in customer contract";
+export const LOCK_REASON_MISSING = "Enter a reason.";
+export const LOCK_LOCKED_HELP = "Customer invoices will use this rate. You can edit it until the first one posts.";
 
 /** How far the order's rate is from today's daily market rate, in percent
  *  (negative: lower), with today's rate. Null on a base-currency order. */

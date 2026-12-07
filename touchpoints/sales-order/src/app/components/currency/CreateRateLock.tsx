@@ -1,15 +1,23 @@
-import { Lock } from "lucide-react";
+import { AlertTriangle, Lock } from "lucide-react";
 import { BASE_CURRENCY } from "@/app/currency/currencies";
 import { formatRate, formatRateDate, moneyPrefix } from "@/app/currency/money";
 import { localTodayIso, todayRate } from "@/app/currency/soFx";
+import {
+  LOCK_NOT_LOCKED_HELP,
+  LOCK_RATE_LABEL,
+  LOCK_REASON_MISSING,
+  LOCK_REASON_PLACEHOLDER,
+  LOCK_WARNING,
+} from "./rateLock";
 
-/* ── "Lock this rate" when creating a sales order directly (3 Dec 2026) ──
+/* ── "Lock rate" when creating a sales order directly ──────────────────
  * A strip above the create screen's footer, on an order in a foreign
  * currency: the rate the order takes (today's daily market rate) and a
- * "Lock this rate" checkbox. Locking asks for a reason; the order then
- * shows "Rate locked" on its Exchange rate row, and its invoice takes this
- * rate. Unlocked, the invoice takes the daily market rate on its posting
- * date. */
+ * "Lock rate" checkbox (Mahreen's copy, 7 Dec 2026; "Lock this rate" on
+ * 3 Dec). Unticked: "Customer invoices use the rate on their own date."
+ * Ticked: the amber warning and a Reason field; creating with no reason
+ * shows "Enter a reason." under it. The order then shows "Rate locked" on
+ * its Exchange rate row, and its customer invoices take this rate. */
 
 export interface CreateRateLockValue {
   locked: boolean;
@@ -49,31 +57,34 @@ export function CreateRateLock({
           className="w-3.5 h-3.5 accent-primary cursor-pointer"
         />
         <Lock className="w-3 h-3 text-slate-400" />
-        Lock this rate
+        {LOCK_RATE_LABEL}
       </label>
+      {!value.locked && <p className="basis-full text-[11px] text-slate-500">{LOCK_NOT_LOCKED_HELP}</p>}
       {value.locked && (
-        <label className="flex-1 min-w-[260px] flex items-center gap-2">
-          <span className="text-[11px] text-slate-600 shrink-0" style={{ fontWeight: 600 }}>
-            Reason <span className="text-red-500">*</span>
-          </span>
-          <input
-            value={value.reason}
-            onChange={(e) => onChange({ ...value, reason: e.target.value })}
-            placeholder="Enter a reason..."
-            aria-label="Reason for locking the rate"
-            aria-invalid={missing || undefined}
-            className={`flex-1 h-8 px-2.5 rounded-md border bg-white text-[12px] outline-none focus:ring-1 ${
-              missing ? "border-red-400 focus:border-red-500 focus:ring-red-200" : "border-border focus:border-primary focus:ring-primary/20"
-            }`}
-          />
-        </label>
+        <p className="basis-full flex items-start gap-1.5 text-[11px] text-amber-800 leading-relaxed">
+          <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
+          {LOCK_WARNING}
+        </p>
       )}
       {value.locked && (
-        <p className={`basis-full text-[11px] ${missing ? "text-red-600" : "text-slate-500"}`}>
-          {missing
-            ? "Enter a reason to lock the rate."
-            : "The invoice takes this rate. You can unlock it in Currency configuration until the first invoice posts."}
-        </p>
+        <div className="basis-full">
+          <label className="flex items-center gap-2">
+            <span className="text-[11px] text-slate-600 shrink-0" style={{ fontWeight: 600 }}>
+              Reason <span className="text-red-500">*</span>
+            </span>
+            <input
+              value={value.reason}
+              onChange={(e) => onChange({ ...value, reason: e.target.value })}
+              placeholder={LOCK_REASON_PLACEHOLDER}
+              aria-label="Reason"
+              aria-invalid={missing || undefined}
+              className={`flex-1 min-w-[260px] h-8 px-2.5 rounded-md border bg-white text-[12px] outline-none focus:ring-1 ${
+                missing ? "border-red-400 focus:border-red-500 focus:ring-red-200" : "border-border focus:border-primary focus:ring-primary/20"
+              }`}
+            />
+          </label>
+          {missing && <p className="mt-1 text-[11px] text-red-600">{LOCK_REASON_MISSING}</p>}
+        </div>
       )}
     </div>
   );

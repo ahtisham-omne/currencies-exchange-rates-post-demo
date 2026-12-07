@@ -2066,7 +2066,7 @@ function buildSalesOrder(partial: Partial<SalesOrder> & SOFromQuoteFields): Sale
     ...rateFields,
     ...(receiveAccount && { payToAccount: receiveAccount.id, settlementCurrency: receiveAccount.currency }),
     /* Where the rate came from on an order from a quote, and its lock: the
-       quote's (locked on the quote) or one chosen with "Lock this rate". */
+       quote's (locked on the quote) or one chosen with "Lock rate". */
     ...(partial.sourceQuoteRef && { quoteRate: takesToday ? "today" as const : "quote" as const }),
     ...(partial.rateLock?.locked && { rateLock: partial.rateLock }),
     /* `??` not `||`: an explicit "" means "not set" (e.g. a name-only

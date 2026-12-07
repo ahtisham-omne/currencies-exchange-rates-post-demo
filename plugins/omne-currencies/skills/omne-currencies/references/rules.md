@@ -29,7 +29,7 @@ Functional Spec* (Outline); the prototype repo's commit log.
 7. Accounting (R23 to R25)
 8. Copy (R26 to R28)
 9. Still open: don't build (P1, P2, P5, P7)
-10. Feedback of 3 Dec 2026 (R29)
+10. Feedback of 3 Dec 2026 (R29), lock copy of 7 Dec 2026 (R30)
 
 ## 1. Base currency
 
@@ -851,3 +851,23 @@ alongside a user's own lock.
   dates; whether a payment past 10% blocks or needs a reason; fixing a
   return's base on the ship date. Backlog: pricing rules in other
   currencies.
+
+**R30. Rate lock copy and list tooltips (Mahreen, 7 Dec 2026).** Replaces
+R29's lock wording and its list tooltips on POs, quotes and sales orders.
+- A "Lock rate" checkbox, at creation and in Currency configuration.
+  Unticked: "Receiving and vendor invoices use the rate on their own date."
+  Ticked: an amber warning, "Use only when the vendor contract fixes the
+  rate. This doesn't follow IFRS or US GAAP.", and "Reason" (placeholder
+  "Rate fixed in vendor contract"; empty: "Enter a reason."). Locked:
+  "Receiving and vendor invoices will use this rate. You can edit it until
+  either one posts." Tag "Rate locked"; hover "Locked by {name} on {date}.
+  {reason}".
+- Quotes and sales orders say "customer contract". A quote: "The sales
+  order and its invoices use (will use) this rate", editable "until the
+  quote becomes a sales order". A sales order: "Customer invoices use (will
+  use) this rate", editable "until the first one posts"; locked on a quote,
+  the hover adds "From quote {number}."
+- List tooltips: Amount (Quote Value, Order Value) "The total in this
+  {document}'s currency."; Base equivalent "The total in {base currency},
+  so you can compare and add up rows." Vendor invoices, payments and
+  returns keep R29's wording until told otherwise.

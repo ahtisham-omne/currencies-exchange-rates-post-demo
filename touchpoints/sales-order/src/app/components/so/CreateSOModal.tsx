@@ -466,7 +466,7 @@ export interface SOCreationPayload {
    *  SO so the detail sidebar shows the assignment instead of
    *  defaulting to "Current User". */
   salesReps: { name: string; primary: boolean }[];
-  /** "Lock this rate" (3 Dec 2026): set when the user locked today's rate, with why. */
+  /** "Lock rate" (3 Dec 2026; copy 7 Dec): set when the user locked today's rate, with why. */
   rateLock?: { reason: string };
   lineItems: { catalogCode: string; itemCode: string; itemName: string; itemType: "Serialized" | "Non-Serialized" | "Lot Serialized" | "Lot Non-Serialized"; unitPrice: number; qty: number; priceSource?: LinePriceSource; uom?: string }[];
 }
@@ -514,7 +514,7 @@ export function CreateSOModal({ open, onClose, onContinue }: CreateSOModalProps)
      price at today's rate (an estimate); a price typed by hand converts at
      today's rate, as every line did before. */
   const orderCurrency = customerCurrency(selectedCustomer?.name);
-  /* "Lock this rate" on a foreign order (3 Dec 2026). */
+  /* "Lock rate" on a foreign order (3 Dec 2026; copy 7 Dec). */
   const [rateLock, setRateLock] = useState<CreateRateLockValue>({ locked: false, reason: "" });
   const [rateLockError, setRateLockError] = useState(false);
   const lockOffered = !isBaseCurrency(orderCurrency);

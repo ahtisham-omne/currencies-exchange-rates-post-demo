@@ -34,7 +34,18 @@ import {
   type SORateChange,
 } from "./changeRate";
 import { RateAttachments, type RateAttachment } from "./RateAttachments";
-import { firstPostedInvoice, rateLockSentence, soRateIsLocked, type SORateLock } from "./rateLock";
+import {
+  LOCK_LOCKED_HELP,
+  LOCK_NOT_LOCKED_HELP,
+  LOCK_RATE_LABEL,
+  LOCK_REASON_MISSING,
+  LOCK_REASON_PLACEHOLDER,
+  LOCK_WARNING,
+  firstPostedInvoice,
+  rateLockSentence,
+  soRateIsLocked,
+  type SORateLock,
+} from "./rateLock";
 
 /* ── The order's currency: Order Summary block and Currency Configuration ──
  * Ported from the earlier Sales Orders touchpoint (OrderSummaryCurrencyBlock,
@@ -157,9 +168,10 @@ export function changeTip(change: SORateChange): React.ReactNode {
 }
 
 
-/** "Rate locked" (3 Dec 2026): the order's rate is locked, so its invoice
- *  takes it. The hover says who locked it, when and why, and names the
- *  quote it came from: "Locked on quote QT-1042 by … on … Reason: …". */
+/** "Rate locked" (3 Dec 2026): the order's rate is locked, so its customer
+ *  invoices take it. The hover (Mahreen's copy, 7 Dec 2026) is exactly
+ *  "Locked by {name} on {date}. {reason}", with " From quote {number}."
+ *  after it on an order locked on a quote. */
 export function RateLockedTag({ lock }: { lock: SORateLock }) {
   return (
     <Tooltip delayDuration={200}>
@@ -173,10 +185,7 @@ export function RateLockedTag({ lock }: { lock: SORateLock }) {
         </span>
       </TooltipTrigger>
       <TooltipContent side="top" className="max-w-[260px] text-[11px]">
-        <span className="block space-y-1">
-          <span className="block">{rateLockSentence(lock)}</span>
-          {!!lock.attachments?.length && <span className="block">Attachments: {lock.attachments.map((a) => a.name).join(", ")}</span>}
-        </span>
+        {rateLockSentence(lock)}
       </TooltipContent>
     </Tooltip>
   );
@@ -211,7 +220,7 @@ export function RateOriginTag({ so }: { so: SalesOrder }) {
   if (fx.isBase) return null;
   if (soRateIsLocked(so) && so.rateLock) return <RateLockedTag lock={so.rateLock} />;
   if (so.sourceQuoteRef && so.quoteRate !== "today" && !so.rateChange && !so.rateEdited) {
-    return <FromQuoteTag quote={so.sourceQuoteRef} detail={`The quote's ${RATE_TYPE_LABEL[fx.rateType].toLowerCase()} of ${formatRateDate(fx.rateDate)}, kept when it was converted. Not locked: the invoice takes the daily market rate on its posting date.`} />;
+    return <FromQuoteTag quote={so.sourceQuoteRef} detail={`The quote's ${RATE_TYPE_LABEL[fx.rateType].toLowerCase()} of ${formatRateDate(fx.rateDate)}, kept when it was converted. ${LOCK_NOT_LOCKED_HELP}`} />;
   }
   return null;
 }
@@ -527,6 +536,8 @@ export function SOCurrencyConfigDialog({
   const lockEditable = !fx.isBase && !postedInvoice && so.status !== "Cancelled" && so.status !== "Archived";
   const [lockOn, setLockOn] = React.useState(savedLocked);
   const [lockReason, setLockReason] = React.useState("");
+  /* Saving a lock change with no reason: "Enter a reason." under the field. */
+  const [lockError, setLockError] = React.useState(false);
   const [lockFiles, setLockFiles] = React.useState<RateAttachment[]>([]);
   /* Locked and staying locked: the rate and the currency are fixed. */
   const rateHeld = savedLocked && lockOn;
@@ -555,6 +566,7 @@ export function SOCurrencyConfigDialog({
     setAttachments([]);
     setConfirming(false);
     setLockOn(savedLocked);
+    setLockError(false);
     setLockReason("");
     setLockFiles([]);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -621,8 +633,9 @@ export function SOCurrencyConfigDialog({
   const lockDirty = lockEditable && sameCurrency && lockOn !== savedLocked;
   const canSave =
     (dirty || lockDirty) &&
-    (!dirty || ((!needsReason || reason.trim() !== "") && (!entered || typedRate != null) && !pastBlock)) &&
-    (!lockDirty || lockReason.trim() !== "");
+    (!dirty || ((!needsReason || reason.trim() !== "") && (!entered || typedRate != null) && !pastBlock));
+  /* A lock change needs a reason; Save stays enabled and says so (7 Dec 2026). */
+  const lockReasonMissing = lockDirty && lockReason.trim() === "";
   /* The lock as it will be saved: who, when and why; unchanged when left out. */
   const nextLock = (): SORateLock | undefined =>
     lockDirty
@@ -646,6 +659,10 @@ export function SOCurrencyConfigDialog({
       return;
     }
     if (!canSave) return;
+    if (lockReasonMissing) {
+      setLockError(true);
+      return;
+    }
     const rateLock = nextLock();
     if (readOnly || !dirty) {
       // Only the lock changed.
@@ -890,7 +907,10 @@ export function SOCurrencyConfigDialog({
               </section>
             )}
 
-            {/* Rate lock (3 Dec 2026): lock or unlock, with a reason, until the
+            {/* Rate lock (3 Dec 2026; Mahreen's copy 7 Dec 2026): a "Lock rate"
+                checkbox. Unticked: the not-locked line. Ticking: the amber
+                warning and a Reason. Locked: the locked line. Unticking a
+                locked rate unlocks it, with a reason. Changeable until the
                 first invoice posts; read-only after, saying why. */}
             {!fx.isBase && sameCurrency && (
               <section className="space-y-1.5">
@@ -904,7 +924,7 @@ export function SOCurrencyConfigDialog({
                   </p>
                 ) : (
                   <>
-                    <label className={`flex items-start gap-2.5 rounded-lg border border-slate-200 bg-white px-3 py-2.5 ${lockEditable ? "cursor-pointer" : "opacity-60 cursor-not-allowed"}`}>
+                    <label className={`inline-flex items-center gap-2 text-[12px] text-slate-700 ${lockEditable ? "cursor-pointer" : "opacity-60 cursor-not-allowed"}`} style={{ fontWeight: 500 }}>
                       <input
                         type="checkbox"
                         checked={lockOn}
@@ -913,24 +933,20 @@ export function SOCurrencyConfigDialog({
                           setLockOn(e.target.checked);
                           setLockReason("");
                           setLockFiles([]);
+                          setLockError(false);
                         }}
-                        className="mt-0.5 w-3.5 h-3.5 accent-primary cursor-pointer"
-                        aria-label="Lock this rate"
+                        className="w-3.5 h-3.5 accent-primary cursor-pointer"
                       />
-                      <span className="min-w-0">
-                        <span className="block text-[12px] text-slate-700" style={{ fontWeight: 500 }}>Lock this rate</span>
-                        <span className="block text-[11px] text-slate-500 leading-relaxed">
-                          The invoice takes this order's rate. Unlocked, it takes the daily market rate on its posting date. You can lock or unlock it until the first invoice posts.
-                        </span>
-                      </span>
+                      {LOCK_RATE_LABEL}
                     </label>
-                    {savedLocked && so.rateLock && !lockDirty && (
-                      <p className="text-[11px] text-slate-500 leading-relaxed">{rateLockSentence(so.rateLock)}</p>
+                    {!lockOn && <p className="text-[11px] text-slate-500 leading-relaxed">{LOCK_NOT_LOCKED_HELP}</p>}
+                    {rateHeld && <p className="text-[11px] text-slate-500 leading-relaxed">{LOCK_LOCKED_HELP}</p>}
+                    {lockOn && !savedLocked && (
+                      <p className="flex items-start gap-1.5 text-[11px] text-amber-800 leading-relaxed">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
+                        {LOCK_WARNING}
+                      </p>
                     )}
-                    {!savedLocked && so.rateLock && !so.rateLock.locked && !lockDirty && (
-                      <p className="text-[11px] text-slate-500 leading-relaxed">{rateLockSentence(so.rateLock)}</p>
-                    )}
-                    {rateHeld && <p className="text-[11px] text-slate-500 leading-relaxed">Unlock the rate to change it.</p>}
                     {lockDirty && (
                       <>
                         <label className="block">
@@ -939,14 +955,21 @@ export function SOCurrencyConfigDialog({
                           </span>
                           <textarea
                             value={lockReason}
-                            onChange={(e) => setLockReason(e.target.value)}
-                            placeholder="Enter a reason..."
+                            onChange={(e) => {
+                              setLockReason(e.target.value);
+                              if (e.target.value.trim()) setLockError(false);
+                            }}
+                            placeholder={lockOn ? LOCK_REASON_PLACEHOLDER : undefined}
                             rows={2}
-                            aria-label={lockOn ? "Reason for locking the rate" : "Reason for unlocking the rate"}
-                            className="w-full px-2.5 py-1.5 rounded-md border border-border bg-white text-[12px] outline-none resize-none focus:border-primary focus:ring-1 focus:ring-primary/20"
+                            aria-label="Reason"
+                            aria-invalid={(lockError && lockReasonMissing) || undefined}
+                            className={`w-full px-2.5 py-1.5 rounded-md border bg-white text-[12px] outline-none resize-none focus:ring-1 ${
+                              lockError && lockReasonMissing ? "border-red-400 focus:border-red-500 focus:ring-red-200" : "border-border focus:border-primary focus:ring-primary/20"
+                            }`}
                           />
+                          {lockError && lockReasonMissing && <span className="block mt-1 text-[11px] text-red-600">{LOCK_REASON_MISSING}</span>}
                         </label>
-                        <RateAttachments files={lockFiles} onChange={setLockFiles} />
+                        {lockOn && <RateAttachments files={lockFiles} onChange={setLockFiles} />}
                       </>
                     )}
                   </>

@@ -232,11 +232,10 @@ const COLUMN_DEFS: SOColumnDef[] = [
      stop advertising the columns in the configurator. */
 ];
 
-/* Header tooltips on an info icon (3 Dec 2026), worded as the product
-   owner gave them. */
+/* Header tooltips on an info icon (3 Dec 2026; Mahreen's wording, 7 Dec 2026). */
 const HEADER_TIPS: Record<string, string> = {
-  value: "The total in this order's own currency, as the customer sees it. Use Base equivalent to compare or add up rows in different currencies.",
-  baseEquivalent: `This amount in your base currency (${BASE_CURRENCY}), so you can compare and total rows. Uses this order's exchange rate. It's an estimate until the invoice posts.`,
+  value: "The total in this order's currency.",
+  baseEquivalent: `The total in ${BASE_CURRENCY}, so you can compare and add up rows.`,
 };
 
 /** The info icon after a column's name, with its tooltip. */
@@ -3118,7 +3117,7 @@ export function SOList() {
           primaryPocId: payload.primaryPocId,
           salesRep: primaryRep?.name ?? "",
           salesReps: payload.salesReps,
-          /* "Lock this rate" on the create screen (3 Dec 2026). */
+          /* "Lock rate" on the create screen (3 Dec 2026). */
           ...(payload.rateLock && { rateLock: { locked: true, by: SO_ACTOR, at: new Date().toISOString(), reason: payload.rateLock.reason } }),
           lines: payload.lineItems.map(li => ({ id: "", itemCode: li.itemCode, itemName: li.itemName, itemType: li.itemType, warehouse: "Main Warehouse", orderedQty: li.qty, allocatedQty: 0, pickedQty: 0, shippedQty: 0, deliveredQty: 0, unitPrice: li.unitPrice, priceSource: li.priceSource, uom: li.uom, taxRate: 0.08, allocations: [], cancelled: false, cancelledQty: 0, readyToPick: false })),
         });
