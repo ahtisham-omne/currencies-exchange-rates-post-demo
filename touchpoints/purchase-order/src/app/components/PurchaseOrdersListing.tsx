@@ -92,7 +92,7 @@ const AVAILABLE_COLUMNS: ColumnDef[] = [
   },
   {
     id: "baseEquivalent", label: "Base equivalent", minWidth: 170, align: "right", sortable: true,
-    tooltip: "The same total in your base currency, so you can compare and add up rows in different currencies.",
+    tooltip: "The amount converted to your base currency, so you can compare documents created in different currencies.",
   },
   { id: "orderedItems",     label: "Ordered Item(s)",    minWidth: 180, sortable: true },
   { id: "pointOfContact",   label: "Point of Contact",   minWidth: 170, sortable: true },

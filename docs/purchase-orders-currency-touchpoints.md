@@ -214,7 +214,7 @@ Same in the cart's lock block (`CartPage.tsx`) and Currency configuration (`curr
 - **Attachments.** A compact "Attach file (optional)" link with a paperclip; files as small removable chips (`AttachmentChip` in `currency/RateAttachments.tsx`). Same data. Change rate's attachments use the same control.
 - **Read-only** (a receipt completed): checkbox disabled, the grey details box and the "can't be changed" line.
 - **Keyboard.** The "Lock rate" text is a `<label for>` the checkbox; Space toggles it.
-- **List tooltips** (replace §6b's): Amount "The total in the document's own currency, so it matches what your customer or vendor sees."; Base equivalent "The same total in your base currency, so you can compare and add up rows in different currencies."
+- **List tooltips** (replace §6b's): Amount "The total in the document's own currency, so it matches what your customer or vendor sees."; Base equivalent "The same total in your base currency, so you can compare and add up rows in different currencies." *(Base equivalent changed 8 Dec 2026, Mahreen: "The amount converted to your base currency, so you can compare documents created in different currencies.")*
 
 ## 7. Not in this step
 
