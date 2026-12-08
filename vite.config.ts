@@ -23,9 +23,16 @@ export default defineConfig(({ mode }) => ({
     ),
   },
   plugins: [react(), mode === "development" && componentTagger()].filter(Boolean),
+  // By default the dependency scan crawls every index.html under the root, touchpoints
+  // included, and can pre-bundle React from a touchpoint's own node_modules: two Reacts,
+  // an "Invalid hook call" and a blank page. Scan only the shell.
+  optimizeDeps: {
+    entries: ["index.html"],
+  },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
     },
+    dedupe: ["react", "react-dom"],
   },
 }));
