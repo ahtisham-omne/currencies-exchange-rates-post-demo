@@ -78,10 +78,11 @@ export function formatRate(rate: number): string {
 export const rateSentence = (code: string, rate: number, base = BASE_CURRENCY) =>
   `1 ${code.toUpperCase()} = ${moneyPrefix(base).trim()}${formatRate(rate)} ${base}`;
 
-/** "Nov 04, 2026" from an ISO day, the way the module writes dates. */
+/** "Dec 6, 2026" from an ISO day, the way the module writes dates (no
+ *  leading zero on the day, Mahreen's copy of 7 Dec 2026). */
 export function formatRateDate(iso: string | null | undefined): string {
   if (!iso) return '';
   const d = new Date(`${iso.slice(0, 10)}T00:00:00`);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' });
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }

@@ -517,7 +517,7 @@ export function LogSettlementModal({
                   Return
                 </p>
                 <p className="text-[12px] text-foreground mt-0.5 truncate" style={{ fontWeight: 500 }}>
-                  <span className="tabular-nums" style={{ fontWeight: 600 }}>
+                  <span style={{ fontWeight: 600 }}>
                     {rmaNumber}
                   </span>
                   <span className="text-slate-400 mx-1.5">·</span>
@@ -531,16 +531,16 @@ export function LogSettlementModal({
                 >
                   {receivedSoFar > 0.004 ? 'Remaining' : 'Expected'}
                 </p>
-                <p className="text-[13px] text-foreground tabular-nums mt-0.5" style={{ fontWeight: 700 }}>
+                <p className="text-[13px] text-foreground mt-0.5" style={{ fontWeight: 700 }}>
                   {pk(expectedNet)}
                 </p>
                 {addedTotal > 0.004 && (
-                  <p className="text-[10px] text-rose-600 tabular-nums mt-0.5">
+                  <p className="text-[10px] text-rose-600 mt-0.5">
                     {pk(addedTotal)} new charges
                   </p>
                 )}
                 {receivedSoFar > 0.004 && (
-                  <p className="text-[10px] text-slate-500 tabular-nums mt-0.5">
+                  <p className="text-[10px] text-slate-500 mt-0.5">
                     {pk(receivedSoFar)} received
                   </p>
                 )}
@@ -562,7 +562,7 @@ export function LogSettlementModal({
                 </Label>
               </div>
               <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[12px] text-slate-400 tabular-nums">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[12px] text-slate-400">
                   {moneyPrefix(currency).trim()}
                 </span>
                 <Input
@@ -575,7 +575,7 @@ export function LogSettlementModal({
                     setAmountInput(e.target.value);
                     setTouched(true);
                   }}
-                  className={`h-9 text-[12px] tabular-nums pl-7 bg-white ${
+                  className={`h-9 text-[12px] pl-7 bg-white ${
                     amountError ? 'border-red-300 focus-visible:ring-red-200' : ''
                   }`}
                   placeholder="0.00"
@@ -583,7 +583,7 @@ export function LogSettlementModal({
               </div>
               {amountError && <p className="text-[10px] text-red-600 mt-1">{amountError}</p>}
               {!amountError && foreign && amount > 0 && (
-                <p className="text-[10px] text-slate-500 tabular-nums mt-1">
+                <p className="text-[10px] text-slate-500 mt-1">
                   {converts ? (
                     <>{pk(amount)} at the bank's rate</>
                   ) : (
@@ -621,7 +621,7 @@ export function LogSettlementModal({
                 id="rma-settle-ref"
                 value={reference}
                 onChange={(e) => setReference(e.target.value)}
-                className={`h-9 text-[12px] tabular-nums bg-white placeholder:text-slate-400 ${
+                className={`h-9 text-[12px] bg-white placeholder:text-slate-400 ${
                   referenceError ? 'border-red-300 focus-visible:ring-red-200' : ''
                 }`}
                 placeholder="Check no., ACH trace or wire confirmation"
@@ -684,7 +684,7 @@ export function LogSettlementModal({
             </Select>
             {depositError && <p className="text-[10px] text-red-600 mt-1">{depositError}</p>}
             {foreign && !depositError && (
-              <p className="text-[10px] text-slate-400 mt-1 tabular-nums">
+              <p className="text-[10px] text-slate-400 mt-1">
                 {amount > 0 && depositTo
                   ? converts
                     ? `Worth ${pk(amount)} at the bank's rate.`
@@ -728,7 +728,7 @@ export function LogSettlementModal({
                         setReceivedText(null);
                         setBankRateText(e.target.value.replace(/[^\d.]/g, ''));
                       }}
-                      className="flex-1 min-w-0 bg-transparent outline-none tabular-nums text-slate-700"
+                      className="flex-1 min-w-0 bg-transparent outline-none text-slate-700"
                       style={{ fontWeight: 500 }}
                     />
                     {(rateEdited === 'received' || (bankRateText != null && bankRate !== dayPair)) && (
@@ -753,7 +753,7 @@ export function LogSettlementModal({
                     Amount the bank received
                   </Label>
                   <div className="relative">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[12px] text-slate-400 tabular-nums">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[12px] text-slate-400">
                       {moneyPrefix(depositCurrency).trim()}
                     </span>
                     <Input
@@ -766,7 +766,7 @@ export function LogSettlementModal({
                       }}
                       disabled={amount <= 0}
                       placeholder={amount > 0 ? '0.00' : 'Enter the amount first'}
-                      className="h-9 text-[12px] tabular-nums pl-7 bg-white"
+                      className="h-9 text-[12px] pl-7 bg-white"
                     />
                   </div>
                 </div>
@@ -799,7 +799,7 @@ export function LogSettlementModal({
                     </span>
                   </Label>
                   <div className="relative">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[12px] text-slate-400 tabular-nums">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[12px] text-slate-400">
                       {moneyPrefix(depositCurrency).trim()}
                     </span>
                     <Input
@@ -808,7 +808,7 @@ export function LogSettlementModal({
                       value={feesText}
                       onChange={(e) => setFeesText(e.target.value.replace(/[^\d.]/g, ''))}
                       placeholder="0.00"
-                      className={`h-9 text-[12px] tabular-nums pl-7 bg-white ${feesError ? 'border-red-300' : ''}`}
+                      className={`h-9 text-[12px] pl-7 bg-white ${feesError ? 'border-red-300' : ''}`}
                     />
                   </div>
                   {feesError ? (
@@ -869,30 +869,29 @@ export function LogSettlementModal({
                 <div className="rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2.5 space-y-1.5">
                   <div className="flex items-center justify-between gap-3 text-[11px]">
                     <span className="text-slate-500 min-w-0">Credit at its rate · {rateSentence(currency, booked)}</span>
-                    <span className="tabular-nums text-slate-700 whitespace-nowrap" style={{ fontWeight: 600 }}>
+                    <span className="text-slate-700 whitespace-nowrap" style={{ fontWeight: 600 }}>
                       {moneyIn(cashAtReceiving, BASE_CURRENCY)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-3 text-[11px]">
                     <span className="text-slate-500 min-w-0">
-                      Refund at the bank's rate · 1 {currency} = {moneyPrefix(depositCurrency).trim()}
-                      {bankRate}
+                      Refund at the bank's rate · {rateSentence(currency, bankRate, depositCurrency)}
                     </span>
-                    <span className="tabular-nums text-slate-700 whitespace-nowrap" style={{ fontWeight: 600 }}>
+                    <span className="text-slate-700 whitespace-nowrap" style={{ fontWeight: 600 }}>
                       {moneyIn(cashAtSettle, BASE_CURRENCY)}
                     </span>
                   </div>
                   {feesBase > 0.004 && (
                     <div className="flex items-center justify-between gap-3 text-[11px]">
                       <span className="text-slate-500 min-w-0">Bank fees, to {GL_ACCOUNTS.bankCharges.name}</span>
-                      <span className="tabular-nums text-slate-700 whitespace-nowrap" style={{ fontWeight: 600 }}>
+                      <span className="text-slate-700 whitespace-nowrap" style={{ fontWeight: 600 }}>
                         −{moneyIn(feesBase, BASE_CURRENCY)}
                       </span>
                     </div>
                   )}
                   <div className="pt-1.5 border-t border-slate-200">
                     <p
-                      className="text-[11px] tabular-nums"
+                      className="text-[11px]"
                       style={{ fontWeight: 700, color: Math.abs(fxOnCash) < 0.005 ? '#334155' : fxOnCash > 0 ? '#047857' : '#B91C1C' }}
                     >
                       {Math.abs(fxOnCash) < 0.005
@@ -935,7 +934,7 @@ export function LogSettlementModal({
                 {existingCharges.map((c) => (
                   <div key={c.id} className="flex items-center justify-between gap-2 text-[11px]">
                     <span className="text-slate-600 truncate">{c.type}</span>
-                    <span className="text-slate-500 tabular-nums shrink-0">
+                    <span className="text-slate-500 shrink-0">
                       −{formatMoney(c.amount, currency)}
                     </span>
                   </div>
@@ -1059,7 +1058,7 @@ export function LogSettlementModal({
                     <span className="text-[11px] text-foreground truncate" style={{ fontWeight: 500 }}>
                       {file.name}
                     </span>
-                    <span className="text-[10px] text-slate-400 shrink-0 tabular-nums">
+                    <span className="text-[10px] text-slate-400 shrink-0">
                       {(file.size / 1024).toFixed(1)} KB
                     </span>
                   </div>
@@ -1116,7 +1115,7 @@ export function LogSettlementModal({
               >
                 Still outstanding
               </p>
-              <p className="text-[15px] text-foreground tabular-nums shrink-0" style={{ fontWeight: 700 }}>
+              <p className="text-[15px] text-foreground shrink-0" style={{ fontWeight: 700 }}>
                 {/* Written off is not outstanding: nothing more is coming. */}
                 {pk(writesOffLoss ? 0 : outstanding)}
                 {amount > 0 && (
@@ -1216,7 +1215,7 @@ export function LogSettlementModal({
                         {row.side}
                       </span>
                       <span
-                        className="font-mono text-[10px] text-slate-600 tabular-nums"
+                        className="font-mono text-[10px] text-slate-600"
                         style={{ fontWeight: 600 }}
                       >
                         {row.code}
@@ -1226,7 +1225,7 @@ export function LogSettlementModal({
                       </span>
                     </span>
                     <span
-                      className="text-[11px] text-foreground tabular-nums shrink-0"
+                      className="text-[11px] text-foreground shrink-0"
                       style={{ fontWeight: 600 }}
                     >
                       {moneyIn(row.value, BASE_CURRENCY)}

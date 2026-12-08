@@ -571,8 +571,8 @@ export const RMA_COLUMNS: ColumnDef<RMA>[] = [
     // equivalent, so returns in different currencies still compare.
     key: 'expectedBack',
     label: 'Expected back',
-    // Wording from the product owner's feedback, 3 Dec 2026.
-    tooltip: "The amount the vendor will credit or refund, in the vendor's currency. Use Base equivalent to compare or add up rows in different currencies.",
+    // Mahreen's wording, 7 Dec 2026.
+    tooltip: "What the vendor credits or refunds, in the return's currency.",
     minWidth: 140,
     defaultWidth: 160,
     sortable: true,
@@ -593,9 +593,8 @@ export const RMA_COLUMNS: ColumnDef<RMA>[] = [
     // gives the base amount, "From £…", the rate and its date.
     key: 'baseEquivalent',
     label: 'Base equivalent',
-    // Wording from the product owner's feedback, 3 Dec 2026; the base
-    // currency from the kit.
-    tooltip: `This amount in your base currency (${BASE_CURRENCY}), so you can compare and total rows. ≈ until the return ships, then fixed at the ship date's rate.`,
+    // Mahreen's wording, 7 Dec 2026; the base currency from the kit.
+    tooltip: `The total in ${BASE_CURRENCY}, so you can compare and add up rows.`,
     minWidth: 150,
     defaultWidth: 170,
     sortable: true,

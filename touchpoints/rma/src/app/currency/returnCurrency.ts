@@ -3,8 +3,8 @@ import { authorizedQty, type RMA, type RMALineItem } from '@/app/data/mockRMAs';
 import { getRMALinkedRecords } from '@/app/data/rmaLinkedRecords';
 import { BASE_CURRENCY, isBaseCurrency } from './currencies';
 import { formatMoney } from './money';
-import { DEFAULT_RATE_TYPE, fxOn, fxToday, midRateOn, todayIso, toBase, type MoneyFx, type RateType } from './rates';
-import { PO_CURRENCY, PO_RATE_TYPE, VENDOR_CURRENCY } from './poCurrencySeed';
+import { DEFAULT_RATE_TYPE, RATE_PROVIDER, fxOn, fxToday, midRateOn, todayIso, toBase, type MoneyFx, type RateType } from './rates';
+import { PO_CURRENCY, PO_RATE_LOCK, PO_RATE_TYPE, VENDOR_CURRENCY } from './poCurrencySeed';
 
 /* ── A return's currency ──────────────────────────────────────────────
  * A return is in the currency of the PO its goods came on: the vendor priced
@@ -26,7 +26,12 @@ import { PO_CURRENCY, PO_RATE_TYPE, VENDOR_CURRENCY } from './poCurrencySeed';
  * receipt's own rate. */
 
 const VENDOR_OF_PO = new Map<string, string>();
-for (const v of mockVendors) for (const p of v.purchaseOrders) VENDOR_OF_PO.set(p.poNumber, v.vendorCode);
+const PO_DATE = new Map<string, string>();
+for (const v of mockVendors)
+  for (const p of v.purchaseOrders) {
+    VENDOR_OF_PO.set(p.poNumber, v.vendorCode);
+    PO_DATE.set(p.poNumber, p.poDate);
+  }
 
 /** The bare PO number: "PO-11151", "PO 11151" and "11151" are one order. A
  *  receipt covering two orders ("11151, 11152") is read by its first. */
@@ -63,6 +68,29 @@ export function poRateType(po: string | null | undefined): RateType {
  *  Touchpoints Map, 2026-11-24). */
 export const rmaPORateType = (rma: Pick<RMA, 'sourcePO' | 'sourcePOs'>) => poRateType(rma.sourcePOs?.[0] ?? rma.sourcePO);
 
+/** A PO's locked rate (Purchase Orders' "Lock rate"): its receipt and bill
+ *  use it, and so does a return from it, so the return has no currency gain
+ *  or loss (Mahreen, 7 Dec 2026, point 13). The PO date's daily market rate. */
+export interface PORateLock {
+  po: string;
+  rate: number;
+  rateDate: string;
+  by: string;
+  reason: string;
+}
+
+export function poRateLock(po: string | null | undefined): PORateLock | null {
+  const key = poKey(po);
+  const seed = PO_RATE_LOCK[key];
+  const code = poCurrency(po);
+  if (!seed || isBaseCurrency(code)) return null;
+  const rateDate = (PO_DATE.get(key) ?? todayIso()).slice(0, 10);
+  return { po: `PO-${key}`, rate: midRateOn(code, rateDate), rateDate, by: seed.by, reason: seed.reason };
+}
+
+/** The return's PO's locked rate, if it has one. */
+export const rmaRateLock = (rma: Pick<RMA, 'sourcePO' | 'sourcePOs'>) => poRateLock(rma.sourcePOs?.[0] ?? rma.sourcePO);
+
 export interface ReturnReceipt {
   grnNumber: string;
   /** The receiving date, as Linked Records shows it. */
@@ -81,9 +109,11 @@ export function returnReceipts(rma: RMA): ReturnReceipt[] {
   const hit = receiptsCache.get(rma);
   if (hit) return hit;
   const code = rmaCurrency(rma);
+  // A locked PO's receipts were booked at its locked rate.
+  const lock = rmaRateLock(rma);
   const out = getRMALinkedRecords(rma)
     .filter((r) => r.type === 'Receiving Document')
-    .map((r) => ({ grnNumber: r.reference, date: r.date, value: r.amount ?? 0, rate: midRateOn(code, r.date) }));
+    .map((r) => ({ grnNumber: r.reference, date: r.date, value: r.amount ?? 0, rate: lock?.rate ?? midRateOn(code, r.date) }));
   receiptsCache.set(rma, out);
   return out;
 }
@@ -142,6 +172,16 @@ export function returnFx(rma: RMA): MoneyFx | null {
       rateDate: todayIso(),
       source: 'Current average cost',
       dateLabel: 'current average cost, no receipt linked',
+    };
+  }
+  const lock = rmaRateLock(rma);
+  if (lock) {
+    return {
+      rate: lock.rate,
+      rateType: 'mid',
+      rateDate: lock.rateDate,
+      source: RATE_PROVIDER,
+      dateLabel: `locked on ${lock.po}`,
     };
   }
   if (days.length === 1) {

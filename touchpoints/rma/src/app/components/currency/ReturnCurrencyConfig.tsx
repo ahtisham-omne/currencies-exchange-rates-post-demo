@@ -64,18 +64,36 @@ export function RateTypeChip({ type }: { type: RateType }) {
   );
 }
 
-/** "1 EUR = ₨304.82 · today" or "· Nov 23, 2026" once shipped (the ship date's). */
+/** "1 EUR = ₨304.82 · today", "· Nov 23, 2026" once shipped (the ship date's),
+ *  or "· locked on PO-11137" for a locked PO. */
 export function settleRateLine(s: ReturnSettlementFx): string {
-  return `${rateSentence(s.currency, s.settleRate)} · ${s.locked ? formatRateDate(s.rateDate) : 'today'}`;
+  return `${rateSentence(s.currency, s.settleRate)} · ${s.rateLock ? `locked on ${s.rateLock.po}` : s.locked ? formatRateDate(s.rateDate) : 'today'}`;
 }
 
 /** What the currency gain or loss compares, for its tooltip. */
 export function fxVarianceTitle(s: ReturnSettlementFx): string {
+  if (s.rateLock) return `The receipt, the bill and the credit all use the rate locked on ${s.rateLock.po}, so there's no currency gain or loss.`;
   const at = s.billShare > 0.004 && s.billShare >= s.parts.settles - 0.004 ? "the bill's rate" : s.locked ? "the ship date's rate" : "today's rate";
   return `${formatMoney(s.parts.settles, s.currency)} at the receipt's price, at ${at}, ${formatRate(
     s.billShare >= s.parts.settles - 0.004 && s.billShare > 0.004 ? s.billRate : s.settleRate,
   )}, against the receipt's rate, ${formatRate(s.receivingRate)}. A gain posts to FX Gain, a loss to FX Loss.`;
 }
+
+/** Mahreen's gain or loss line (7 Dec 2026), word for word: "Credited at
+ *  {rate}. The difference from what it cost when received shows as currency
+ *  gain or loss." The rate is the credit's: the bill's for a credit made from
+ *  the bill, else the booked rate. A locked PO's return uses the locked rate,
+ *  so there's nothing to show as a gain or loss. */
+export function creditedAtLine(s: ReturnSettlementFx): string {
+  if (s.rateLock)
+    return `Credited at ${rateSentence(s.currency, s.rateLock.rate)}, the rate locked on ${s.rateLock.po}, so there's no currency gain or loss.`;
+  return `Credited at ${rateSentence(s.currency, s.creditRate)}. The difference from what it cost when received shows as currency gain or loss.`;
+}
+
+/** Unused credit (7 Dec 2026, point 11): it stays in the return's currency at
+ *  the rate it was credited at. */
+export const unusedCreditLine = (s: ReturnSettlementFx) =>
+  `Unused credit stays in ${s.currency} at ${rateSentence(s.currency, s.creditRate)}.`;
 
 /** What the purchase price variance compares, for its tooltip. */
 export function ppvTitle(s: ReturnSettlementFx): string {
@@ -126,7 +144,7 @@ function Row({ label, code, title, flag = true, children }: { label: string; cod
   return (
     <div className="flex items-center justify-between gap-2" title={title}>
       <p className={`text-slate-400 shrink-0 ${title ? 'cursor-help' : ''}`} style={{ fontSize: 10, fontWeight: 500 }}>{label}</p>
-      <p className="flex items-center gap-1.5 text-slate-700 tabular-nums text-right min-w-0" style={{ fontSize: 12, fontWeight: 500 }}>
+      <p className="flex items-center gap-1.5 text-slate-700 text-right min-w-0" style={{ fontSize: 12, fontWeight: 500 }}>
         {flag && code && <CurrencyFlag code={code} size={11} />}
         <span className="truncate">{children}</span>
       </p>
@@ -185,27 +203,28 @@ export function ReturnCurrencyBlock({ rma, onViewConfig }: { rma: RMA; onViewCon
            today's rate until the return ships, then fixed at the ship date's,
            when the credit is created. */
         (() => {
-          const approx = !s.locked;
+          const approx = !s.locked && !s.rateLock;
           const allBill = s.billShare > 0.004 && s.billShare >= s.parts.settles - 0.004;
           const someBill = s.billShare > 0.004 && !allBill;
           const type = RATE_TYPE_LABEL[s.rateType].toLowerCase();
-          const valueNote = allBill
+          const valueNote = s.rateLock
+            ? `At the rate locked on ${s.rateLock.po}`
+            : allBill
             ? `A credit made from the bill: at the bill's rate, ${rateSentence(s.currency, s.billRate)}, paid or not`
             : s.locked
               ? `At the ship date's ${type}, ${formatRateDate(s.rateDate)}${someBill ? "; the credit made from the bill at the bill's rate" : ''}`
               : `At today's ${type}${someBill ? "; the credit made from the bill at the bill's rate" : ''}`;
           const kind = Math.abs(s.fxVariance) < 0.005 ? 'none' : s.fxVariance > 0 ? 'gain' : 'loss';
-          const whose = allBill ? "The bill's rate is" : s.locked ? "The ship date's rate was" : "Today's rate is";
           const showPpv = s.unlinked || Math.abs(s.ppv) >= 0.005;
           return (
             <>
-              <Row label="Expected back" code={s.currency} title="In the vendor's currency, never converted">
+              <Row label="Expected back" code={s.currency} title="What the vendor credits or refunds, in the return's currency.">
                 {withCode(s.creditAmount, s.currency)}
               </Row>
               <div className="flex items-start justify-between gap-2">
                 <p className="text-slate-400 shrink-0 pt-0.5" style={{ fontSize: 10, fontWeight: 500 }}>Original cost</p>
                 <div className="flex flex-col items-end min-w-0">
-                  <p className="text-slate-700 tabular-nums text-right" style={{ fontSize: 12, fontWeight: 500 }}>{withCode(s.originalCost, BASE_CURRENCY)}</p>
+                  <p className="text-slate-700 text-right" style={{ fontSize: 12, fontWeight: 500 }}>{withCode(s.originalCost, BASE_CURRENCY)}</p>
                   {s.unlinked ? (
                     <p className="text-slate-400 text-right" style={{ fontSize: 10 }}>
                       No receipt linked · leaves at current average cost {formatMoney(s.originalCost, BASE_CURRENCY)}
@@ -218,7 +237,7 @@ export function ReturnCurrencyBlock({ rma, onViewConfig }: { rma: RMA; onViewCon
               <div className="flex items-start justify-between gap-2">
                 <p className="text-slate-400 shrink-0 pt-0.5" style={{ fontSize: 10, fontWeight: 500 }}>{s.locked ? 'Value when shipped' : 'Value today'}</p>
                 <div className="flex flex-col items-end min-w-0">
-                  <p className="text-slate-700 tabular-nums text-right" style={{ fontSize: 12, fontWeight: 500 }} title={rateSentence(s.currency, s.settleRate)}>
+                  <p className="text-slate-700 text-right" style={{ fontSize: 12, fontWeight: 500 }} title={rateSentence(s.currency, s.settleRate)}>
                     {approx ? '≈ ' : ''}
                     {withCode(s.settlesNow, BASE_CURRENCY)}
                   </p>
@@ -235,15 +254,39 @@ export function ReturnCurrencyBlock({ rma, onViewConfig }: { rma: RMA; onViewCon
                     {kind === 'none' ? 'Currency gain or loss' : `Currency ${kind}`}
                   </p>
                   <div className="flex flex-col items-end min-w-0">
-                    <p className="tabular-nums text-right" style={{ fontSize: 12, fontWeight: 600, color: fxVarianceColor(s.fxVariance) }} title={fxVarianceTitle(s)}>
+                    <p className="text-right" style={{ fontSize: 12, fontWeight: 600, color: fxVarianceColor(s.fxVariance) }} title={fxVarianceTitle(s)}>
                       {formatMoney(Math.abs(s.fxVariance), BASE_CURRENCY)}
                     </p>
                   </div>
                 </div>
               )}
-              {!s.unlinked && kind !== 'none' && (
+              {!s.unlinked && (
                 <p className="text-slate-500 leading-snug" style={{ fontSize: 10.5 }}>
-                  {whose} {kind === 'gain' ? 'higher' : 'lower'} than when you received these goods.
+                  {creditedAtLine(s)}
+                </p>
+              )}
+              {/* A refund that landed at another rate than the credit's: its
+                  gap is a currency gain or loss of its own (7 Dec 2026,
+                  point 10). */}
+              {s.refunds.length > 0 && (
+                <div className="flex items-start justify-between gap-2">
+                  <p className="text-slate-400 shrink-0 pt-0.5" style={{ fontSize: 10, fontWeight: 500 }}>
+                    {Math.abs(s.refundFx) < 0.005 ? 'Refund gain or loss' : `Refund ${s.refundFx > 0 ? 'gain' : 'loss'}`}
+                  </p>
+                  <div className="flex flex-col items-end min-w-0">
+                    <p
+                      className="text-right"
+                      style={{ fontSize: 12, fontWeight: 600, color: fxVarianceColor(s.refundFx) }}
+                      title="The refund at the rate on the day it arrived, against the credit's rate."
+                    >
+                      {formatMoney(Math.abs(s.refundFx), BASE_CURRENCY)}
+                    </p>
+                  </div>
+                </div>
+              )}
+              {rma.creditTerms?.refundOrCredit === 'Credit' && s.parts.paid > 0.004 && (
+                <p className="text-slate-500 leading-snug" style={{ fontSize: 10.5 }}>
+                  {unusedCreditLine(s)}
                 </p>
               )}
               {showPpv && (
@@ -253,7 +296,7 @@ export function ReturnCurrencyBlock({ rma, onViewConfig }: { rma: RMA; onViewCon
                     Purchase price variance
                   </p>
                   <div className="flex flex-col items-end min-w-0">
-                    <p className="tabular-nums text-right" style={{ fontSize: 12, fontWeight: 600, color: fxVarianceColor(s.ppv) }} title={ppvTitle(s)}>
+                    <p className="text-right" style={{ fontSize: 12, fontWeight: 600, color: fxVarianceColor(s.ppv) }} title={ppvTitle(s)}>
                       {signedBase(s.ppv)}
                     </p>
                   </div>
@@ -298,7 +341,7 @@ function AmountRow({ amount, code, prefix, side }: { amount: number; code: strin
   return (
     <div className="flex items-stretch gap-2">
       <div
-        className="flex-1 min-w-0 h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 flex items-center text-[15px] text-slate-600 tabular-nums cursor-default select-none"
+        className="flex-1 min-w-0 h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 flex items-center text-[15px] text-slate-600 cursor-default select-none"
         style={{ fontWeight: 500 }}
         aria-readonly="true"
       >
@@ -474,7 +517,9 @@ export function ReturnCurrencyConfigDialog({
     ? "This return has shipped, so its rate is fixed at the ship date's and its currency configuration can't be changed."
     : readOnly
       ? "This return can't be changed now, so its currency configuration is read-only."
-      : "For this return only. Its currency is its PO's.";
+      : s.rateLock
+        ? `For this return only. Its currency is its PO's, and so is its rate, locked on ${s.rateLock.po}.`
+        : "For this return only. Its currency is its PO's.";
   // "Rate updated as of Nov 25, 2026, 7:30 PM" / "Effective from Apr 01, 2026"
   // (25 Nov 2026: not "Rate on settlement date: …").
   const rateDateLine = rateAsOfLine(s.rateType, s.rateDate, rateOn(code, s.rateDate, 'corporate').effectiveDate);
@@ -530,18 +575,18 @@ export function ReturnCurrencyConfigDialog({
             </p>
           </Section>
 
-          <Section label={s.locked ? 'You received in' : 'You receive in'}>
+          <Section label="Refunded to">
             <DepositAccountPicker currency={code} value={s.account} onPick={setAccountId} disabled={readOnly} />
           </Section>
 
           <Section label="Base equivalent">
             <div
-              className="h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 flex items-center text-[15px] text-slate-500 tabular-nums cursor-default select-none"
+              className="h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 flex items-center text-[15px] text-slate-500 cursor-default select-none"
               style={{ fontWeight: 500 }}
               aria-readonly="true"
             >
               <span className="truncate">
-                {s.foreign && !s.locked ? '≈ ' : ''}
+                {s.foreign && !s.locked && !s.rateLock ? '≈ ' : ''}
                 {withCode(s.settlesNow, BASE_CURRENCY)}
               </span>
             </div>
@@ -551,12 +596,14 @@ export function ReturnCurrencyConfigDialog({
             <>
               <Section label="Currency gain or loss">
                 <div className="flex items-baseline justify-between gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2.5">
-                  <span className="text-[15px] tabular-nums" style={{ fontWeight: 700, color: fxVarianceColor(s.fxVariance) }}>
+                  <span className="text-[15px]" style={{ fontWeight: 700, color: fxVarianceColor(s.fxVariance) }}>
                     {signedBase(s.fxVariance)}
                   </span>
-                  <span className="text-[11px] text-slate-500 tabular-nums text-right">
+                  <span className="text-[11px] text-slate-500 text-right">
                     {s.unlinked ? (
                       'no receipt linked'
+                    ) : s.rateLock ? (
+                      <>rate locked on {s.rateLock.po}</>
                     ) : s.billShare > 0.004 && s.billShare >= s.parts.settles - 0.004 ? (
                       <>
                         receipt's rate {formatRate(s.receivingRate)} → bill's {formatRate(s.billRate)}
@@ -570,13 +617,7 @@ export function ReturnCurrencyConfigDialog({
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-500 leading-relaxed">
-                  {s.unlinked
-                    ? 'No receipt linked, so there is no receipt rate and no currency gain or loss.'
-                    : s.billShare > 0.004 && s.billShare >= s.parts.settles - 0.004
-                      ? `${formatMoney(s.parts.settles, code)} at the receipt's price is a credit made from the bill, so it's at the bill's rate, ${formatRate(s.billRate)}, paid or not, against the cost it came in at. A gain posts to FX Gain, a loss to FX Loss.`
-                      : `${formatMoney(s.parts.settles, code)} at the receipt's price, at ${s.locked ? "the ship date's rate" : "today's rate until it ships"}, against the cost it came in at${
-                          s.billShare > 0.004 ? ` (${formatMoney(s.billShare, code)} is a credit made from the bill, at the bill's rate, ${formatRate(s.billRate)}, paid or not)` : ''
-                        }. A gain posts to FX Gain, a loss to FX Loss.`}
+                  {s.unlinked ? 'No receipt linked, so there is no receipt rate and no currency gain or loss.' : creditedAtLine(s)}
                 </p>
                 {s.parts.reverses > 0.004 && <NotBilledNote s={s} size="dialog" />}
               </Section>
@@ -584,10 +625,10 @@ export function ReturnCurrencyConfigDialog({
               {(s.unlinked || Math.abs(s.ppv) >= 0.005) && (
                 <Section label="Purchase price variance">
                   <div className="flex items-baseline justify-between gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2.5">
-                    <span className="text-[15px] tabular-nums" style={{ fontWeight: 700, color: fxVarianceColor(s.ppv) }}>
+                    <span className="text-[15px]" style={{ fontWeight: 700, color: fxVarianceColor(s.ppv) }}>
                       {signedBase(s.ppv)}
                     </span>
-                    <span className="text-[11px] text-slate-500 tabular-nums text-right">
+                    <span className="text-[11px] text-slate-500 text-right">
                       {s.unlinked
                         ? `against current average cost ${formatMoney(s.originalCost, BASE_CURRENCY)}`
                         : `${formatMoney(s.priceDiff, code)} × ${formatRate(s.creditRate)}`}
@@ -603,7 +644,22 @@ export function ReturnCurrencyConfigDialog({
 
               <Section
                 label="Exchange rate"
-                aside={readOnly ? <RateTypeChip type={s.rateType} /> : <RateTypeToggle value={type} onChange={setType} corporateAvailable={corporateAvailable} />}
+                aside={
+                  s.rateLock ? (
+                    <span
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px]"
+                      style={{ color: GAIN, backgroundColor: 'rgba(4,120,87,0.08)', fontWeight: 600 }}
+                      title={`Locked by ${s.rateLock.by}. ${s.rateLock.reason}`}
+                    >
+                      <Lock className="w-2.5 h-2.5" />
+                      Rate Locked
+                    </span>
+                  ) : readOnly ? (
+                    <RateTypeChip type={s.rateType} />
+                  ) : (
+                    <RateTypeToggle value={type} onChange={setType} corporateAvailable={corporateAvailable} />
+                  )
+                }
               >
                 {/* The rate card (POCurrencyConfig's): type and source, the
                     rate and its inverse, then the date line. No lock on the
@@ -615,19 +671,18 @@ export function ReturnCurrencyConfigDialog({
                     <span className="text-slate-500">· {s.rateType === 'mid' ? linkProvider(RATE_PROVIDER) : s.rateSource.replace(/^Set by/, 'set by')}</span>
                     {s.rateFellBack && <span className="text-amber-700">· no corporate rate is set, so the daily market rate stands</span>}
                   </div>
-                  <div className="mt-1.5 text-[12px] text-slate-700 tabular-nums leading-5" style={{ fontWeight: 500 }}>
-                    <div>
-                      1 {code} = {formatRate(s.settleRate)} {BASE_CURRENCY}
-                    </div>
-                    <div className="text-slate-500" style={{ fontWeight: 400 }}>
-                      1 {BASE_CURRENCY} = {formatRate(1 / s.settleRate)} {code}
-                    </div>
+                  {/* One way only (7 Dec 2026): no inverse rate under it. */}
+                  <div className="mt-1.5 text-[12px] text-slate-700 leading-5" style={{ fontWeight: 500 }}>
+                    {rateSentence(code, s.settleRate)}
                   </div>
-                  <div className="mt-1.5 text-[10.5px] text-slate-400 tabular-nums">{rateDateLine}</div>
+                  <div className="mt-1.5 text-[10.5px] text-slate-400">
+                    {s.rateLock ? `Locked on ${s.rateLock.po} by ${s.rateLock.by} · PO date ${formatRateDate(s.rateLock.rateDate)}` : rateDateLine}
+                  </div>
                 </div>
                 <p className="text-[11px] text-slate-500 leading-relaxed">
-                  Defaults to the PO's rate type ({RATE_TYPE_LABEL[s.poRateType]}). Taken on the day the return ships, when the credit is created; until
-                  then it's today's.
+                  {s.rateLock
+                    ? `The PO's rate is locked, so this return uses it throughout and has no currency gain or loss. ${s.rateLock.reason}.`
+                    : `Follows the PO's rate type (${RATE_TYPE_LABEL[s.poRateType]}). You can switch it until the return ships. Then it's locked at the ship date's rate, when the credit is created; until then it's today's.`}
                 </p>
               </Section>
             </>
@@ -732,7 +787,7 @@ export function CreateReturnCurrencyDialog({
           <Section label={`In ${currency}${base ? '' : ` and ${BASE_CURRENCY}`}`}>
             <div className="rounded-lg border border-slate-200 bg-white divide-y divide-slate-100">
               {rows.map((r) => (
-                <div key={r.label} className="flex items-center justify-between gap-3 px-3 py-2 text-[12px] tabular-nums">
+                <div key={r.label} className="flex items-center justify-between gap-3 px-3 py-2 text-[12px]">
                   <span className="text-slate-600" style={{ fontWeight: 500 }}>{r.label}</span>
                   <span className="text-right">
                     <span className="text-slate-800" style={{ fontWeight: 600 }}>
@@ -753,7 +808,7 @@ export function CreateReturnCurrencyDialog({
           {!base && (
             <Section label="Rate">
               <div className="rounded-lg border border-slate-200 bg-white px-3 py-2.5">
-                <p className="text-[12.5px] text-slate-800 tabular-nums" style={{ fontWeight: 600 }}>
+                <p className="text-[12.5px] text-slate-800" style={{ fontWeight: 600 }}>
                   {rateSentence(currency, today.rate)}
                 </p>
                 <div className="mt-1 flex items-center gap-1.5 flex-wrap text-[11px] text-slate-500">

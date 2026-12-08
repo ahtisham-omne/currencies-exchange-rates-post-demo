@@ -11,7 +11,7 @@ import {
 import { BASE_CURRENCY, isBaseCurrency } from './currencies';
 import { getRMALinkedRecords } from '@/app/data/rmaLinkedRecords';
 import { RATE_PROVIDER, midRateOn, rateOn, todayIso, toBase, type MoneyFx, type RateType } from './rates';
-import { averageCostOf, isUnlinkedReturn, returnFx, returnReceipts, rmaCurrency, rmaCurrencyPO, rmaPORateType } from './returnCurrency';
+import { averageCostOf, isUnlinkedReturn, returnFx, returnReceipts, rmaCurrency, rmaCurrencyPO, rmaPORateType, rmaRateLock, type PORateLock } from './returnCurrency';
 
 /* ── What a return settles at (Currency Touchpoints Map, 2026-11-24) ────
  * A return's goods reverse at the receiving rate, the rate their receipt was
@@ -60,8 +60,14 @@ import { averageCostOf, isUnlinkedReturn, returnFx, returnReceipts, rmaCurrency,
  *    bank received), bank fees to bank charges, a warning at 5% from the
  *    daily market rate (LogSettlementModal).
  *
+ * Since 7 Dec 2026 (Mahreen's vendor returns pointers): a return from a PO
+ * whose rate is locked uses the locked rate throughout (receipt, bill and
+ * credit), so it has no currency gain or loss, and its rate type can't be
+ * switched. Unused credit stays in the return's currency at the rate it was
+ * credited at.
+ *
  * "Deposited to" is an account, not a bare currency. The return's currency
- * configuration ("You receive in") can name any bank or cash account, in any
+ * configuration ("Refunded to", "You receive in" until 7 Dec 2026) can name any bank or cash account, in any
  * currency (25 Nov 2026, as a PO's "You pay in"), base-currency ones first.
  * Logging the money that landed (LogSettlementModal) still takes only one in
  * the base currency or the return's (as QuickBooks deposits only into a
@@ -79,7 +85,7 @@ export function depositAccountsFor(currency: string): PayFromAccount[] {
   });
 }
 
-/** Accounts a return's currency configuration can name ("You receive in"):
+/** Accounts a return's currency configuration can name ("Refunded to"):
  *  every bank and cash account, in any currency, base-currency ones first,
  *  then those in the return's currency, then the rest. */
 export function receiveInAccountsFor(currency: string): PayFromAccount[] {
@@ -120,6 +126,8 @@ export interface ReturnSettlementFx extends RMAGLRates {
   locked: boolean;
   /** The ship (or refusal) day. */
   settledOn: string | null;
+  /** The PO's locked rate: the return uses it, with no gain or loss. */
+  rateLock: PORateLock | null;
   /** The return has shipped. */
   shipped: boolean;
   /** The receipt the goods came in on, for "From receipt REC-…". */
@@ -244,12 +252,15 @@ export function returnSettlementFx(rma: RMA, draft?: SettlementDraft): ReturnSet
   const settledOn = (rma.shippedDate ?? rma.refusedDate ?? null)?.slice(0, 10) ?? null;
   const locked = !!settledOn;
 
+  const rateLock = foreign ? rmaRateLock(rma) : null;
   const quote = !foreign
     ? { rate: 1, type: chosenType, date: settledOn ?? todayIso(), source: 'Base currency', fellBack: false }
-    : (() => {
-        const q = rateOn(currency, settledOn ?? todayIso(), chosenType);
-        return { rate: q.rate, type: q.type, date: q.date, source: q.source, fellBack: !!q.fellBack };
-      })();
+    : rateLock
+      ? { rate: rateLock.rate, type: 'mid' as RateType, date: rateLock.rateDate, source: `Locked on ${rateLock.po}`, fellBack: false }
+      : (() => {
+          const q = rateOn(currency, settledOn ?? todayIso(), chosenType);
+          return { rate: q.rate, type: q.type, date: q.date, source: q.source, fellBack: !!q.fellBack };
+        })();
 
   // Where it lands: the account the settlement was logged into, else the one
   // picked here, else the return's own, else 1010.
@@ -263,7 +274,7 @@ export function returnSettlementFx(rma: RMA, draft?: SettlementDraft): ReturnSet
   // A credit made from a bill drops at the bill's rate, paid or not (3 Dec
   // 2026; NetSuite and Dynamics); the rest at the booked rate. No bill
   // behind an unlinked return.
-  const billRate = foreign && !unlinked ? billRateOf(rma, currency, receivingRate) : 1;
+  const billRate = foreign && !unlinked ? rateLock?.rate ?? billRateOf(rma, currency, receivingRate) : 1;
   const billShare = foreign && !unlinked ? Math.min(parts.settles, Math.max(0, parts.settlesCredit)) : 0;
   const priceDiff = parts.settlesCredit > 0.004 ? r2(rma.creditPriceDifference ?? 0) : 0;
   const creditRate = !foreign ? 1 : billShare > 0.004 ? billRate : quote.rate;
@@ -311,6 +322,7 @@ export function returnSettlementFx(rma: RMA, draft?: SettlementDraft): ReturnSet
     rateFellBack: quote.fellBack,
     locked,
     settledOn,
+    rateLock,
     account,
     accountCurrency: acctCode,
     parts,
@@ -349,8 +361,8 @@ export function settlementMoneyFx(s: ReturnSettlementFx): MoneyFx {
     rateType: s.rateType,
     rateDate: s.rateDate,
     source: s.rateSource,
-    dateLabel: s.locked ? (s.shipped ? 'ship date' : 'refusal date') : 'today',
-    ...(s.locked ? {} : { provisional: true, note: 'Not shipped yet: at today’s rate until it ships.' }),
+    dateLabel: s.rateLock ? `locked on ${s.rateLock.po}` : s.locked ? (s.shipped ? 'ship date' : 'refusal date') : 'today',
+    ...(s.locked || s.rateLock ? {} : { provisional: true, note: 'Not shipped yet: at today’s rate until it ships.' }),
   };
 }
 
@@ -375,6 +387,8 @@ export function linkedRecordFx(rma: RMA, record: LinkedFinancialRecord, settle: 
   const settledBack = record.type === 'Credit Memo' || (record.type === 'Payment' && record.id === 'rma-refund');
   if (settledBack) return settlementMoneyFx(settle);
   if (record.type === 'Reversal' || record.type === 'Unlinked') return settle.receiving;
+  // A locked PO's receipt and bill are at its locked rate (7 Dec 2026).
+  if (settle.rateLock && (record.type === 'Receiving Document' || record.type === 'Vendor Invoice')) return settle.receiving;
   const type: RateType = record.type === 'Purchase Order' ? settle.poRateType : 'mid';
   const q = rateOn(code, record.date, type);
   return {

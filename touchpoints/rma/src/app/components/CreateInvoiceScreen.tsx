@@ -3879,6 +3879,26 @@ export function CreateInvoiceScreen({ onClose, onGoBack, invoiceType, selectedPO
     return null;
   };
 
+  /** Every currency the goods on one draft return come from: each tied
+   *  receipt's PO currency, and for a line going back untied, the PO its line
+   *  item came on. More than one breaks "one return, one currency". */
+  const draftCurrencies = (draft: VendorDraft): string[] => {
+    const codes = new Set<string>();
+    for (const l of draft.lines) {
+      const tied = (l.ties ?? []).filter((t) => t.qty > 0);
+      if (tied.length > 0) {
+        for (const t of tied) {
+          const c = receiptCurrency(l.fromVendorCode, t.grnNumber);
+          if (c) codes.add(c);
+        }
+      } else if (l.untied) {
+        const po = lineItems.find((li) => li.sku === l.sku && li.poNumber)?.poNumber;
+        if (po) codes.add(poCurrency(po));
+      }
+    }
+    return [...codes];
+  };
+
   /** The PO the return's currency comes from: the first picked receipt's, for
    *  "Return currency GBP · from PO-11151" on step 5 (2026-11-24). */
   const currencyPOFor = (vendorCode: string): string | null => {
@@ -6167,6 +6187,17 @@ export function CreateInvoiceScreen({ onClose, onGoBack, invoiceType, selectedPO
         : undefined);
     if (blocker) {
       if (blocker.sku) setConfigureSku(blocker.sku);
+      return;
+    }
+    // One return, one currency (Mahreen, 7 Dec 2026, point 1). Step 4 already
+    // greys out receipts from a PO in another currency, but a line going back
+    // untied, or vendors merged into one return, can still bring goods from
+    // POs in two currencies onto it. Continue stops and says why.
+    const mixed = vendorDrafts.map((d) => ({ d, codes: draftCurrencies(d) })).find((x) => x.codes.length > 1);
+    if (mixed) {
+      toast.error(`${mixed.d.vendorName}: goods from POs in ${mixed.codes.join(' and ')}`, {
+        description: 'Goods from a PO in another currency go on a separate return.',
+      });
       return;
     }
     // Units spanning two suppliers used to stop Continue with a dialog on the

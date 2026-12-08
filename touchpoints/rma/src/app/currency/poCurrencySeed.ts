@@ -31,3 +31,13 @@ export const PO_RATE_TYPE: Record<string, 'mid' | 'corporate'> = {
   '11151': 'corporate',
   '11152': 'corporate',
 };
+
+/** POs whose rate a user locked (Purchase Orders' "Lock rate", 3 Dec 2026):
+ *  the receipt, the bill and a return from the PO all use the PO date's
+
+ *  daily market rate (locked on the PO date, as Vendor Invoicing seeds it), so a return from one has no currency gain or loss
+ *  (Mahreen's vendor returns pointers, 7 Dec 2026, point 13). Arbor's order
+ *  11137 is locked, so RMA-01014 shows it. */
+export const PO_RATE_LOCK: Record<string, { by: string; reason: string }> = {
+  '11137': { by: 'Ahtisham Ahmad', reason: 'Rate fixed in vendor contract' },
+};

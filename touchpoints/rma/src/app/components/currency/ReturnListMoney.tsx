@@ -26,13 +26,13 @@ export function expectedBackOf(rma: RMA): number {
 export function returnBaseOf(rma: RMA): { base: number; estimate: boolean } {
   const s = returnSettlementFx(rma);
   if (expectedBackOf(rma) <= 0.004) return { base: 0, estimate: false };
-  return { base: s.foreign ? s.settlesNow : s.creditAmount, estimate: s.foreign && !s.locked };
+  return { base: s.foreign ? s.settlesNow : s.creditAmount, estimate: s.foreign && !s.locked && !s.rateLock };
 }
 
 export function ExpectedBackCell({ rma }: { rma: RMA }) {
   const s = returnSettlementFx(rma);
   if (expectedBackOf(rma) <= 0.004) return null;
-  return <span className="tabular-nums text-foreground whitespace-nowrap">{formatMoney(s.creditAmount, s.currency)}</span>;
+  return <span className="text-foreground whitespace-nowrap">{formatMoney(s.creditAmount, s.currency)}</span>;
 }
 
 export function ReturnBaseCell({ rma }: { rma: RMA }) {
@@ -40,7 +40,7 @@ export function ReturnBaseCell({ rma }: { rma: RMA }) {
   if (expectedBackOf(rma) <= 0.004) return null;
   const { base, estimate } = returnBaseOf(rma);
   const text = formatMoney(base, BASE_CURRENCY);
-  if (!s.foreign) return <span className="tabular-nums text-foreground whitespace-nowrap">{formatMoney(base, BASE_CURRENCY)}</span>;
+  if (!s.foreign) return <span className="text-foreground whitespace-nowrap">{formatMoney(base, BASE_CURRENCY)}</span>;
   // The rate the base figure is at, so the card's lines agree with it.
   const fx = { ...settlementMoneyFx(s), rate: s.creditAmount > 0 ? base / s.creditAmount : s.settleRate };
   return (

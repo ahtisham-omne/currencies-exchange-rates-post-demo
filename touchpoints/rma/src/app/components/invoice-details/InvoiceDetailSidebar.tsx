@@ -6,7 +6,7 @@ import { accountCurrency, returnSettlementFx, settlementMoneyFx } from '@/app/cu
 import { useReturnView, viewMoney } from '@/app/components/currency/returnView';
 import { Money } from '@/app/components/currency/Money';
 import { CurrencyFlag } from '@/app/components/currency/CurrencyChip';
-import { RateTypeChip, ReturnCurrencyBlock, settleRateLine } from '@/app/components/currency/ReturnCurrencyConfig';
+import { RateTypeChip, ReturnCurrencyBlock, creditedAtLine, settleRateLine, unusedCreditLine } from '@/app/components/currency/ReturnCurrencyConfig';
 import React, { useEffect, useState } from 'react';
 import {
   Banknote,
@@ -1162,7 +1162,9 @@ export function InvoiceDetailSidebar({ invoice, numbers, status, statusPalette, 
               !s.foreign
                 ? null
                 : where === 'today'
-                  ? s.locked
+                  ? s.rateLock
+                    ? `at the rate locked on ${s.rateLock.po}`
+                    : s.locked
                     ? "at the ship date's rate"
                     : "≈ at today's rate"
                   : s.unlinked
@@ -1574,11 +1576,13 @@ export function InvoiceDetailSidebar({ invoice, numbers, status, statusPalette, 
                   // do (2026-11-24); the gap to the receiving rate is the FX
                   // variance on the Return Summary.
                   const settle = returnSettlementFx(rma);
+                  // Mahreen's copy (7 Dec 2026): the credit's rate (the
+                  // bill's for a credit made from the bill), the gain or loss
+                  // line, and unused credit staying in its own currency.
                   return (
-                    <p className="m-0 mt-1 text-amber-800 tabular-nums" style={{ fontSize: 11 }}>
-                      Confirmed in {invoice.currency}. {settle.locked ? "At the ship date's rate" : "Until it ships it's at today's rate"},{' '}
-                      {rateSentence(invoice.currency, settle.settleRate)} ({moneyIn(toBase(rma.pendingCredit.amount, settle.settleRate), BASE_CURRENCY)}).
-                      Against the receiving rate, {formatRate(pageFx.rate)}, the difference is a currency gain or loss.
+                    <p className="m-0 mt-1 text-amber-800" style={{ fontSize: 11 }}>
+                      Confirmed in {invoice.currency} ({moneyIn(toBase(rma.pendingCredit.amount, settle.creditRate), BASE_CURRENCY)}). {creditedAtLine(settle)}{' '}
+                      {unusedCreditLine(settle)}
                     </p>
                   );
                 })()}
