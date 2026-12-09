@@ -59,6 +59,28 @@ export interface PrepaySource {
   currency?: string;
   rate?: number;
   rateDate?: string;
+  /** Vendor credit from a vendor return (Mahreen, 7 Dec 2026, pointer 12):
+   *  the return's number, shown as the credit's source. */
+  sourceReturnId?: string;
+}
+
+/** "Dec 6, 2026": the day without a leading zero. */
+const creditDate = (iso: string) => {
+  const d = new Date(`${iso.slice(0, 10)}T00:00:00`);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+};
+
+/** The line under a credit's number. An advance: "Recorded Oct 14, 2026 ·
+ *  Paid at 1 EUR = ₨301.1234 PKR". A vendor return's credit keeps the rate of
+ *  the day it was credited: "Vendor return credit · Dec 6, 2026 · Credited at
+ *  1 EUR = ₨304.8150 PKR". */
+export function creditSourceLine(s: { date: string; currency?: string; rate?: number; sourceReturnId?: string }): string {
+  if (s.sourceReturnId) {
+    const rate = paidRateText(s.currency, { rate: s.rate }, 'Credited');
+    return `Vendor return credit · ${creditDate(s.date)}${rate ? ` · ${rate}` : ''}`;
+  }
+  const rate = paidRateText(s.currency, { rate: s.rate });
+  return `Recorded ${formatUsDate(s.date)}${rate ? ` · ${rate}` : ''}`;
 }
 
 /** Credit quick card (Jennifer 9/1/26): hover any credit record to see
@@ -94,19 +116,25 @@ export function CreditQuickCard({
               className="inline-flex items-center mt-0.5 px-1.5 py-px rounded-full text-[10px]"
               style={{ fontWeight: 500, backgroundColor: '#F3E8FF', color: '#7E22CE' }}
             >
-              Open Credit
+              {source.sourceReturnId ? 'Vendor Return Credit' : 'Open Credit'}
             </span>
           </div>
         </div>
         <div className="p-3">
           <div className="rounded-lg bg-slate-50 px-3 py-2 space-y-1.5">
             <div className="flex items-center justify-between gap-2 text-[11.5px]">
-              <span className="text-slate-500">Recorded</span>
+              <span className="text-slate-500">{source.sourceReturnId ? 'Credited' : 'Recorded'}</span>
               <span className="text-slate-700" style={{ fontWeight: 500 }}>
-                {formatUsDate(source.date)}{source.recordedBy ? ` by ${source.recordedBy}` : ''}
+                {source.sourceReturnId ? creditDate(source.date) : formatUsDate(source.date)}{source.recordedBy ? ` by ${source.recordedBy}` : ''}
               </span>
             </div>
-            {source.method && (
+            {source.sourceReturnId && (
+              <div className="flex items-center justify-between gap-2 text-[11.5px]">
+                <span className="text-slate-500">Source</span>
+                <span className="text-slate-700" style={{ fontWeight: 500 }}>Return {source.sourceReturnId}</span>
+              </div>
+            )}
+            {source.method && !source.sourceReturnId && (
               <div className="flex items-center justify-between gap-2 text-[11.5px]">
                 <span className="text-slate-500">Method</span>
                 <span className="text-slate-700" style={{ fontWeight: 500 }}>{source.method}</span>
@@ -139,7 +167,9 @@ export function CreditQuickCard({
             )}
           </div>
           <p className="text-[10.5px] text-slate-400 leading-snug mt-2">
-            On-account credit, not tied to any invoice. If it was meant for a specific invoice, apply it from the payment record and it drops out of this list.
+            {source.sourceReturnId
+              ? `Credit the vendor gave for return ${source.sourceReturnId}. It stays in ${source.currency ?? BASE_CURRENCY} at the rate of the day it was credited; the difference from an invoice's rate shows as currency gain or loss.`
+              : 'On-account credit, not tied to any invoice. If it was meant for a specific invoice, apply it from the payment record and it drops out of this list.'}
           </p>
         </div>
       </HoverCardContent>
@@ -370,20 +400,27 @@ export function PrepaymentSourcePicker({
                           the pill mislabeled them — the number and the
                           purple left-chip say everything. */}
                       <div className="min-w-0 flex-1">
-                        <a
-                          href={`/payments-v2/${encodeURIComponent(s.label)}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={(e) => e.stopPropagation()}
-                          className="block text-[12px] text-foreground truncate hover:text-primary hover:underline transition-colors"
-                          style={{ fontWeight: 600 }}
-                        >
-                          {s.label}
-                        </a>
+                        {/* A vendor return's credit has no payment page: its
+                            number is the return's, plain text. */}
+                        {s.sourceReturnId ? (
+                          <span className="block text-[12px] text-foreground truncate" style={{ fontWeight: 600 }}>
+                            {s.label}
+                          </span>
+                        ) : (
+                          <a
+                            href={`/payments-v2/${encodeURIComponent(s.label)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="block text-[12px] text-foreground truncate hover:text-primary hover:underline transition-colors"
+                            style={{ fontWeight: 600 }}
+                          >
+                            {s.label}
+                          </a>
+                        )}
                         <p className="text-[10px] text-slate-400 mt-0.5 truncate">
-                          Recorded {formatUsDate(s.date)}
-                          {/* The rate it was paid at (Currency & Exchange Rates). */}
-                          {paidRateText(s.currency, { rate: s.rate }) ? ` · ${paidRateText(s.currency, { rate: s.rate })}` : ''}
+                          {/* The rate it was paid (or credited) at (Currency & Exchange Rates). */}
+                          {creditSourceLine(s)}
                         </p>
                       </div>
                       {/* Dynamic remaining (Eli 7/22/26): the "left" reflects the

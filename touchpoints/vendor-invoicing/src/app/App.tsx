@@ -1066,7 +1066,8 @@ export default function App() {
         {currentScreen === 'dashboard' && (
           <AccountingDashboardScreen
             invoices={invoices}
-            payments={payments}
+            // A vendor return's credit isn't a payment (pointer 12).
+            payments={payments.filter((p) => !p.sourceReturnId)}
             onNavigate={setCurrentScreen}
           />
         )}

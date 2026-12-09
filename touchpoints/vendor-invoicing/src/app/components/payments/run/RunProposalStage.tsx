@@ -107,7 +107,7 @@ import { VendorCell, highlightText } from '@/app/components/InvoiceDataTable';
 import { VendorAvatar } from '@/app/components/VendorAvatar';
 import { PaymentMethodModal } from '@/app/components/payments/PaymentMethodModal';
 import { PayFromAccountModal } from '@/app/components/payments/PayFromAccountModal';
-import { PrepaymentSourcePicker, CreditQuickCard, type PrepaySource } from '@/app/components/payments/PrepaymentSourcePicker';
+import { PrepaymentSourcePicker, CreditQuickCard, creditSourceLine, type PrepaySource } from '@/app/components/payments/PrepaymentSourcePicker';
 import { paidRateText } from '@/app/currency/paidRate';
 import { AmountWithPrepaidNote } from '@/app/components/payments/PrepaidOriginNote';
 import { MoneyInput, MaxChip } from '@/app/components/payments/MoneyInput';
@@ -2418,6 +2418,8 @@ function PrepaymentStepper({
                         memo: s.memo || undefined,
                         appliedInvoices: s.appliedInvoices,
                         recordedBy: s.createdBy,
+                        currency: s.currency,
+                        sourceReturnId: s.sourceReturnId,
                       }}
                       fmt={fmt}
                     >
@@ -2426,20 +2428,34 @@ function PrepaymentStepper({
                             default, blue on hover, opens the prepayment in a
                             new tab. Stops propagation so it never toggles the
                             row; the hover quick-card stays. */}
-                        <a
-                          href={`/payments-v2/${encodeURIComponent(s.paymentNumber)}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={(e) => e.stopPropagation()}
-                          className="block text-[12px] text-foreground hover:text-primary hover:underline underline-offset-2 truncate transition-colors cursor-pointer w-fit max-w-full"
-                          style={{ fontWeight: 600 }}
-                        >
-                          {s.paymentNumber}
-                        </a>
+                        {/* A vendor return's credit has no payment page: its
+                            number is the return's, plain text (pointer 12). */}
+                        {s.sourceReturnId ? (
+                          <span className="block text-[12px] text-foreground truncate w-fit max-w-full" style={{ fontWeight: 600 }}>
+                            {s.paymentNumber}
+                          </span>
+                        ) : (
+                          <a
+                            href={`/payments-v2/${encodeURIComponent(s.paymentNumber)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="block text-[12px] text-foreground hover:text-primary hover:underline underline-offset-2 truncate transition-colors cursor-pointer w-fit max-w-full"
+                            style={{ fontWeight: 600 }}
+                          >
+                            {s.paymentNumber}
+                          </a>
+                        )}
                         <p className="text-[10px] text-slate-400 mt-0.5 truncate">
-                          Recorded {humanDate(s.paymentDate)}
-                          {/* The rate it was paid at (Currency & Exchange Rates). */}
-                          {paidRateText(s.currency, { rate: s.exchangeRate }) ? ` · ${paidRateText(s.currency, { rate: s.exchangeRate })}` : ''}
+                          {s.sourceReturnId ? (
+                            creditSourceLine({ date: s.paymentDate, currency: s.currency, rate: s.exchangeRate, sourceReturnId: s.sourceReturnId })
+                          ) : (
+                            <>
+                              Recorded {humanDate(s.paymentDate)}
+                              {/* The rate it was paid at (Currency & Exchange Rates). */}
+                              {paidRateText(s.currency, { rate: s.exchangeRate }) ? ` · ${paidRateText(s.currency, { rate: s.exchangeRate })}` : ''}
+                            </>
+                          )}
                         </p>
                       </div>
                     </CreditQuickCard>
@@ -2731,6 +2747,8 @@ export function VendorGroupCard({
       currency: p.currency,
       rate: p.exchangeRate,
       rateDate: p.rateDate,
+      // A vendor return's credit names the return (pointer 12).
+      sourceReturnId: p.sourceReturnId,
     }));
   const anchoredEntries = group.creditApplied.filter((c) => c.anchoredInvoiceNumber);
   const anchoredTotal = round2(anchoredEntries.reduce((s, c) => s + c.amount, 0));

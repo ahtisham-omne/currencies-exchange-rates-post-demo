@@ -305,7 +305,7 @@ function FilterPillGroup({
 }
 
 export function PaymentsScreen({
-  payments,
+  payments: allPayments,
   setPayments,
   invoices,
   onSettleInvoices,
@@ -323,6 +323,10 @@ export function PaymentsScreen({
   onCancelRun,
   lockedInvoiceIds,
 }: PaymentsScreenProps) {
+  // A vendor return's credit (Mahreen, 7 Dec 2026, pointer 12) sits with the
+  // advances as available credit, so the Record Payment flow and the runs get
+  // every record; it isn't a payment, so the list and its counts leave it out.
+  const payments = useMemo(() => allPayments.filter((p) => !p.sourceReturnId), [allPayments]);
   // Payment runs are an AP concept; the AR mirror never shows the tab.
   const runsEnabled = module === 'vendor' && !!runs && !!onStartRun && !!onOpenRun;
   // Record payment wizard (PRD §5–§8). The old Payment-vs-Prepayment type
@@ -1268,7 +1272,7 @@ export function PaymentsScreen({
         <div className="mt-3 flex flex-1 min-h-0 flex-col">
           <RunsTab
             runs={runs!}
-            payments={payments}
+            payments={allPayments}
             onOpenRun={onOpenRun!}
             onStartRun={() => onStartRun!()}
             onApproveRun={(runId) => onApproveRun?.(runId)}
@@ -2175,7 +2179,7 @@ export function PaymentsScreen({
         open={flowOpen}
         initialMode={flowMode}
         invoices={invoices}
-        payments={payments}
+        payments={allPayments}
         runs={runs}
         paySelection={paySelectionIds.length > 0 ? { invoiceIds: paySelectionIds } : undefined}
         variant={variant}

@@ -14,8 +14,10 @@ export interface PaidRate {
   rateDate?: string;
 }
 
-/** "Paid at 1 AED = 75.8400 PKR · Nov 08, 2026", or null with nothing to say. */
-export function paidRateText(currency: string | undefined, p: PaidRate | undefined): string | null {
+/** "Paid at 1 AED = 75.8400 PKR · Nov 08, 2026", or null with nothing to say.
+ *  A vendor return's credit reads "Credited at …" (the rate of the day it
+ *  was credited). */
+export function paidRateText(currency: string | undefined, p: PaidRate | undefined, verb: 'Paid' | 'Credited' = 'Paid'): string | null {
   if (!currency || isBaseCurrency(currency) || !p?.rate) return null;
-  return `Paid at ${rateSentence(currency, p.rate)}${p.rateDate ? ` · ${formatRateDate(p.rateDate)}` : ''}`;
+  return `${verb} at ${rateSentence(currency, p.rate)}${p.rateDate ? ` · ${formatRateDate(p.rateDate)}` : ''}`;
 }

@@ -134,6 +134,13 @@ export interface Payment {
   /** Prepayment-only: pre-invoice this advance is anchored to (when recorded
    *  "against a pre-invoice"). Empty for on-account advances. */
   preInvoiceId?: string;
+  /** Vendor credit from a vendor return (Mahreen, 7 Dec 2026, pointer 12): the
+   *  return's number (RMA-01006). It sits with the advances as available
+   *  credit, labelled by the return, in its own currency at the rate on the
+   *  day it was credited (`exchangeRate`, `rateDate`), so applying it shows
+   *  the same currency gain or loss as an advance. Not a payment: the
+   *  Payments list leaves it out. */
+  sourceReturnId?: string;
   /** Prepayment-only: when linked to a pre-invoice, suggest this advance on the
    *  payment once that pre-invoice converts to a real invoice. Defaults to true. */
   autoApply?: boolean;
@@ -845,8 +852,41 @@ export const SCHEDULED_FX_DEMO: Payment[] = [
   paymentFxDemo({ n: 125, invoiceNumber: 'INV-000161', paymentDate: daysFromToday(3), scheduledOn: daysFromToday(-1), bankAccount: '1010-Operating', method: 'Wire', reference: 'WIRE-771225' }),
 ].filter((p): p is Payment => p !== null);
 
+/* ── Vendor credit from a vendor return (Mahreen, 7 Dec 2026, pointer 12) ──
+ * "Unused credit stays in its own currency at its original rate. It shows as
+ * available credit when making a vendor payment." Mountain Equipment Co.
+ * bills in EUR; return RMA-01006 left it €640.00 of credit on Dec 6, 2026.
+ * It keeps that day's rate (as an advance keeps the rate of the day it was
+ * paid), applies only to its EUR invoices, and the gap against an invoice's
+ * rate posts as currency gain or loss. Seeded beside the advances, so Record
+ * Payment and the payment run list it with them, labelled by the return. */
+export const RETURN_CREDIT_DEMO: Payment = {
+  id: 'vc-return-rma-01006',
+  paymentNumber: 'RMA-01006',
+  sourceReturnId: 'RMA-01006',
+  type: 'Prepayment',
+  vendor: 'Mountain Equipment Co.',
+  paymentDate: '2026-12-06',
+  createdDate: '2026-12-06',
+  paymentMethod: 'Vendor Return',
+  bankAccount: '',
+  apAccount: '2110-AP-Trade',
+  amount: 640,
+  appliedInvoices: [],
+  appliedAmount: 0,
+  unappliedAmount: 640,
+  currency: 'EUR',
+  ...stampPaymentRate('EUR', '2026-12-06'),
+  reference: 'RMA-01006',
+  memo: 'Vendor credit from return RMA-01006',
+  status: 'Unapplied',
+  createdBy: 'Ahtisham Ahmad',
+  wasScheduled: false,
+};
+
 export const mockPayments = [
   ...withPaymentCurrency(seedFirstVendorPrepayments(anchorPrepaymentsToPreInvoices(generatePayments(100)))),
   ...PAYMENT_FX_DEMO,
   ...SCHEDULED_FX_DEMO,
+  RETURN_CREDIT_DEMO,
 ];

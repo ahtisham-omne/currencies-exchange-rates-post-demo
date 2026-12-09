@@ -4386,6 +4386,8 @@ export function RecordPaymentFlow({
                               currency: p.currency,
                               rate: p.exchangeRate,
                               rateDate: p.rateDate,
+                              // A vendor return's credit names the return (pointer 12).
+                              sourceReturnId: p.sourceReturnId,
                             }))}
                             draws={drawsFor(row.vendor)}
                             // Outstanding-based headroom (user 9/9): the
@@ -7861,7 +7863,7 @@ export function RecordPaymentFlow({
             const paidRates = Array.from(new Set(credits.map((p) => p.exchangeRate).filter((x): x is number => !!x)));
             const paidLine =
               paidRates.length === 1
-                ? paidRateText(credits[0]?.currency, { rate: paidRates[0] })
+                ? paidRateText(credits[0]?.currency, { rate: paidRates[0] }, credits.every((p) => p.sourceReturnId) ? 'Credited' : 'Paid')
                 : paidRates.length > 1
                   ? 'Each credit at the rate it was paid at.'
                   : null;
