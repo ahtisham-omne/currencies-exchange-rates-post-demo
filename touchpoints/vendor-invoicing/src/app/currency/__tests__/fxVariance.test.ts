@@ -77,3 +77,47 @@ describe('FX Variance at invoice', () => {
     expect(prepaid.glEntries?.find((e) => e.accountCode === '1205')?.credit).toBe(1724774);
   });
 });
+
+/* A PO whose rate is locked (11 Dec 2026): receiving and the invoice both
+ * take the PO's locked rate, so there is no receiving-to-invoice variance. */
+describe('No FX variance from a PO whose rate is locked', () => {
+  const LOCKED = 342.5;
+
+  it('values receiving at the locked rate: variance 0, flagged as locked', () => {
+    const v = fxVarianceOf({ currency: 'GBP', invoiceRate: LOCKED, invoiceDate: '2025-09-20', receipts: [RECEIVED], lockedRate: LOCKED })!;
+    expect(v.amount).toBe(0);
+    expect(v.rateLocked).toBe(true);
+    expect(v.rest[0].rate).toBe(LOCKED);
+    expect(v.restAtReceiving).toBe(v.restAtInvoice);
+    expect(v.receivedBase).toBe(3425000);
+  });
+
+  it('posts no 5215 line and still balances, with or without a prepayment', () => {
+    for (const prepaid of [0, 5000]) {
+      const prepayments = prepaid ? [PREPAID] : [];
+      const v = fxVarianceOf({ currency: 'GBP', invoiceRate: LOCKED, invoiceDate: '2025-09-20', receipts: [RECEIVED], prepayments, lockedRate: LOCKED });
+      const base = postInvoiceGl(gl(prepaid), { currency: 'GBP', rate: LOCKED, variance: v, prepayments });
+      expect([...base.debits, ...base.credits].some((r) => r.role === 'fxVariance')).toBe(false);
+      const total = (rows: { amount: number }[]) => Math.round(rows.reduce((s, r) => s + r.amount, 0) * 100) / 100;
+      expect(total(base.debits)).toBe(total(base.credits));
+    }
+  });
+
+  it('leaves an unlocked invoice exactly as before', () => {
+    const v = fxVarianceOf({ currency: 'GBP', invoiceRate: INVOICE_RATE, invoiceDate: '2025-10-16', receipts: [RECEIVED] })!;
+    expect(v.rateLocked).toBeUndefined();
+    expect(v.amount).toBe(34646);
+  });
+
+  it('the seeded bill from locked PO 9106 has no variance and no 5215 line', () => {
+    const bill = mockInvoices.find((i) => i.invoiceNumber === 'INV-000222')!;
+    expect(bill.poRateLock).toBeTruthy();
+    expect(invoiceFxVariance(bill)).toBeNull();
+    expect(bill.glEntries!.some((e) => e.accountCode === '5215')).toBe(false);
+    const sum = (side: 'debit' | 'credit') => Math.round(bill.glEntries!.reduce((s, e) => s + (e[side] ?? 0), 0) * 100) / 100;
+    expect(sum('debit')).toBe(sum('credit'));
+    // An unlocked seed still posts its variance.
+    const plain = mockInvoices.find((i) => i.invoiceNumber === 'INV-000217')!;
+    expect(plain.glEntries!.some((e) => e.accountCode === '5215')).toBe(true);
+  });
+});

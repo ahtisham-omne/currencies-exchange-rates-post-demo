@@ -2171,7 +2171,7 @@ export function CreateInvoiceScreen({ onClose, onGoBack, invoiceType, selectedPO
   const postGl = (input: InvoiceGlInput, items: LineItem[], prepayments: LockedPrepayment[] = []): BaseGl => {
     const variance =
       input.kind === 'received' && !invoiceIsBase
-        ? fxVarianceOf({ currency: invoiceCurrency, invoiceRate: glRate, invoiceDate: invoiceRateDate, receipts: receiptsOf(items), prepayments })
+        ? fxVarianceOf({ currency: invoiceCurrency, invoiceRate: glRate, invoiceDate: invoiceRateDate, receipts: receiptsOf(items), prepayments, lockedRate: poRateLock?.rate })
         : null;
     return postInvoiceGl(buildInvoiceGl(input), { currency: invoiceCurrency, rate: glRate, variance, prepayments });
   };
@@ -2193,9 +2193,11 @@ export function CreateInvoiceScreen({ onClose, onGoBack, invoiceType, selectedPO
   });
   /** The form's journal as it stands: what the preview and the confirmation show. */
   const formPrepaid = lineItems.some((i) => i.isPreInvoice) ? 0 : prepayApplied;
-  /** The receiving-to-invoice FX variance the form posts (the currency block). */
+  /** The receiving-to-invoice FX variance the form posts (the currency block).
+   *  None from a PO whose rate is locked: receiving booked at that rate too
+   *  (11 Dec 2026). */
   const formVariance =
-    invoiceKind !== 'pre' && !isStandalone && !invoiceIsBase && lineItems.some((i) => !i.isPreInvoice && i.grnDate && i.invoiceQty > 0)
+    invoiceKind !== 'pre' && !isStandalone && !invoiceIsBase && !poRateLock && lineItems.some((i) => !i.isPreInvoice && i.grnDate && i.invoiceQty > 0)
       ? fxVarianceOf({
           currency: invoiceCurrency,
           invoiceRate: glRate,

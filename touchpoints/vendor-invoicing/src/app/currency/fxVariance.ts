@@ -24,6 +24,11 @@ import { DEFAULT_RATE_TYPE, rateOn, toBase } from './rates';
  * (invoice price − received price), at the invoice rate, and posts to
  * Purchase Price Variance (lib/glPosting.ts).
  *
+ * A PO whose rate is locked (11 Dec 2026): receiving and the invoice both
+ * take the PO's locked rate, so receiving books the goods at it and there
+ * is no receiving-to-invoice FX variance: nothing posts to 5215, and the
+ * invoice shows no FX variance (`rateLocked`).
+ *
  * The invoice keeps its own rate and its unpaid rest (outstandingBalance):
  * a later payment compares against those, and that difference is FX
  * Gain/Loss, posted on the payment (currency/paymentFx.ts). */
@@ -83,6 +88,9 @@ export interface FxVariance {
   receivedBase: number;
   /** restAtReceiving − restAtInvoice: positive is a gain, negative a loss. */
   amount: number;
+  /** Receiving and the invoice both took a PO's locked rate: no variance,
+   *  nothing to show (11 Dec 2026). */
+  rateLocked?: boolean;
 }
 
 export type GainLoss = 'gain' | 'loss' | 'none';
@@ -126,10 +134,16 @@ export function fxVarianceOf(input: {
   invoiceDate: string;
   receipts: ReceiptValue[];
   prepayments?: LockedPrepayment[];
+  /** The PO's locked rate (11 Dec 2026): receiving booked the goods at it
+   *  too, so the variance is nil. */
+  lockedRate?: number | null;
 }): FxVariance | null {
   const { currency, invoiceRate, invoiceDate } = input;
   if (isBaseCurrency(currency)) return null;
-  const receipts = input.receipts.filter((r) => r.amount > 0.004);
+  const locked = input.lockedRate != null && input.lockedRate > 0;
+  const receipts = input.receipts
+    .filter((r) => r.amount > 0.004)
+    .map((r) => (locked ? { ...r, rate: input.lockedRate as number } : r));
   const goods = round2(receipts.reduce((s, r) => s + r.amount, 0));
   if (goods <= 0) return null;
   const { within: prepaidGoods, beyond: prepaidBeyond } = allocate(input.prepayments ?? [], goods);
@@ -140,8 +154,9 @@ export function fxVarianceOf(input: {
   const rest = receipts
     .map((r, i) => ({ ...r, amount: restShares[i], base: toBase(restShares[i], r.rate) }))
     .filter((r) => r.amount > 0.004);
-  const restAtReceiving = round2(rest.reduce((s, r) => s + r.base, 0));
   const restAtInvoice = toBase(restForeign, invoiceRate);
+  // Locked: receiving and the invoice are at one rate, to the cent.
+  const restAtReceiving = locked ? restAtInvoice : round2(rest.reduce((s, r) => s + r.base, 0));
   const receivedBase = round2(prepaidGoods.reduce((s, p) => s + p.base, 0) + restAtReceiving);
   return {
     currency,
@@ -155,7 +170,8 @@ export function fxVarianceOf(input: {
     restAtReceiving,
     restAtInvoice,
     receivedBase,
-    amount: round2(restAtReceiving - restAtInvoice),
+    amount: locked ? 0 : round2(restAtReceiving - restAtInvoice),
+    ...(locked ? { rateLocked: true } : {}),
   };
 }
 
@@ -197,6 +213,7 @@ export function fxVarianceDescription(v: FxVariance): string {
 /** The AP Accrual line's description: what receiving booked, at which rates. */
 export function accrualDescription(v: FxVariance): string {
   const prepaid = v.prepaidGoods.reduce((s, p) => s + p.amount, 0);
+  if (v.rateLocked) return "Received, not invoiced, at the PO's locked rate";
   const parts = ['Received, not invoiced, at the receiving rate'];
   if (prepaid > 0.004) {
     parts[0] = v.restForeign > 0.004 ? 'Received, not invoiced: the unpaid part at the receiving rate' : 'Received, not invoiced';
@@ -237,6 +254,9 @@ export function invoiceFxInputs(invoice: Invoice): { receipts: ReceiptValue[]; p
 export function invoiceFxVariance(invoice: Invoice): FxVariance | null {
   const fx = invoiceFx(invoice);
   if (fx.isBase || fx.provisional || invoice.type === 'Pre-Invoice') return null;
+  // Taken from a PO's locked rate: receiving was booked at it too, so there
+  // is no FX variance to show (11 Dec 2026).
+  if (invoice.poRateLock) return null;
   const { receipts, prepayments } = invoiceFxInputs(invoice);
   if (receipts.length === 0) return null;
   return fxVarianceOf({ currency: fx.currency, invoiceRate: fx.rate, invoiceDate: fx.rateDate, receipts, prepayments });

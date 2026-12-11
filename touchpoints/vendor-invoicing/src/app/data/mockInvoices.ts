@@ -1120,7 +1120,8 @@ function fxDemoInvoice(opts: {
   const lockRate = opts.poLock ? midRateOn(currency, opts.poLock.poDate) : null;
   const invoiceRate = lockRate ?? midRateOn(currency, invoicedOn) ?? 1;
   const rateDay = opts.poLock && lockRate != null ? opts.poLock.poDate : invoicedOn;
-  const receivedRate = receivingRateOn(currency, receivedOn);
+  // Receiving from a locked PO books at the PO's locked rate too (11 Dec 2026).
+  const receivedRate = opts.poLock && lockRate != null ? lockRate : receivingRateOn(currency, receivedOn);
   const qty = opts.qty ?? 1000;
   const price = 10;
   const total = qty * price;
@@ -1159,6 +1160,8 @@ function fxDemoInvoice(opts: {
     invoiceDate: rateDay,
     receipts: receiptValuesForLine(currency, total, line.receipts ?? []),
     prepayments,
+    // A locked PO's rate: receiving booked at it too, so no FX variance (11 Dec 2026).
+    lockedRate: opts.poLock ? lockRate : null,
   });
   return {
     id: opts.id,
