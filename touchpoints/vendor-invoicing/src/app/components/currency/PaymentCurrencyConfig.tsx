@@ -1,12 +1,12 @@
 import * as React from 'react';
-import { ArrowLeftRight as ArrowLeftRightIcon, CalendarClock, FileText, Paperclip, RotateCcw, Settings2 } from 'lucide-react';
+import { ArrowLeftRight as ArrowLeftRightIcon, CalendarClock, Paperclip, RotateCcw, Settings2 } from 'lucide-react';
 import { Checkbox } from '@/app/components/ui/checkbox';
 import { localTodayIso } from '@/app/lib/dueBucket';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/app/components/ui/dialog';
 import type { PayFromAccount } from '@/app/data/mockPayments';
 import { BASE_CURRENCY, isBaseCurrency } from '@/app/currency/currencies';
 import { formatMoney, formatRate, formatRateDate, formatRateShort, moneyPrefix } from '@/app/currency/money';
-import { RATE_PROVIDER, RATE_TYPE_LABEL, toBase } from '@/app/currency/rates';
+import { RATE_PROVIDER, RATE_TYPE_LABEL, corporateRateOn, toBase } from '@/app/currency/rates';
 import {
   OTHER_CURRENCY_NOTE,
   accountDayRateOn,
@@ -22,14 +22,15 @@ import {
   type SettledLine,
 } from '@/app/currency/paymentRules';
 import { sortPayFromAccounts } from '@/app/currency/payFrom';
-import { AmountRow, LockedCurrency, Section, VarianceCard, baseRate, changeRateTip, rateAsOfLine } from './InvoiceCurrencyConfig';
+import { AmountRow, ChangeRateRadios, LockedCurrency, Section, VarianceCard, baseRate, changeRateTip, rateAsOfLine } from './InvoiceCurrencyConfig';
+import { docRateQuote } from './changeRate';
 import { CurrencyBlock, PAYMENT_FX_VARIANCE_TITLE, type CurrencyBlockRow } from './CurrencyBlock';
 import { CompareRatesLink } from './CompareRates';
 import { linkProvider } from './ProviderLink';
 import { PayFromAccountPicker } from './PayFromAccountPicker';
-import { BankRateBreakdown, BankRateField, SameCurrencyNote, bankRateFigures, parseRateInput, rateInputText } from './BankRateField';
+import { BankFeesField, BankRateBreakdown, SameCurrencyNote, bankRateFigures, parseRateInput, rateInputText } from './BankRateField';
 import type { RateAttachment } from './RateAttachments';
-import { AccordionCard, InfoTip, ReasonAndDocs } from './RateDetailsUi';
+import { AccordionCard, InfoTip, Notice, ReasonAndDocs } from './RateDetailsUi';
 
 /* ── A payment's currency: the currency block and Currency Configuration ──
  * The payment counterpart of the invoice's (InvoiceCurrencyConfig), in the
@@ -302,8 +303,12 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
   const [reason, setReason] = React.useState(value.reason ?? '');
   const [toOthers, setToOthers] = React.useState(false);
   const [tried, setTried] = React.useState(false);
-  // The reason and bank advice card (11 Dec 2026): open when a reason is asked.
-  const [detailsOpen, setDetailsOpen] = React.useState(false);
+  // Change rate (11 Dec 2026, as the invoice): Daily market rate, Corporate
+  // rate or Custom rate. The rate saved is still `bankRate`: null for the
+  // daily market rate, else the corporate rate or the one typed.
+  const [choice, setChoice] = React.useState<'mid' | 'corporate' | 'entered'>('mid');
+  // The Rate change card (11 Dec 2026): open when a change starts.
+  const [detailsOpen, setDetailsOpen] = React.useState(true);
   React.useEffect(() => {
     if (!open) return;
     setAccountId(value.accountId);
@@ -313,10 +318,18 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
     setReason(value.reason ?? '');
     setToOthers(false);
     setTried(false);
-    setDetailsOpen(false);
+    setDetailsOpen(true);
+    setChoice(choiceOf(value.bankRate));
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const base = isBaseCurrency(currency);
+  /** The corporate rate on the rate day, in the base per one unit. */
+  const corporateRate = base ? null : docRateQuote(currency, rateDate, 'corporate').rate;
+  const choiceOf = (text: string | null): 'mid' | 'corporate' | 'entered' => {
+    const n = parseRateInput(text);
+    if (text == null || n == null) return 'mid';
+    return corporateRate != null && Math.abs(n - corporateRate) < 1e-9 ? 'corporate' : 'entered';
+  };
   // Any account that may pay (rule 3, 27 Nov 2026), the invoices' currency first.
   const eligible = sortPayFromAccounts(accounts.filter((a) => !payFromBlockReason(a.currency, currency)), currency);
   const account = accounts.find((a) => a.id === accountId) ?? null;
@@ -332,6 +345,18 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
     return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0;
   })();
   const entered = bankRate != null && bankRate !== rateInputText(ourRate);
+  // A base account picks a rate (the radios); a third currency's is the
+  // direct pair, typed.
+  const picksRate = converts && !third;
+  const pickChoice = (c: 'mid' | 'corporate' | 'entered') => {
+    setChoice(c);
+    if (c === 'mid') setBankRate(null);
+    else if (c === 'corporate') setBankRate(corporateRate != null ? rateInputText(corporateRate) : null);
+    else setBankRate((t) => t ?? rateInputText(typedRate ?? ourRate));
+  };
+  const rateLabelShown = !entered ? RATE_TYPE_LABEL.mid : picksRate && choice === 'corporate' ? RATE_TYPE_LABEL.corporate : 'Custom rate';
+  const rateHex = !entered ? '#7C3AED' : picksRate && choice === 'corporate' ? '#B45309' : '#475569';
+  const corporateSet = picksRate && choice === 'corporate' && entered ? corporateRateOn(currency, rateDate) : undefined;
   // The rate the card shows: the bank's as entered, else the payment date's.
   const shownRate = converts && !third ? typedRate ?? ourRate : dayRate;
   const figures = converts
@@ -386,6 +411,7 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
     const def = eligible.find((a) => a.currency === youPayIn) ?? eligible.find((a) => isBaseCurrency(a.currency));
     if (def && !accountLocked) setAccountId(def.id);
     setBankRate(null);
+    setChoice('mid');
     setFees('');
     setProof([]);
     setReason('');
@@ -451,7 +477,10 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
               accounts={eligible}
               onChange={(id) => {
                 // Another account's currency has another rate: back to ours.
-                if (accounts.find((a) => a.id === id)?.currency !== accountCurrency) setBankRate(null);
+                if (accounts.find((a) => a.id === id)?.currency !== accountCurrency) {
+                  setBankRate(null);
+                  setChoice('mid');
+                }
                 setAccountId(id);
               }}
               readOnly={readOnly || accountLocked}
@@ -469,7 +498,7 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
               right={
                 /* The rate type shows once, in the card (11 Dec 2026). */
                 <span className="inline-flex items-center gap-1">
-                  <CompareRatesLink currency={currency} to={third ? accountCurrency : undefined} selected="mid" />
+                  <CompareRatesLink currency={currency} to={third ? accountCurrency : undefined} selected={picksRate && choice === 'corporate' && entered ? 'corporate' : 'mid'} />
                 </span>
               }
             >
@@ -483,9 +512,9 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
               {!third && (
                 <div className="rounded-lg border border-slate-200 bg-white px-3 py-2.5">
                   <div className="flex items-center gap-1.5 text-[11px] min-w-0">
-                    <span className="inline-block w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: entered ? '#475569' : '#7C3AED' }} />
-                    <span className="shrink-0" style={{ color: entered ? '#475569' : '#7C3AED', fontWeight: 600 }}>
-                      {entered ? 'Custom rate' : RATE_TYPE_LABEL.mid}
+                    <span className="inline-block w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: rateHex }} />
+                    <span className="shrink-0" style={{ color: rateHex, fontWeight: 600 }}>
+                      {rateLabelShown}
                     </span>
                   </div>
                   <div className="mt-1.5 text-[12px] text-slate-700 tabular-nums leading-5" style={{ fontWeight: 500 }}>
@@ -508,7 +537,11 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
                     </div>
                   )}
                   <div className="mt-1.5 text-[10.5px] text-slate-400 tabular-nums">
-                    {entered ? "The bank's rate, entered on this payment" : linkProvider(RATE_PROVIDER)}
+                    {corporateSet
+                      ? `Set by ${corporateSet.setBy} · In effect since ${formatRateDate(corporateSet.effectiveDate)}`
+                      : entered
+                        ? 'Entered on this payment'
+                        : linkProvider(RATE_PROVIDER)}
                     {' · '}
                     {estimate ? `Today's rate, ${formatRateDate(today)}` : entered ? `Payment date ${formatRateDate(paymentDate)}` : rateAsOfLine('mid', paymentDate)}
                   </div>
@@ -529,34 +562,62 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
                 </div>
               ) : converts ? (
                 <div className="space-y-2">
-                  <BankRateField
-                    variant="section"
-                    currency={currency}
-                    accountCurrency={accountCurrency}
-                    value={rateText}
-                    onChange={(t) => setBankRate(t)}
-                    ourRate={ourRate}
-                    check={blocked ? 'blocked' : review ? 'review' : 'ok'}
-                    allowedPct={allowedPct}
-                    readOnly={readOnly}
-                    paymentDate={paymentDate}
-                    amount={vendorReceives}
-                    fees={fees}
-                    onFeesChange={readOnly || !showFees ? undefined : setFees}
-                  />
+                  {/* Change rate as radio cards (11 Dec 2026), as the invoice's;
+                      the Bank's rate field is gone. A third currency's rate is
+                      the direct pair, typed. */}
+                  {picksRate && !readOnly && (
+                    <div className="space-y-1.5 pt-1">
+                      <span className="flex items-center gap-1.5 text-[12px] text-slate-600" style={{ fontWeight: 500 }}>
+                        Change rate
+                        <InfoTip label="About changing the rate">{changeRateTip('payment')}</InfoTip>
+                      </span>
+                      <ChangeRateRadios currency={currency} rateDate={rateDate} choice={entered ? choice : 'mid'} onPick={pickChoice} />
+                    </div>
+                  )}
+                  {!readOnly && (third || (entered && choice === 'entered')) && (
+                    <label className="flex items-center gap-2 text-[12px] text-slate-600">
+                      <span className="shrink-0 tabular-nums">
+                        1 {currency} = {third ? '' : moneyPrefix(BASE_CURRENCY).trim()}
+                      </span>
+                      <input
+                        inputMode="decimal"
+                        value={rateText}
+                        onChange={(e) => setBankRate(e.target.value.replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1'))}
+                        aria-label={`Rate, ${accountCurrency} per 1 ${currency}`}
+                        className={`h-8 w-[140px] px-2.5 rounded-md border bg-white text-[12.5px] tabular-nums outline-none focus:ring-1 ${
+                          typedRate == null ? 'border-red-400 focus:ring-red-100' : 'border-border focus:border-primary focus:ring-primary/20'
+                        }`}
+                      />
+                      {third && <span className="shrink-0">{accountCurrency}</span>}
+                    </label>
+                  )}
+                  {/* Far from the daily market rate (Settings' allowed difference, or
+                      a run's 5%): a role that can't record it is stopped. */}
+                  {!readOnly && review && typedRate != null && (
+                    <Notice
+                      tone={blocked ? 'red' : 'amber'}
+                      role={blocked ? 'alert' : undefined}
+                      title={`This rate is ${Math.abs(rateGapPct(typedRate, ourRate)).toFixed(1)}% ${typedRate > ourRate ? 'higher' : 'lower'} than the daily market rate.`}
+                    >
+                      {blocked ? `Your role can't record a rate past ${allowedPct}% from it.` : 'Check it before you save.'}
+                    </Notice>
+                  )}
+                  {showFees && (!readOnly || Number(fees) > 0) && (
+                    <BankFeesField accountCurrency={accountCurrency} fees={fees} onFeesChange={readOnly ? undefined : setFees} readOnly={readOnly} />
+                  )}
                   {readOnly && value.reason && <p className="text-[11px] text-slate-500 leading-snug">Reason: {value.reason}</p>}
                   {figures && <BankRateBreakdown currency={currency} accountCurrency={accountCurrency} figures={figures} />}
                   {/* The reason (a run's payment 5% or more from the daily market
                       rate, 7 Dec 2026, evening) beside the bank advice, in an
                       accordion card (11 Dec 2026), as the Partners qualified-vendor
                       cards. */}
-                  {!readOnly && (
+                  {!readOnly && entered && (
                     <AccordionCard
                       id="payment-rate-details"
-                      icon={reasonAsked ? ArrowLeftRightIcon : FileText}
+                      icon={ArrowLeftRightIcon}
                       tone="blue"
-                      title={reasonAsked ? 'Rate change' : 'Supporting documents'}
-                      summary={reasonAsked ? changeRateTip('payment') : 'Such as the bank advice.'}
+                      title="Rate change"
+                      summary={changeRateTip('payment')}
                       chip={proof.length ? { text: `${proof.length} attachment${proof.length === 1 ? '' : 's'}`, tone: 'slate' } : null}
                       open={detailsOpen}
                       onToggle={() => setDetailsOpen((o) => !o)}
@@ -565,7 +626,7 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
                         id="payment-rate"
                         reason={reason}
                         onReasonChange={reasonAsked ? setReason : undefined}
-                        placeholder="Such as the rate on the bank advice"
+                        placeholder="Enter a reason..."
                         error={tried && reasonMissing}
                         files={proof}
                         onFilesChange={setProof}

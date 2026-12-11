@@ -335,32 +335,56 @@ export function BankRateField({
           )}
         </div>
       )}
-      {showFees && (
-        <div className="mt-2.5">
-          <Label className={LABEL_CLASS[variant]} style={{ fontWeight: LABEL_WEIGHT[variant] }}>
-            Bank fees <span className="text-slate-400" style={{ fontWeight: 400 }}>(optional)</span>
-            <InfoTip>What the bank charged for the transfer. Posts to {BANK_CHARGES_ACCOUNT_LABEL}, not to the currency gain or loss.</InfoTip>
-          </Label>
-          {readOnly ? (
-            <div className={`${LOCKED} ${variant === 'form' ? 'mt-1' : 'mt-1.5'}`} aria-readonly="true">
-              <span className="tabular-nums text-foreground" style={{ fontWeight: 500 }}>{formatMoney(feesNum, acc)}</span>
-              <Lock className="w-3.5 h-3.5 text-slate-300 shrink-0 ml-auto" />
-            </div>
-          ) : (
-            <div className={inputBox()}>
-              <span className="text-slate-500 whitespace-nowrap shrink-0">{moneyPrefix(acc).trim()}</span>
-              <input
-                inputMode="decimal"
-                aria-label={`Bank fees, in ${acc}`}
-                value={fees ?? ''}
-                placeholder="0.00"
-                onChange={(e) => onFeesChange?.(e.target.value.replace(/[^\d.]/g, ''))}
-                className="flex-1 min-w-0 bg-transparent outline-none tabular-nums text-slate-700"
-                style={{ fontWeight: 500 }}
-              />
-              <span className="text-[11px] text-slate-400 shrink-0">{acc}</span>
-            </div>
-          )}
+      {showFees && <BankFeesField className="mt-2.5" variant={variant} accountCurrency={acc} fees={fees} onFeesChange={onFeesChange} readOnly={readOnly} />}
+    </div>
+  );
+}
+
+/** Bank fees (3 Dec 2026), in the account's currency: optional, posted to
+ *  Bank Charges and left out of the gain or loss. */
+export function BankFeesField({
+  variant = 'section',
+  accountCurrency,
+  fees,
+  onFeesChange,
+  readOnly = false,
+  className = '',
+}: {
+  variant?: FieldVariant;
+  accountCurrency: string;
+  fees?: string;
+  onFeesChange?: (text: string) => void;
+  readOnly?: boolean;
+  className?: string;
+}) {
+  const acc = accountCurrency.toUpperCase();
+  const feesNum = fees != null && fees.trim() !== '' ? Number(fees) : 0;
+  return (
+    <div className={className}>
+      <Label className={LABEL_CLASS[variant]} style={{ fontWeight: LABEL_WEIGHT[variant] }}>
+        Bank fees <span className="text-slate-400" style={{ fontWeight: 400 }}>(optional)</span>
+        <InfoTip>What the bank charged for the transfer. Posts to {BANK_CHARGES_ACCOUNT_LABEL}, not to the currency gain or loss.</InfoTip>
+      </Label>
+      {readOnly ? (
+        <div className={`${LOCKED} ${variant === 'form' ? 'mt-1' : 'mt-1.5'}`} aria-readonly="true">
+          <span className="tabular-nums text-foreground" style={{ fontWeight: 500 }}>{formatMoney(feesNum, acc)}</span>
+          <Lock className="w-3.5 h-3.5 text-slate-300 shrink-0 ml-auto" />
+        </div>
+      ) : (
+        <div
+          className={`${variant === 'form' ? 'mt-1' : 'mt-1.5'} h-10 w-full rounded-lg px-3 flex items-center gap-1 text-[13px] bg-white border border-border focus-within:border-primary focus-within:ring-1 focus-within:ring-primary/20`}
+        >
+          <span className="text-slate-500 whitespace-nowrap shrink-0">{moneyPrefix(acc).trim()}</span>
+          <input
+            inputMode="decimal"
+            aria-label={`Bank fees, in ${acc}`}
+            value={fees ?? ''}
+            placeholder="0.00"
+            onChange={(e) => onFeesChange?.(e.target.value.replace(/[^\d.]/g, ''))}
+            className="flex-1 min-w-0 bg-transparent outline-none tabular-nums text-slate-700"
+            style={{ fontWeight: 500 }}
+          />
+          <span className="text-[11px] text-slate-400 shrink-0">{acc}</span>
         </div>
       )}
     </div>
