@@ -53,6 +53,12 @@ export const PO_RATE_VARIANCE_LIMIT_PCT = 5;
  *  date can't be used: Save is disabled (3 Dec 2026). */
 export const PO_RATE_BLOCK_LIMIT_PCT = 10;
 
+/** Company settings (11 Dec 2026): whether the company has turned on rate
+ *  locking (Lock rate shows only then), and whether a changed rate needs a
+ *  reason (the Reason field shows only then). */
+export const COMPANY_RATE_LOCKING_ENABLED = true;
+export const COMPANY_RATE_CHANGE_REASON_REQUIRED = true;
+
 /** "Lock rate" (3 Dec 2026): the user locks the PO's rate so the
  *  receipt and bill use it instead of the rate on their own date. Offered
  *  when the PO is created, and lockable or unlockable later until the first

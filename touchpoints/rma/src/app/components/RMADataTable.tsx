@@ -49,7 +49,6 @@ import { ItemImageWithPreview, ItemQuickViewModal } from '@/app/components/invoi
 import { imageForSku } from '@/app/lib/itemImages';
 import { palette } from '@/styles/tokens';
 import { toBase } from '@/app/currency/rates';
-import { BASE_CURRENCY } from '@/app/currency/currencies';
 import { returnFx, rmaCurrency, rmaCurrencyPO } from '@/app/currency/returnCurrency';
 import { BaseMoney, Money } from '@/app/components/currency/Money';
 import { CurrencyCodeCell } from '@/app/components/currency/CurrencyCodeCell';
@@ -593,8 +592,8 @@ export const RMA_COLUMNS: ColumnDef<RMA>[] = [
     // gives the base amount, "From £…", the rate and its date.
     key: 'baseEquivalent',
     label: 'Base equivalent',
-    // Mahreen's wording, 7 Dec 2026; the base currency from the kit.
-    tooltip: `The total in ${BASE_CURRENCY}, so you can compare and add up rows.`,
+    // The same wording in every module (11 Dec 2026).
+    tooltip: "The total converted to your base currency, so you can compare and add up rows in different currencies.",
     minWidth: 150,
     defaultWidth: 170,
     sortable: true,

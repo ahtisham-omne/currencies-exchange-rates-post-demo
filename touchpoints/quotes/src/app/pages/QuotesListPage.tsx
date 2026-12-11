@@ -148,11 +148,11 @@ const MAIN_STATUS_PILLS: { key: QuickFilter; label: string; showCount: boolean }
    on every row. Quote No anchors at 260 since it has to host both
    the number and the version badge plus an optional description
    line in relaxed mode. */
-/* The money columns' info tips (7 Dec 2026, round 2), word for
-   word. */
+/* The money columns' info tips (11 Dec 2026, the same in every
+   module), word for word. */
 const HEADER_TIPS: Record<string, string> = {
-  totalValue: "The total in the document's own currency, so it matches what your customer or vendor sees.",
-  baseEquivalent: "The same total in your base currency, so you can compare and add up rows in different currencies.",
+  totalValue: "The total in this document's currency.",
+  baseEquivalent: "The total converted to your base currency, so you can compare and add up rows in different currencies.",
 };
 
 const COLUMN_DEFS: (ColSelectorConfig & { minWidth: string; sortable?: boolean; align?: 'left' | 'right' })[] = [

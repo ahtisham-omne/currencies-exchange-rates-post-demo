@@ -110,17 +110,18 @@ export function ChangedRateTag({ tip }: { tip?: React.ReactNode }) {
   );
 }
 
-/** "Locked on PO-9106" (3 Dec 2026): the bill takes its PO's locked rate,
- *  which can't be changed on the bill. Its hover says who locked it, when
- *  and why. */
+/** "Rate locked" (3 Dec 2026; the PO's tag, green, since 11 Dec 2026): the
+ *  bill takes its PO's locked rate, which can't be changed on the bill. Its
+ *  hover names the PO and says who locked it, when and why. */
 export function PoLockedRateTag({ poNumber, tip }: { poNumber: string; tip?: React.ReactNode }) {
   const tag = (
     <span
       className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] whitespace-nowrap"
-      style={{ color: '#475569', backgroundColor: '#F1F5F9', borderColor: '#CBD5E1', fontWeight: 600 }}
+      style={{ color: '#047857', backgroundColor: '#ECFDF5', borderColor: '#A7F3D0', fontWeight: 600 }}
+      aria-label={`Rate locked on ${poNumber}`}
     >
       <Lock className="w-2.5 h-2.5" />
-      Locked on {poNumber}
+      Rate locked
     </span>
   );
   if (!tip) return tag;

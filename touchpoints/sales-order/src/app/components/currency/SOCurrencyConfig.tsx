@@ -484,7 +484,7 @@ function ChangeRateMenu({
   const company = docRateQuote(currency, rateDate, COMPANY_RATE_TYPE);
   const other = docRateQuote(currency, rateDate, OTHER_RATE_TYPE);
   const options: { id: RateChoice; label: string; rate: number | null; disabled?: boolean }[] = [
-    { id: "company", label: `${RATE_TYPE_LABEL[COMPANY_RATE_TYPE]} (company rate)`, rate: company.rate },
+    { id: "company", label: RATE_TYPE_LABEL[COMPANY_RATE_TYPE], rate: company.rate },
     { id: "other", label: RATE_TYPE_LABEL[OTHER_RATE_TYPE], rate: other.rate, disabled: other.rate == null },
     { id: "entered", label: "Enter rate", rate: null },
   ];

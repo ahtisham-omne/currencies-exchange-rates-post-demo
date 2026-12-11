@@ -17,6 +17,8 @@ import {
 } from "@/app/currency/companyAccounts";
 import { formatMoney, formatRate, formatRateDate, moneyPrefix, rateSentence } from "@/app/currency/money";
 import {
+  COMPANY_RATE_CHANGE_REASON_REQUIRED,
+  COMPANY_RATE_LOCKING_ENABLED,
   COMPANY_RATE_TYPE,
   PAY_FROM_ESTIMATE_NOTE,
   PO_RATE_BLOCK_LIMIT_PCT,
@@ -27,6 +29,7 @@ import {
   poRateLabel,
   vendorCurrency,
   type PORateChange,
+  type PORateLock,
   type PayFromCross,
   type PoFx,
 } from "@/app/currency/poFx";
@@ -142,7 +145,7 @@ export function changeTip(change: PORateChange): React.ReactNode {
       <span className="block">
         Changed by {change.by} on {formatRateDate(change.on)}, from {change.from.label.toLowerCase()} {formatRate(change.from.rate)}.
       </span>
-      <span className="block">Reason: {change.reason}</span>
+      {change.reason && <span className="block">Reason: {change.reason}</span>}
       {!!change.attachments?.length && <span className="block">Attachments: {change.attachments.map((a) => a.name).join(", ")}</span>}
     </span>
   );
@@ -359,6 +362,9 @@ export function rateAsOfLine(type: RateType, date: string, effectiveDate?: strin
   return `Effective from ${formatRateDate(effectiveDate ?? date)}`;
 }
 
+/** The rate card (11 Dec 2026): the rate type once, here, with a "Locked"
+ *  tag once the rate is locked; the rate, one way only; the PO total in the
+ *  base currency under it; then the source and the date on one line. */
 function RateCard({
   from,
   to,
@@ -367,42 +373,60 @@ function RateCard({
   entered = false,
   asOf,
   source,
+  baseTotal,
+  lock,
 }: {
   from: string;
-  /** A pair of two currencies (USD to CAD, 1 Dec 2026): "1 USD = C$1.3935",
-   *  the other way under it. The base currency unless given. */
+  /** A pair of two currencies (USD to CAD, 1 Dec 2026): "1 USD = C$1.3935".
+   *  The base currency unless given. */
   to?: string;
   rate: number;
   type: RateType;
   /** A rate typed with Change rate: "Entered rate", in slate. */
   entered?: boolean;
-  /** The line under the rate (rateAsOfLine). */
-  asOf: string;
-  source: string;
+  /** The date part of the source line (rateAsOfLine), if any. */
+  asOf?: string | null;
+  /** Where the rate comes from, if anyone. */
+  source?: string | null;
+  /** The PO total in the base currency at this rate. */
+  baseTotal?: { amount: number; approx: boolean } | null;
+  /** The saved lock, for the "Locked" tag. */
+  lock?: PORateLock | null;
 }) {
+  const sourceLine = [source, asOf].filter(Boolean) as string[];
   return (
     <div className="rounded-lg border border-slate-200 bg-white px-3 py-2.5">
       <div className="flex items-center gap-1.5 text-[11px]">
         <span className="inline-block w-1.5 h-1.5 rounded-full" style={{ backgroundColor: entered ? "#475569" : RATE_HEX[type] }} />
         <span style={{ color: entered ? "#475569" : RATE_HEX[type], fontWeight: 600 }}>{entered ? "Entered rate" : RATE_TYPE_LABEL[type]}</span>
-        <span className="text-slate-500">· {linkProvider(source)}</span>
-      </div>
-      <div className="mt-1.5 text-[12px] text-slate-700 tabular-nums leading-5" style={{ fontWeight: 500 }}>
-        {to ? (
-          <>
-            <div>1 {from} = {moneyPrefix(to)}{formatRate(rate)}</div>
-            <div className="text-slate-500" style={{ fontWeight: 400 }}>1 {to} = {moneyPrefix(from)}{formatRate(1 / rate)}</div>
-          </>
-        ) : (
-          <>
-            <div>1 {from} = {formatRate(rate)} {BASE_CURRENCY}</div>
-            <div className="text-slate-500" style={{ fontWeight: 400 }}>1 {BASE_CURRENCY} = {formatRate(1 / rate)} {from}</div>
-          </>
+        {lock && (
+          <span className="ml-auto inline-flex">
+            <RateLockedTag lock={lock} label="Locked" />
+          </span>
         )}
       </div>
-      {/* The rate itself never locks (25 Nov 2026); only the configuration
-          does, once the PO is confirmed. */}
-      <div className="mt-1.5 text-[10.5px] text-slate-400 tabular-nums">{asOf}</div>
+      <div className="mt-1.5 text-[12px] text-slate-700 tabular-nums leading-5" style={{ fontWeight: 500 }}>
+        {to ? <>1 {from} = {moneyPrefix(to)}{formatRate(rate)}</> : <>1 {from} = {formatRate(rate)} {BASE_CURRENCY}</>}
+      </div>
+      {baseTotal && (
+        <div className="text-[12px] text-slate-500 tabular-nums leading-5">
+          PO total in {BASE_CURRENCY}:{" "}
+          <span className="text-slate-700" style={{ fontWeight: 500 }}>
+            {baseTotal.approx ? "≈ " : ""}
+            {formatMoney(baseTotal.amount, BASE_CURRENCY)}
+          </span>
+        </div>
+      )}
+      {sourceLine.length > 0 && (
+        <div className="mt-1.5 text-[10.5px] text-slate-400 tabular-nums">
+          {sourceLine.map((part, i) => (
+            <React.Fragment key={i}>
+              {i > 0 && " · "}
+              {part === source ? linkProvider(part) : part}
+            </React.Fragment>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -410,14 +434,15 @@ function RateCard({
 /* ── Change rate (Mahad, 2 Dec 2026) ───────────────────────────────────
  * Every PO starts with the company's rate type. A user with the permission
  * "Change a PO's exchange rate" can change it on one PO: switch to the other
- * rate type, or type a rate. Either needs a reason, warns at 5% or more from
- * the PO date's daily market rate (a typed rate more than 10% away can't be
- * used, 3 Dec 2026), and the PO shows "Changed for this PO". Picking
- * the company rate again undoes it. */
+ * rate type, or type a rate. Either warns at 5% or more from the PO date's
+ * daily market rate (a typed rate more than 10% away can't be used, 3 Dec
+ * 2026), needs a reason when the company's settings say so (11 Dec 2026),
+ * and the PO shows "Changed for this PO". Picking the company's rate type
+ * again undoes it. */
 
-type RateChoice = "company" | "other" | "entered";
-
-const OTHER_RATE_TYPE: RateType = COMPANY_RATE_TYPE === "mid" ? "corporate" : "mid";
+/** What Change rate shows and offers (11 Dec 2026): "Daily market rate",
+ *  "Corporate rate" and "Enter a rate", whichever is the company's. */
+type RateChoice = RateType | "entered";
 
 /** A rate of a type on the PO date. A corporate rate the PO date has none
  *  of (one dated before finance set any) is the one in effect today, so
@@ -427,38 +452,56 @@ function poRateQuote(currency: string, rateDate: string, type: RateType) {
   return type === "corporate" && quote.rate == null ? rateOn(currency, localTodayIso(), "corporate") : quote;
 }
 
+/** The Change rate row's dropdown (11 Dec 2026): it shows the rate in use,
+ *  and is off while the rate is locked. */
 function ChangeRateMenu({
   currency,
   rateDate,
   choice,
   onPick,
+  disabled,
 }: {
   currency: string;
   rateDate: string;
   choice: RateChoice;
   onPick: (c: RateChoice) => void;
+  disabled?: boolean;
 }) {
   const [open, setOpen] = React.useState(false);
-  const company = poRateQuote(currency, rateDate, COMPANY_RATE_TYPE);
-  const other = poRateQuote(currency, rateDate, OTHER_RATE_TYPE);
+  const mid = poRateQuote(currency, rateDate, "mid");
+  const corporate = poRateQuote(currency, rateDate, "corporate");
   const options: { id: RateChoice; label: string; rate: number | null; disabled?: boolean }[] = [
-    { id: "company", label: `${RATE_TYPE_LABEL[COMPANY_RATE_TYPE]} (company rate)`, rate: company.rate },
-    { id: "other", label: RATE_TYPE_LABEL[OTHER_RATE_TYPE], rate: other.rate, disabled: other.rate == null },
-    { id: "entered", label: "Enter rate", rate: null },
+    { id: "mid", label: RATE_TYPE_LABEL.mid, rate: mid.rate },
+    { id: "corporate", label: RATE_TYPE_LABEL.corporate, rate: corporate.rate, disabled: corporate.rate == null },
+    { id: "entered", label: "Enter a rate", rate: null },
   ];
+  const current = choice === "entered" ? "Entered rate" : RATE_TYPE_LABEL[choice];
+  if (disabled) {
+    return (
+      <div
+        className={`${PICKER} border border-slate-200 bg-slate-50 text-slate-500 cursor-not-allowed`}
+        aria-label="Change rate"
+        aria-disabled="true"
+        title="Unlock the rate to change it."
+      >
+        <span className="truncate" style={{ fontWeight: 500 }}>{current}</span>
+        <Lock className="w-3 h-3 text-slate-300 shrink-0 ml-auto" />
+      </div>
+    );
+  }
   return (
     <Popover modal open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="ml-auto inline-flex items-center gap-1 text-[11.5px] text-primary hover:underline underline-offset-2 cursor-pointer shrink-0"
-          style={{ fontWeight: 600 }}
+          aria-label="Change rate"
+          className={`${PICKER} bg-white border border-border hover:border-primary/45 focus:border-primary focus:ring-1 focus:ring-primary/20 outline-none justify-between cursor-pointer transition-colors`}
         >
-          Change rate
-          <ChevronDown className="w-3 h-3" />
+          <span className="truncate text-slate-700" style={{ fontWeight: 500 }}>{current}</span>
+          <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[360px] p-1 rounded-lg z-[200]" style={{ fontFamily: FONT }}>
+      <PopoverContent align="end" className="w-[var(--radix-popover-trigger-width)] min-w-[320px] p-1 rounded-lg z-[200]" style={{ fontFamily: FONT }}>
         <div role="listbox" aria-label="Change rate">
           {options.map((o) => {
             const selected = o.id === choice;
@@ -588,12 +631,15 @@ export function POCurrencyConfigDialog({
   // change for this PO, which needs a reason and warns past the limit.
   const rateDirty = foreign && sameCurrency && !cross && (type !== fx.rateType || entered !== fx.entered || Math.abs(rate - fx.rate) > 1e-9);
   const changedDraft = rateDirty ? entered || type !== COMPANY_RATE_TYPE : fx.changed;
-  const needsReason = rateDirty && changedDraft;
+  // The reason only when the company's settings require one (11 Dec 2026);
+  // the optional proof shows for any change.
+  const changing = rateDirty && changedDraft;
+  const needsReason = changing && COMPANY_RATE_CHANGE_REASON_REQUIRED;
   const variance = foreign && changedDraft && midQuote.rate ? ((rate - midQuote.rate) / midQuote.rate) * 100 : null;
   // 5% or more away warns; a typed rate more than 10% away can't be used (3 Dec 2026).
   const blocked = entered && variance != null && Math.abs(variance) > PO_RATE_BLOCK_LIMIT_PCT + 1e-9;
   const pastLimit = !blocked && variance != null && Math.abs(variance) >= PO_RATE_VARIANCE_LIMIT_PCT - 1e-9;
-  const choice: RateChoice = entered ? "entered" : type === COMPANY_RATE_TYPE ? "company" : "other";
+  const choice: RateChoice = entered ? "entered" : type;
   const pickChoice = (c: RateChoice) => {
     if (c === "entered") {
       setEntered(true);
@@ -602,13 +648,14 @@ export function POCurrencyConfigDialog({
     }
     setEntered(false);
     setRateText(null);
-    setType(c === "company" ? COMPANY_RATE_TYPE : OTHER_RATE_TYPE);
+    setType(c);
   };
   // Lock rate is never disabled by what else is picked here (Mahreen, 7 Dec
   // 2026): the rate type, a typed rate, the currency or the account can
   // change in the same Save, and the lock then holds the new rate. Only the
   // first receipt or bill (lockFrozen) ends it.
-  const lockShown = foreign;
+  // Only when the company has turned on rate locking (11 Dec 2026).
+  const lockShown = foreign && COMPANY_RATE_LOCKING_ENABLED;
   const lockEditable = lockShown && !lockFrozen && canChangeRate && po.status !== "Cancelled";
   const lockDirty = lockEditable && lockTicked !== rateLocked;
   // A saved lock holds the rate and currency until it is unticked; a lock
@@ -705,17 +752,17 @@ export function POCurrencyConfigDialog({
                 </div>
                 <DialogDescription className="text-slate-500" style={{ fontSize: 12, marginTop: 4, lineHeight: 1.5 }}>
                   {locked
-                    ? `This PO is confirmed, so its currency configuration can't be changed.${!lockFrozen && canChangeRate && po.status !== "Cancelled" && !fx.isBase ? " Its rate can still be locked or unlocked until the first receipt or bill posts." : ""}`
+                    ? `This PO is confirmed, so its currency configuration can't be changed.${COMPANY_RATE_LOCKING_ENABLED && !lockFrozen && canChangeRate && po.status !== "Cancelled" && !fx.isBase ? " Its rate can still be locked or unlocked until the first receipt or bill posts." : ""}`
                     : readOnly
                       ? "This PO can't be changed now, so its currency configuration is read-only."
-                      : "For this PO only. The vendor's currency stays the same."}
+                      : "Changes here apply to this PO only."}
                 </DialogDescription>
               </div>
             </div>
           </div>
 
           <div className="px-5 py-4 space-y-4 max-h-[70vh] overflow-y-auto" style={{ backgroundColor: "#FAFBFC" }}>
-            <Section label="Vendor receives">
+            <Section label="PO total">
               <AmountRow
                 amount={vendorTotal}
                 code={currency}
@@ -731,7 +778,7 @@ export function POCurrencyConfigDialog({
                     }}
                     disabled={readOnly || rateHeld}
                     vendorDefault={vendorDefault}
-                    ariaLabel="Vendor receives currency"
+                    ariaLabel="PO total currency"
                     className="!mt-0 !h-10"
                   />
                 }
@@ -743,7 +790,7 @@ export function POCurrencyConfigDialog({
               </p>
             </Section>
 
-            <Section label="You pay in">
+            <Section label="Pay in">
               <PayFromPicker value={account.id} currency={currency} vendorName={po.vendor.name} onPick={setAccountId} disabled={readOnly} />
               {/* From a third currency's account (1 Dec 2026): the estimate and
                   the account, no code after the amount; the rate it uses is in
@@ -767,29 +814,23 @@ export function POCurrencyConfigDialog({
                 <div className="flex items-center gap-2">
                   <p className="text-[12px] text-slate-700" style={{ fontWeight: 600 }}>Exchange rate</p>
                   {!cross && changedDraft && <ChangedRateTag tip={!rateDirty && po.rateChange ? changeTip(po.rateChange) : undefined} />}
-                  {!cross ? (
-                    /* Change rate, only for a role with the permission (2 Dec
-                       2026); everyone else sees the rate type. */
-                    !readOnly && !rateHeld && canChangeRate && sameCurrency ? (
-                      <ChangeRateMenu currency={currency} rateDate={fx.rateDate} choice={choice} onPick={pickChoice} />
-                    ) : (
-                      <span className="ml-auto"><RateTypeChip type={type} entered={entered} /></span>
-                    )
-                  ) : readOnly || rateHeld ? (
-                    <span className="ml-auto"><RateTypeChip type={type} /></span>
-                  ) : (
+                  {/* The rate type shows once, in the card (11 Dec 2026); for a
+                      third currency's account the type is picked here. */}
+                  {cross && !readOnly && !rateHeld && (
                     <RateTypeToggle
                       value={type}
                       onChange={(t) => {
                         setType(t);
                         setRateText(null);
                       }}
-                      corporateAvailable={cross ? crossCorporate : corpQuote.rate != null}
+                      corporateAvailable={crossCorporate}
                     />
                   )}
                   {/* Compare rates beside the choice (PO review, 30 Nov 2026), in place of the rate hover;
                       for a third currency's account, the pair you pay across (1 Dec 2026). */}
-                  <CompareRatesLink currency={cross ? cross.from : currency} to={cross ? cross.to : undefined} selected={type} />
+                  <span className="ml-auto inline-flex">
+                    <CompareRatesLink currency={cross ? cross.from : currency} to={cross ? cross.to : undefined} selected={type} />
+                  </span>
                 </div>
                 {/* Corporate rates are set only in Currency & Exchange Rates (1 Dec
                     2026). A rate typed with Change rate (2 Dec 2026) is this PO's own,
@@ -803,7 +844,7 @@ export function POCurrencyConfigDialog({
                     rate={cross.shown}
                     type={type}
                     asOf={type === "mid" ? rateAsOfLine("mid", localTodayIso()) : "From today's corporate rates, or the daily market rate where none is set"}
-                    source={type === "mid" ? RATE_PROVIDER : "set by your company"}
+                    source={type === "mid" ? RATE_PROVIDER : "Set by your company"}
                   />
                 ) : (
                 <>
@@ -812,17 +853,36 @@ export function POCurrencyConfigDialog({
                   rate={rate}
                   type={type}
                   entered={entered}
-                  asOf={rateAsOfLine(type, fx.rateDate, corpQuote.effectiveDate, rateEdited)}
+                  asOf={!rateEdited && type === "corporate" && corpQuote.rate == null ? null : rateAsOfLine(type, fx.rateDate, corpQuote.effectiveDate, rateEdited)}
                   source={
                     rateEdited
-                      ? "Entered on this PO"
+                      ? null
                       : type === "mid"
                         ? RATE_PROVIDER
                         : corpQuote.rate != null
-                          ? corpQuote.source.replace(/^Set by/, "set by")
+                          ? corpQuote.source
                           : `No corporate rate set for ${currency}. Finance sets one in Currency & Exchange Rates.`
                   }
+                  baseTotal={{ amount: toBase(vendorTotal, rate), approx: !rateHeld }}
+                  lock={rateHeld ? po.rateLock : null}
                 />
+                {/* Unless the rate is locked, it is an estimate (11 Dec 2026). */}
+                {!rateHeld && (
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    This rate is an estimate, so the PO total in {BASE_CURRENCY} may change.
+                  </p>
+                )}
+                {/* Change rate (11 Dec 2026): its own row, showing the rate in
+                    use; off while the rate is locked. Only for a role with the
+                    permission (2 Dec 2026). */}
+                {!readOnly && canChangeRate && sameCurrency && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <span className="text-[12px] text-slate-600" style={{ fontWeight: 500 }}>Change rate</span>
+                    <div className="ml-auto w-[248px] shrink-0">
+                      <ChangeRateMenu currency={currency} rateDate={fx.rateDate} choice={choice} onPick={pickChoice} disabled={rateHeld} />
+                    </div>
+                  </div>
+                )}
                 {entered && !readOnly && !rateHeld && canChangeRate && (
                   <label className="flex items-center gap-2 text-[12px] text-slate-600">
                     <span className="shrink-0 tabular-nums">1 {currency} = {moneyPrefix(BASE_CURRENCY)}</span>
@@ -864,7 +924,7 @@ export function POCurrencyConfigDialog({
                 )}
                 {/* Switched to the other rate type or a rate typed: optional
                     proof, as Partners attaches files (2 Dec 2026). */}
-                {needsReason && <RateAttachments files={attachments} onChange={setAttachments} />}
+                {changing && <RateAttachments files={attachments} onChange={setAttachments} />}
                 {rateLocked && !readOnly && (
                   <p className="text-[11px] text-slate-500 leading-relaxed">The rate is locked. Unlock it to change the rate or currency.</p>
                 )}

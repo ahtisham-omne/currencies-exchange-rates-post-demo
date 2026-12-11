@@ -4,12 +4,13 @@ import { FONT } from "../designTokens";
 import type { PurchaseOrderData } from "../poStore";
 import { BASE_CURRENCY } from "@/app/currency/currencies";
 import { formatMoney, formatRateDate } from "@/app/currency/money";
-import { poFx } from "@/app/currency/poFx";
+import { poFx, type PORateLock } from "@/app/currency/poFx";
 import { RATE_PROVIDER, RATE_TYPE_LABEL, toBase } from "@/app/currency/rates";
 import { CurrencyCodeCell } from "./CurrencyCodeCell";
 import { setReceivingValueView, useReceivingValueView } from "./receivingDocsView";
 import { CurrencyBlock, blockRateText } from "./CurrencyBlock";
 import { poReceivingDocs, type ReceivingDoc } from "./receivingDocs";
+import { RateLockedTag } from "./RateLock";
 import { ColumnHeaderMenu } from "../pocColumnHeaderMenu";
 
 /* ── Receiving Docs tab (Currency Touchpoints Map, Receiving 1–2) ──────
@@ -72,7 +73,22 @@ function rateTypeTip(doc: ReceivingDoc): string {
     : `Today's ${type}${source}. The rate type follows the PO.`;
 }
 
-function DocRow({ doc, isBase, inBase, open, onToggle }: { doc: ReceivingDoc; isBase: boolean; inBase: boolean; open: boolean; onToggle: () => void }) {
+function DocRow({
+  doc,
+  isBase,
+  inBase,
+  open,
+  onToggle,
+  lock,
+}: {
+  doc: ReceivingDoc;
+  isBase: boolean;
+  inBase: boolean;
+  open: boolean;
+  onToggle: () => void;
+  /** The PO's rate lock, for the "Rate locked" tag (11 Dec 2026). */
+  lock?: PORateLock | null;
+}) {
   const completed = doc.status === "completed";
   const units = doc.lines.reduce((s, l) => s + l.qty, 0);
   return (
@@ -101,6 +117,11 @@ function DocRow({ doc, isBase, inBase, open, onToggle }: { doc: ReceivingDoc; is
             <span className="text-slate-900 tabular-nums" style={{ fontSize: 13, fontWeight: 600, lineHeight: "18px" }}>
               {doc.number}
             </span>
+            {lock && (
+              <span className="inline-flex" onClick={(e) => e.stopPropagation()}>
+                <RateLockedTag lock={lock} />
+              </span>
+            )}
           </div>
           <p className="mt-0.5 pl-[22px] text-[11px] text-slate-500 tabular-nums truncate">
             {isBase
@@ -283,7 +304,15 @@ export function POReceivingDocsTab({ po }: { po: PurchaseOrderData }) {
             )}
           </div>
           {docs.map((doc) => (
-            <DocRow key={doc.key} doc={doc} isBase={fx.isBase} inBase={inBase} open={openKeys.has(doc.key)} onToggle={() => toggle(doc.key)} />
+            <DocRow
+              key={doc.key}
+              doc={doc}
+              isBase={fx.isBase}
+              inBase={inBase}
+              open={openKeys.has(doc.key)}
+              onToggle={() => toggle(doc.key)}
+              lock={!fx.isBase && po.rateLock?.locked ? po.rateLock : null}
+            />
           ))}
           {docs.length > 1 && (
             <div className="grid items-center gap-3 px-4 py-2.5 border-t border-border bg-slate-50/60" style={{ gridTemplateColumns: COLS }}>

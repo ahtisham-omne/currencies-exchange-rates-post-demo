@@ -31,7 +31,7 @@ import {
   DropdownMenuTrigger,
 } from '@/app/components/ui/dropdown-menu';
 import type { Payment } from '@/app/data/mockPayments';
-import { BASE_CURRENCY, getCurrency } from '@/app/currency/currencies';
+import { getCurrency } from '@/app/currency/currencies';
 import { formatMoney } from '@/app/currency/money';
 import { getRowActionGroups, type PaymentActionId } from '@/app/data/paymentActions';
 import { actionToneClass, type ActionTone } from '@/app/lib/actionMenuTone';
@@ -522,8 +522,8 @@ export const PAYMENT_COLUMNS: ColumnDef<Payment>[] = [
   {
     key: 'amount',
     label: 'Amount',
-    // Exact wording, product owner, 3 Dec 2026.
-    tooltip: "The amount paid in this payment's own currency. Use Base equivalent to compare or add up rows in different currencies.",
+    // The same wording in every module (11 Dec 2026).
+    tooltip: "The total in this document's currency.",
     minWidth: 120,
     defaultWidth: 150,
     align: 'right',
@@ -551,8 +551,8 @@ export const PAYMENT_COLUMNS: ColumnDef<Payment>[] = [
   {
     key: 'amountBase',
     label: 'Base equivalent',
-    // Exact wording, product owner, 3 Dec 2026.
-    tooltip: `This amount in your base currency (${BASE_CURRENCY}), so you can compare and total rows. Uses the rate your bank used. Scheduled payments show ≈ until they're paid.`,
+    // The same wording in every module (11 Dec 2026).
+    tooltip: "The total converted to your base currency, so you can compare and add up rows in different currencies.",
     minWidth: 150,
     defaultWidth: 180,
     align: 'right',

@@ -51,8 +51,9 @@ export function rateLockTip(lock: PORateLock): string {
   return `Locked by ${lock.by} on ${formatRateDate(lock.at)}. ${lock.reason}`.trim();
 }
 
-/** "🔒 Rate locked", green, with who, when and why on hover. */
-export function RateLockedTag({ lock }: { lock: PORateLock }) {
+/** "🔒 Rate locked", green, with who, when and why on hover. The rate card
+ *  in Currency configuration says just "Locked" (11 Dec 2026). */
+export function RateLockedTag({ lock, label = RATE_LOCK_COPY.tag }: { lock: PORateLock; label?: string }) {
   return (
     <Tooltip delayDuration={200}>
       <TooltipTrigger asChild>
@@ -61,7 +62,7 @@ export function RateLockedTag({ lock }: { lock: PORateLock }) {
           style={{ color: "#047857", backgroundColor: "#ECFDF5", borderColor: "#A7F3D0", fontWeight: 600 }}
         >
           <Lock className="w-2.5 h-2.5" />
-          {RATE_LOCK_COPY.tag}
+          {label}
         </span>
       </TooltipTrigger>
       <TooltipContent side="top" className="max-w-[260px] text-[11px]">

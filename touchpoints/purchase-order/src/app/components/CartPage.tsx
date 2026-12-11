@@ -71,7 +71,7 @@ import { BASE_CURRENCY, isBaseCurrency } from "@/app/currency/currencies";
 import { VendorCurrencyTag, vendorGroupAccent, vendorGroupHeaderBg } from "./currency/VendorCurrencyTag";
 import { poPerVendorLine } from "./currency/cartCurrency";
 import { formatMoney } from "@/app/currency/money";
-import { localTodayIso, poFx, poRateLabel, ruleAmountFactorToday, toBaseToday, todayFx, vendorCurrency, type PoFx } from "@/app/currency/poFx";
+import { COMPANY_RATE_LOCKING_ENABLED, localTodayIso, poFx, poRateLabel, ruleAmountFactorToday, toBaseToday, todayFx, vendorCurrency, type PoFx } from "@/app/currency/poFx";
 
 /* ═══════════════════════════════════════════════════════════════
    DESIGN CONSTANTS — Partners-aligned (mirrors PO detail page)
@@ -1131,8 +1131,9 @@ export default function CartPage() {
 
                       {/* Lock rate (3 Dec 2026; Mahreen's checkbox and copy,
                           7 Dec 2026): offered when the PO is created, for a
-                          vendor in another currency. */}
-                      {!isBaseCurrency(group.currency) && canLockRate && (
+                          vendor in another currency, when the company has
+                          turned on rate locking (11 Dec 2026). */}
+                      {!isBaseCurrency(group.currency) && canLockRate && COMPANY_RATE_LOCKING_ENABLED && (
                         <div className="px-4 pt-2.5 pb-1" style={{ borderTop: `1px solid ${C.border}` }}>
                           <RateLockFields
                             id={`cart-rate-lock-${group.vendor}`}

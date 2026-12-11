@@ -216,6 +216,16 @@ Same in the cart's lock block (`CartPage.tsx`) and Currency configuration (`curr
 - **Keyboard.** The "Lock rate" text is a `<label for>` the checkbox; Space toggles it.
 - **List tooltips** (replace §6b's): Amount "The total in the document's own currency, so it matches what your customer or vendor sees."; Base equivalent "The same total in your base currency, so you can compare and add up rows in different currencies." *(Base equivalent changed 8 Dec 2026, Mahreen: "The amount converted to your base currency, so you can compare documents created in different currencies.")*
 
+## 6d. Currency configuration pointers, 11 Dec 2026
+
+- **List tooltips, every module** (POs, Quotes, Sales Orders, Vendor Returns, Vendor Invoices, Vendor Payments, Ready to pay, payment runs): Amount "The total in this document's currency."; Base equivalent "The total converted to your base currency, so you can compare and add up rows in different currencies." (replace §6b's and §6c's).
+- **Currency configuration** (`currency/POCurrencyConfig.tsx`): subtitle "Changes here apply to this PO only."; "Vendor receives" is "PO total" and "You pay in" is "Pay in" (the Order Summary block keeps its labels).
+- **Rate card:** the rate type once, inside the card (no chip in the header); no reverse rate; the source and the date on one line; "PO total in PKR: ≈ ₨…" under the rate (no ≈ once locked); a "Locked" tag once the rate is locked.
+- **Estimate line** under the card unless the rate is locked: "This rate is an estimate, so the PO total in PKR may change."
+- **Change rate** is its own row, a dropdown that shows the rate in use: "Daily market rate", "Corporate rate", "Enter a rate" (no "(company rate)", here or in Quotes, Sales Orders and Vendor Invoices). Off, with a lock, while the rate is locked. Warns at 5%, a typed rate is blocked past 10% (unchanged).
+- **Company settings** (`poFx.ts`): `COMPANY_RATE_CHANGE_REASON_REQUIRED` shows the Reason field; `COMPANY_RATE_LOCKING_ENABLED` shows Lock rate here and in the cart. Both on in the demo.
+- **Downstream:** each receiving doc of a locked PO shows "Rate locked"; a vendor invoice that takes a PO's locked rate shows "Rate locked" (green, was "Locked on PO-xxxx"), with the PO named in its hover.
+
 ## 7. Not in this step
 
 - **Purchase Requests** and the **contacts directory** keep the design's `$`. Requests estimate in USD from each item's USD list price (`listPriceUsd`); a request turned into a PO is converted to the vendor's currency (`PurchaseRequestDetail.tsx`).

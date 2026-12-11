@@ -1614,16 +1614,15 @@ function renderPaymentTerms(row: Invoice, searchQuery?: string): ReactNode {
 /* ─── Column definitions ─── */
 /** Header tooltip for an invoice's amount columns. */
 const INVOICE_MONEY_TOOLTIP = `The invoice's own amount, in its currency. Sorting and filters use ${BASE_CURRENCY} at today's rate.`;
-/** The invoice list's Amount header (product owner, 3 Dec 2026, exact wording). */
-export const INVOICE_AMOUNT_TOOLTIP =
-  "The total in this invoice's own currency, as the vendor billed it. Use Base equivalent to compare or add up rows in different currencies.";
+/** The invoice list's Amount header (the same in every module, 11 Dec 2026). */
+export const INVOICE_AMOUNT_TOOLTIP = "The total in this document's currency.";
 /** Header tooltip for the base-currency estimate beside it (Nophil item 8). */
 export const TODAY_BASE_TOOLTIP = "An estimate in your base currency at today's rate. The amount the invoice is paid at can differ.";
 
 /** The pay queue's base column, named as in every other module's list
  *  (7 Dec 2026: "Amount Due (PKR)" became "Base equivalent"). */
 export const AMOUNT_DUE_BASE_LABEL = 'Base equivalent';
-export const AMOUNT_DUE_BASE_TOOLTIP = "The amount due in your base currency at today's rate, so you can compare and add up rows in different currencies. The amount it's paid at can differ.";
+export const AMOUNT_DUE_BASE_TOOLTIP = "The total converted to your base currency, so you can compare and add up rows in different currencies.";
 
 /** An invoice amount in the base currency at today's rate (25 Nov 2026,
  *  Nophil item 8): an estimate beside the invoice's own amount, never in
@@ -1650,7 +1649,7 @@ export const todayBaseText = (value: number, currency: string) => formatMoney(to
 /** Header tooltip for the invoice list's Base equivalent (product owner,
  *  3 Dec 2026, exact wording; it keeps "Drafts show ≈" though the cell
  *  itself wears no ≈ after the exchange icon, R21). */
-export const INVOICE_BASE_TOOLTIP = `This amount in your base currency (${BASE_CURRENCY}), so you can compare and total rows. Uses the rate for the invoice's posting date. Drafts show ≈ until the invoice posts.`;
+export const INVOICE_BASE_TOOLTIP = "The total converted to your base currency, so you can compare and add up rows in different currencies.";
 
 /** An invoice's base equivalent (Mahreen, 27 Nov 2026, 6a): a posted
  *  invoice's fixed base amount at its own rate; an unposted one (Pending
