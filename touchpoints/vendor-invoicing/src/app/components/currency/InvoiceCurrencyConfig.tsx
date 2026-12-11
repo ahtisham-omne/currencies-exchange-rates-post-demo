@@ -1211,7 +1211,7 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
                                 />
                                 <span>
                                   <span className="block text-[12px] text-primary group-hover:underline underline-offset-2" style={{ fontWeight: 600 }}>
-                                    {receiptRows.length} receipts
+                                    {receiptRows.length} receivings
                                   </span>
                                   <span className="block text-[10.5px] text-slate-400">
                                     {formatRateDate(receiptRows[0].date)} to {formatRateDate(receiptRows[receiptRows.length - 1].date)}

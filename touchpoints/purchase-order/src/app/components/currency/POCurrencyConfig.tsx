@@ -795,7 +795,7 @@ export function POCurrencyConfigDialog({
                 </div>
                 <DialogDescription className="text-slate-500" style={{ fontSize: 12, marginTop: 4, lineHeight: 1.5 }}>
                   {locked
-                    ? `This PO is confirmed, so its currency configuration can't be changed.${COMPANY_RATE_LOCKING_ENABLED && !lockFrozen && canChangeRate && po.status !== "Cancelled" && !fx.isBase ? " Its rate can still be locked or unlocked until the first receipt or bill posts." : ""}`
+                    ? `This PO is confirmed, so its currency configuration can't be changed.${COMPANY_RATE_LOCKING_ENABLED && !lockFrozen && canChangeRate && po.status !== "Cancelled" && !fx.isBase ? " Its rate can still be locked or unlocked until the first receiving or invoice posts." : ""}`
                     : readOnly
                       ? "This PO can't be changed now, so its currency configuration is read-only."
                       : "Changes here apply to this PO only."}

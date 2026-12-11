@@ -9,6 +9,7 @@ import { bankFeesInBase, bankTookAt, dayRateOn, isThirdCurrency, pairRateText, r
 import { BANK_CHARGES_ACCOUNT_LABEL } from '@/app/data/glAccounts';
 import { DEFAULT_RATE_TYPE, RATE_TYPE_LABEL, toBase } from '@/app/currency/rates';
 import { signedVariance, varianceHex } from './CurrencyBlock';
+import { InfoTip } from './RateDetailsUi';
 
 /* ── The bank's rate (27 Nov 2026, Mahreen 7a–7c) ─────────────────────
  * One shared field and breakdown for Record Payment's Payment Details, Mark
@@ -219,6 +220,7 @@ export function BankRateField({
     `${variant === 'form' ? 'mt-1' : 'mt-1.5'} h-10 w-full rounded-lg px-3 flex items-center gap-1 text-[13px] bg-white border ${
       bad ? 'border-red-400 ring-2 ring-red-100' : 'border-border focus-within:border-primary focus-within:ring-1 focus-within:ring-primary/20'
     }`;
+  const rateHelp = readOnly ? 'The rate your bank used.' : `Enter the rate your bank used. Filled in with ${fill}.`;
   return (
     <div className={className}>
       <Label className={LABEL_CLASS[variant]} style={{ fontWeight: LABEL_WEIGHT[variant] }}>
@@ -234,9 +236,12 @@ export function BankRateField({
                 The rate on the bank's advice or statement, in {acc} for 1 {cur}. The difference from the invoice's rate is the
                 payment's currency gain or loss.
               </p>
+              <p className="text-[11px] text-slate-500 leading-snug mt-1">{rateHelp}</p>
             </TooltipContent>
           </Tooltip>
         )}
+        {/* The helper line in a tooltip (11 Dec 2026), as the other currency modals. */}
+        {variant !== 'form' && <InfoTip>{rateHelp}</InfoTip>}
       </Label>
       {readOnly ? (
         <div className={`${LOCKED} ${variant === 'form' ? 'mt-1' : 'mt-1.5'}`} aria-readonly="true">
@@ -279,14 +284,10 @@ export function BankRateField({
           )}
         </div>
       )}
-      {invalid ? (
+      {invalid && (
         <p className="text-[11px] mt-1 flex items-start gap-1 leading-snug text-red-600">
           <AlertCircle className="w-3 h-3 mt-px shrink-0" />
           <span>Enter the bank's rate, above zero.</span>
-        </p>
-      ) : (
-        <p className="text-[11px] mt-1 leading-snug text-slate-400">
-          {readOnly ? 'The rate your bank used.' : `Enter the rate your bank used. Filled in with ${fill}.`}
         </p>
       )}
       {/* Far from the daily market rate (Settings' allowed difference): a
@@ -309,6 +310,7 @@ export function BankRateField({
         <div className="mt-2.5">
           <Label className={LABEL_CLASS[variant]} style={{ fontWeight: LABEL_WEIGHT[variant] }}>
             Amount the bank took
+            <InfoTip>For {formatMoney(amount!, cur)}, from your {acc} account. Enter the rate or the amount; the other is worked out.</InfoTip>
           </Label>
           {readOnly ? (
             <div className={`${LOCKED} ${variant === 'form' ? 'mt-1' : 'mt-1.5'}`} aria-readonly="true">
@@ -331,15 +333,13 @@ export function BankRateField({
               <span className="text-[11px] text-slate-400 shrink-0">{acc}</span>
             </div>
           )}
-          <p className="text-[11px] mt-1 leading-snug text-slate-400">
-            For {formatMoney(amount!, cur)}, from your {acc} account. Enter the rate or the amount; the other is worked out.
-          </p>
         </div>
       )}
       {showFees && (
         <div className="mt-2.5">
           <Label className={LABEL_CLASS[variant]} style={{ fontWeight: LABEL_WEIGHT[variant] }}>
             Bank fees <span className="text-slate-400" style={{ fontWeight: 400 }}>(optional)</span>
+            <InfoTip>What the bank charged for the transfer. Posts to {BANK_CHARGES_ACCOUNT_LABEL}, not to the currency gain or loss.</InfoTip>
           </Label>
           {readOnly ? (
             <div className={`${LOCKED} ${variant === 'form' ? 'mt-1' : 'mt-1.5'}`} aria-readonly="true">
@@ -361,9 +361,6 @@ export function BankRateField({
               <span className="text-[11px] text-slate-400 shrink-0">{acc}</span>
             </div>
           )}
-          <p className="text-[11px] mt-1 leading-snug text-slate-400">
-            What the bank charged for the transfer. Posts to {BANK_CHARGES_ACCOUNT_LABEL}, not to the currency gain or loss.
-          </p>
         </div>
       )}
     </div>
@@ -547,17 +544,16 @@ export function BankRateBreakdown({
       )}
       {!noInvoices && bankRate != null && (
         <div className="pt-2 border-t border-slate-200">
-          <p className="text-[12px] tabular-nums" style={{ fontWeight: 700, color: kind === 'none' ? '#334155' : varianceHex(fx) }}>
+          <p className="flex items-center gap-1.5 text-[12px] tabular-nums" style={{ fontWeight: 700, color: kind === 'none' ? '#334155' : varianceHex(fx) }}>
             {kind === 'none' ? 'No currency gain or loss' : `Currency ${kind}: ${formatMoney(Math.abs(fx), BASE_CURRENCY)}`}
+            {/* Its explanation in a tooltip (11 Dec 2026). */}
+            {(kind !== 'none' || poLock) && (
+              <InfoTip>
+                {kind !== 'none' && <span className="block">This payment cost {kind === 'loss' ? 'more' : 'less'} in your base currency than the invoice.</span>}
+                {poLock && <span className={`block ${kind !== 'none' ? 'mt-1' : ''}`}>A locked PO doesn't change the payment: the bank's rate sets what it costs.</span>}
+              </InfoTip>
+            )}
           </p>
-          {kind !== 'none' && (
-            <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-              This payment cost {kind === 'loss' ? 'more' : 'less'} in your base currency than the invoice.
-            </p>
-          )}
-          {poLock && (
-            <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">A locked PO doesn't change the payment: the bank's rate sets what it costs.</p>
-          )}
           {prepaidNote && (
             <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">The prepaid part keeps the prepayment's rate, so it has no gain or loss.</p>
           )}

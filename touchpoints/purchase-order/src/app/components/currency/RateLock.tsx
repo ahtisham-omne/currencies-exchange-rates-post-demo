@@ -43,7 +43,7 @@ export function rateLockFrozen(po: PurchaseOrderData): string | null {
     .filter((d) => d.status === "completed")
     .sort((a, b) => a.date.localeCompare(b.date))[0];
   if (!done) return null;
-  return `Receipt ${done.number} completed on ${formatRateDate(done.date)}, so the rate lock can't be changed.`;
+  return `Receiving ${done.number} completed on ${formatRateDate(done.date)}, so the rate lock can't be changed.`;
 }
 
 /** The tag's hover (7 Dec 2026): "Locked by {name} on {date}. {reason}" */
