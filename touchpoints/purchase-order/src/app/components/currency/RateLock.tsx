@@ -395,13 +395,9 @@ export function RateLockFields({
           title={RATE_LOCK_COPY.checkbox}
           summary={
             <span id={helpId}>
-              {drafting
-                ? rateLockLocksLine(rate)
-                : lockedNow
-                  ? `${blockRateShort(rate.code, rate.rate)} · ${rate.label}`
-                  : unlocking
-                    ? RATE_LOCK_COPY.unlocking
-                    : RATE_LOCK_COPY.notLocked}
+              {/* Mahreen's copy, 11 Dec 2026, word for word. */}
+              <span className="block">Receiving and vendor invoices on this PO will use this rate.</span>
+              <span className="block mt-1">IFRS and US GAAP use the rate on each document's own date, so lock only when a fixed rate has been agreed.</span>
               {note && <span className="block mt-1">{note}</span>}
             </span>
           }

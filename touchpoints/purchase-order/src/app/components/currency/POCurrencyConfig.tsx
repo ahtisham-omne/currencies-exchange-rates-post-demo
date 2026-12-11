@@ -480,10 +480,17 @@ function ChangeRateRadios({
 }) {
   const mid = poRateQuote(currency, rateDate, "mid");
   const corporate = poRateQuote(currency, rateDate, "corporate");
-  const options: { id: RateChoice; label: string; sub: string; disabled?: boolean }[] = [
-    { id: "mid", label: RATE_TYPE_LABEL.mid, sub: mid.rate != null ? blockRateShort(currency, mid.rate) : "Not set" },
-    { id: "corporate", label: RATE_TYPE_LABEL.corporate, sub: corporate.rate != null ? blockRateShort(currency, corporate.rate) : "Not set", disabled: corporate.rate == null },
-    { id: "entered", label: "Enter a rate", sub: "For this PO only" },
+  // Each option's copy on hover (Mahreen, 11 Dec 2026), word for word.
+  const options: { id: RateChoice; label: string; sub: string; tip: string; disabled?: boolean }[] = [
+    { id: "mid", label: RATE_TYPE_LABEL.mid, sub: mid.rate != null ? blockRateShort(currency, mid.rate) : "Not set", tip: `Updated once a day from ${RATE_PROVIDER}.` },
+    {
+      id: "corporate",
+      label: RATE_TYPE_LABEL.corporate,
+      sub: corporate.rate != null ? blockRateShort(currency, corporate.rate) : "Not set",
+      tip: "A rate your company sets for a period, such as a month.",
+      disabled: corporate.rate == null,
+    },
+    { id: "entered", label: "Enter a rate", sub: "For this PO only", tip: "Use a rate you were given, such as one agreed with the vendor." },
   ];
   const group = (
     <div role="radiogroup" aria-label="Change rate" aria-disabled={disabled || undefined} className="grid grid-cols-3 gap-2">
@@ -491,14 +498,16 @@ function ChangeRateRadios({
         const selected = o.id === choice;
         const off = disabled || o.disabled;
         return (
+          <Tooltip key={o.id} delayDuration={300}>
+          <TooltipTrigger asChild>
+          <span className="flex">
           <button
-            key={o.id}
             type="button"
             role="radio"
             aria-checked={selected}
             disabled={off}
             onClick={() => !selected && onPick(o.id)}
-            className={`flex items-start gap-2 rounded-lg border px-3 py-2.5 text-left transition-colors ${
+            className={`w-full flex items-start gap-2 rounded-lg border px-3 py-2.5 text-left transition-colors ${
               selected ? "border-primary bg-primary/[0.04] ring-1 ring-primary/20" : "border-slate-200 bg-white"
             } ${off ? "opacity-60 cursor-not-allowed" : selected ? "cursor-default" : "cursor-pointer hover:border-primary/45 hover:bg-slate-50/60"}`}
           >
@@ -515,6 +524,10 @@ function ChangeRateRadios({
               <span className="block text-[10.5px] text-slate-500 mt-0.5 tabular-nums truncate">{o.sub}</span>
             </span>
           </button>
+          </span>
+          </TooltipTrigger>
+          <TooltipContent side="top" className="max-w-[240px] text-[11px] leading-snug z-[300]">{o.tip}</TooltipContent>
+          </Tooltip>
         );
       })}
     </div>
@@ -917,9 +930,10 @@ export function POCurrencyConfigDialog({
                     tone="blue"
                     title="Rate change"
                     summary={
+                      /* Mahreen's copy, 11 Dec 2026, word for word. */
                       <>
-                        {entered ? "Entered rate" : RATE_TYPE_LABEL[type]} · {blockRateShort(currency, rate)}
-                        {variance != null && Math.abs(variance) >= 0.005 && ` · ${Math.abs(variance).toFixed(2)}% ${variance > 0 ? "above" : "below"} market`}
+                        <span className="block">Use a corporate rate or enter your own. Applies to this PO only.</span>
+                        <span className="block mt-1">IFRS and US GAAP require the exchange rate on the transaction date. Change it only to reflect the rate actually applied.</span>
                       </>
                     }
                     chip={attachments.length ? { text: `${attachments.length} attachment${attachments.length === 1 ? "" : "s"}`, tone: "slate" } : null}
