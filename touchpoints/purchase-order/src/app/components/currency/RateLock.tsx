@@ -26,7 +26,6 @@ import { blockRateShort } from "./CurrencyBlock";
 export const RATE_LOCK_COPY = {
   checkbox: "Lock rate",
   notLocked: "Receiving and vendor invoices use the rate on their own date.",
-  warning: "Use only when the vendor contract fixes the rate. This doesn't follow IFRS or US GAAP.",
   reasonLabel: "Reason",
   reasonPlaceholder: "Rate fixed in vendor contract",
   missingReason: "Enter a reason.",
@@ -435,10 +434,8 @@ export function RateLockFields({
   }
   const notices = (
     <>
-      <p className="flex items-start gap-1.5 text-[11px] text-amber-800 leading-relaxed">
-        <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
-        {RATE_LOCK_COPY.warning}
-      </p>
+      {/* No "Use only when the vendor contract fixes the rate" warning
+          (11 Dec 2026): the Lock rate tooltip says it. */}
       <p className="text-[11px] text-slate-500 leading-relaxed tabular-nums">{rateLockLocksLine(rate)}</p>
     </>
   );
