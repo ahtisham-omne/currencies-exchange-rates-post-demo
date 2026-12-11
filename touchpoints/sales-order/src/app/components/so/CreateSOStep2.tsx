@@ -1378,7 +1378,9 @@ export function CreateSOStep2({ lineItems, onLineItemsChange, hasCustomer, custo
                 Subtotal
               </span>
               <span className="inline-flex items-center gap-1" style={{ fontSize: 20, fontWeight: 600, color: 'var(--primary)' }}>
-                <DocMoney value={subtotal} />
+                {/* No exchange icon on the left (11 Dec 2026): the one on the
+                    right gives the conversion, as on Quotes. */}
+                <DocMoney value={subtotal} plain />
                 {/* The line items' convert icon (4a, 27 Nov 2026): the
                     subtotal in base at today's rate, with the rate. */}
                 <TotalFxHover total={subtotal} noun="a sales order" />

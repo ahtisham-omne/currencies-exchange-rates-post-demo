@@ -163,7 +163,7 @@ export function poLockTip(lock: InvoicePoRateLock, currency: string): React.Reac
   return (
     <span className="block space-y-1">
       <span className="block">
-        This bill uses {lock.poNumber}'s rate, 1 {currency} = {shortBaseRate(lock.rate)} from {formatRateDate(lock.rateDate)}. It can't be changed on the bill.
+        This invoice uses {lock.poNumber}'s rate, 1 {currency} = {shortBaseRate(lock.rate)} from {formatRateDate(lock.rateDate)}. It can't be changed on the invoice.
       </span>
       <span className="block">
         Locked by {lock.by} on {formatRateDate(lock.at)}.
@@ -883,7 +883,7 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
                 readOnly ? (
                   <LockedCurrency code={currency} note="The currency this invoice was entered in. Edit the invoice to change it." />
                 ) : poLocked && poLock ? (
-                  <LockedCurrency code={currency} note={`${poLock.poNumber}'s rate is locked, so the bill stays in ${currency}, the PO's currency.`} />
+                  <LockedCurrency code={currency} note={`${poLock.poNumber}'s rate is locked, so the invoice stays in ${currency}, the PO's currency.`} />
                 ) : (
                   <CurrencyPicker
                     value={currency}
@@ -1014,7 +1014,7 @@ export function InvoiceCurrencyConfigDialog(props: InvoiceCurrencyConfigDialogPr
                   {poLocked && poLock && (
                     <p className="flex items-start gap-1.5 text-[11px] text-slate-500 leading-relaxed">
                       <Lock className="w-3.5 h-3.5 shrink-0 mt-px text-slate-400" />
-                      This bill uses the rate locked on {poLock.poNumber}, not its posting date's. It can't be changed here.
+                      This invoice uses the rate locked on {poLock.poNumber}, not its posting date's. It can't be changed here.
                     </p>
                   )}
                   {/* Change rate (2 Dec 2026): what a changed rate touches. */}

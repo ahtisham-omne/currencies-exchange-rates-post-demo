@@ -33,7 +33,8 @@ import { SAMPLE_EMPTY_CUSTOMER, getCustomerDefaults } from "@/app/components/sha
 import { FIELD_RULES, FieldErrorText, FieldLaterHint, isMissing } from "@/app/components/shared/fieldRequirements";
 import { DocCurrencyProvider } from "@/app/components/currency/DocCurrency";
 import { CreateRateLock, type CreateRateLockValue } from "@/app/components/currency/CreateRateLock";
-import { isBaseCurrency } from "@/app/currency/currencies";
+import { BASE_CURRENCY, currencyLabel, isBaseCurrency } from "@/app/currency/currencies";
+import { CurrencyFlag, CurrencyPill } from "@/app/components/currency/CurrencyChip";
 import { convertOn, customerCurrency, localTodayIso, roundTo, todayFx, todayRate } from "@/app/currency/soFx";
 import { customerGroupOf, followsMarketPrice, marketPrice, type LinePriceSource } from "@/app/currency/itemPrices";
 import { getPrimaryUomForProduct, getUomSetForProduct, multiplierWithinSet } from "@/app/data/uomSets";
@@ -2058,7 +2059,7 @@ function SelectedState({
                   <Building2 style={{ width: 18, height: 18, color: "var(--foreground)", opacity: 0.4 }} />
                 </div>
                 <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ ...labelSemi, color: "var(--foreground)", marginBottom: 4 }}>{customer.name}</div>
+                  <div style={{ ...labelSemi, color: "var(--foreground)", marginBottom: 4, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>{customer.name}<CustomerCurrencyPill name={customer.name} /></div>
                   {/* Address + Change link + status chips — same row treatment
                       as the compact view so both layouts read alike. */}
                   <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6, flexWrap: "wrap" }}>
@@ -2263,6 +2264,7 @@ function SelectedState({
               <AddressCard label="BILL TO" fieldKey="billTo" name={customer.name} address={billTo} isDefault={!!billTo && billTo === customer.address} onClick={() => onOpenAddress('billing')} />
               <AddressCard label="SHIP TO" fieldKey="shipTo" name={customer.name} address={shipTo} isDefault={!!shipTo && shipTo === customer.address} onClick={() => onOpenAddress('shipping')} />
             </div>
+            <CurrencyRow customerName={customer.name} />
             <ConfigRow label="Payment terms" value={paymentTerms} placeholder={FIELD_RULES.paymentTerms.emptyLabel} onClick={onOpenPaymentTerms} />
             <ConfigRow label="Payment method" value={paymentMethod} placeholder={FIELD_RULES.paymentMethod.emptyLabel} hasIcon onClick={onOpenPaymentMethod} />
             <SharedConfigRow label="Sales Representative" pencil={false}>
@@ -2309,7 +2311,7 @@ function SelectedState({
               <Building2 style={{ width: 18, height: 18, color: "var(--foreground)", opacity: 0.35 }} />
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ ...labelSemi, color: "var(--foreground)", marginBottom: 2 }}>{customer.name}</div>
+              <div style={{ ...labelSemi, color: "var(--foreground)", marginBottom: 2, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>{customer.name}<CustomerCurrencyPill name={customer.name} /></div>
               <div style={{ ...captionNormal, color: "var(--muted-foreground)" }}>{customerAddress}</div>
             </div>
             <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 2, flexShrink: 0 }}>
@@ -2379,6 +2381,7 @@ function SelectedState({
             <AddressCard label="BILL TO" fieldKey="billTo" name={customer.name} address={billingAddress || customer.address} isDefault={!billingAddress} onClick={() => onOpenAddress('billing')} />
             <AddressCard label="SHIP TO" fieldKey="shipTo" name={customer.name} address={shippingAddress || customer.address} isDefault={!shippingAddress} onClick={() => onOpenAddress('shipping')} />
           </div>
+          <CurrencyRow customerName={customer.name} />
           <ConfigRow label="Payment terms" value={paymentTerms} onClick={onOpenPaymentTerms} />
           <ConfigRow label="Payment method" value={paymentMethod} hasIcon onClick={onOpenPaymentMethod} />
           <SharedConfigRow label="Sales Representative" pencil={false}>
@@ -2440,8 +2443,9 @@ function SelectedState({
 
                 <div style={{ flex: 1, minWidth: 0 }}>
                   {/* Customer name */}
-                  <div style={{ ...labelSemi, color: "var(--foreground)", marginBottom: 4 }}>
+                  <div style={{ ...labelSemi, color: "var(--foreground)", marginBottom: 4, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                     {customer.name}
+                    <CustomerCurrencyPill name={customer.name} />
                   </div>
                   {/* Address + Change link */}
                   <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6, flexWrap: "wrap" }}>
@@ -2622,6 +2626,7 @@ function SelectedState({
 
             {/* Config rows */}
             <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
+              <CurrencyRow customerName={customer.name} />
               <ConfigRow label="Payment terms" value={paymentTerms} onClick={onOpenPaymentTerms} />
               <ConfigRow label="Payment method" value={paymentMethod} hasIcon onClick={onOpenPaymentMethod} />
               <SalesRepSelector
@@ -2729,6 +2734,34 @@ function AddressCard({ label, fieldKey, name, address, isDefault, onClick }: {
 }
 
 /* ── Config Row — hoverable with pencil, no border between rows ── */
+/** The customer's currency tag by its name, as Create New Quote has it
+ *  (11 Dec 2026): the new order is in it. */
+function CustomerCurrencyPill({ name }: { name: string }) {
+  if (!name) return null;
+  return <CurrencyPill code={customerCurrency(name)} />;
+}
+
+/** The currency the customer pays in, read-only, as Create New Quote has it
+ *  (11 Dec 2026): changed later in the order's Currency configuration. */
+function CurrencyRow({ customerName }: { customerName: string }) {
+  if (!customerName) return null;
+  const code = customerCurrency(customerName);
+  const base = code === BASE_CURRENCY;
+  return (
+    <div
+      title={base ? "The base currency: no conversion." : "The customer's currency. Prices show in the base currency, with the customer's amount on hover."}
+      style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "8px 10px", minHeight: 36 }}
+    >
+      <span style={{ fontSize: 13, fontWeight: 400, color: "var(--muted-foreground)" }}>Currency</span>
+      <span style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, fontSize: 13 }}>
+        <CurrencyFlag code={code} />
+        <span style={{ fontWeight: 600, color: "var(--foreground)", whiteSpace: "nowrap" }}>{currencyLabel(code)}</span>
+        <span style={{ color: "var(--muted-foreground)", whiteSpace: "nowrap" }}>· {base ? "base currency" : "from the customer"}</span>
+      </span>
+    </div>
+  );
+}
+
 function ConfigRow({ label, value, placeholder, isAvatar, avatarInitials, hasIcon, onClick }: {
   label: string; value: string; placeholder?: string; isAvatar?: boolean; avatarInitials?: string; hasIcon?: boolean; onClick?: () => void;
 }) {

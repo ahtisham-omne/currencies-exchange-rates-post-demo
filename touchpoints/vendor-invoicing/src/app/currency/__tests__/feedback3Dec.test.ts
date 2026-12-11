@@ -121,11 +121,11 @@ describe('A bill, its pre-invoices and prepayments are in one currency', () => {
 
 describe('The receipt-to-bill difference has its own account', () => {
   it('is apart from the payment gain or loss', () => {
-    expect(FX_VARIANCE_ACCOUNT).toBe('5215 Receipt-to-bill FX Variance');
+    expect(FX_VARIANCE_ACCOUNT).toBe('5215 Receiving-to-invoice FX Variance');
     expect(FX_VARIANCE_ACCOUNT.split(' ')[0]).not.toBe(FX_GAIN_LOSS_ACCOUNT.split(' ')[0]);
     const inv = mockInvoices.find((i) => i.invoiceNumber === 'INV-000217')!;
     const line = inv.glEntries!.find((e) => e.accountCode === '5215');
-    expect(line?.accountName).toBe('Receipt-to-bill FX Variance');
+    expect(line?.accountName).toBe('Receiving-to-invoice FX Variance');
     expect(inv.glEntries!.some((e) => e.accountCode === '7150')).toBe(false);
   });
 });
