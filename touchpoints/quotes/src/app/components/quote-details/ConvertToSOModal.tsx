@@ -397,9 +397,6 @@ export function ConvertToSOModal({ isOpen, onClose, onConfirm, quoteNumber, cust
                   lock={lock}
                   rate={{ currency: doc.currency, rate: fx.rate, label: rateLabel(fx.rateType), date: fx.rateDate }}
                 />
-                <p style={{ fontSize: '11px', color: 'var(--muted-foreground)', margin: '8px 0 0', lineHeight: '1.4' }}>
-                  The quote's rate is locked, so the sales order takes it.
-                </p>
               </div>
             ) : rateOptions ? (
               <div style={{ marginTop: '12px' }}>
@@ -427,11 +424,6 @@ export function ConvertToSOModal({ isOpen, onClose, onConfirm, quoteNumber, cust
             ) : (
               <p style={{ fontSize: '11px', color: 'var(--muted-foreground)', margin: '8px 0 0', lineHeight: '1.4' }}>
                 {BASE_CURRENCY} is the base currency, so there's no rate to choose.
-              </p>
-            )}
-            {foreign && (
-              <p style={{ fontSize: '11px', color: 'var(--muted-foreground)', margin: '8px 0 0', lineHeight: '1.4' }}>
-                Totals below are in {BASE_CURRENCY}, the base currency, at the rate picked.
               </p>
             )}
           </TitledSection>
