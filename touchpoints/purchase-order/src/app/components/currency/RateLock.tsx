@@ -1,5 +1,5 @@
 import * as React from "react";
-import { AlertTriangle, ChevronDown, Info, Lock, LockOpen } from "lucide-react";
+import { AlertTriangle, ChevronDown, Lock, LockOpen } from "lucide-react";
 import { Checkbox } from "../ui/checkbox";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { FONT } from "../designTokens";
@@ -35,35 +35,6 @@ export const RATE_LOCK_COPY = {
   /** Unticking a locked rate (7 Dec 2026, round 2): no reason, this line. */
   unlocking: "Unlocking: receiving and vendor invoices will use the rate on their own date.",
 } as const;
-
-/** An info icon with the section's explanation on hover (11 Dec 2026):
- *  Currency configuration keeps its UX copy in tooltips, not on screen. */
-export function InfoTip({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <Tooltip delayDuration={150}>
-      <TooltipTrigger asChild>
-        <button
-          type="button"
-          aria-label={label}
-          className="inline-flex items-center justify-center w-4 h-4 rounded-full text-slate-400 hover:text-slate-600 cursor-help focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20"
-        >
-          <Info className="w-3.5 h-3.5" />
-        </button>
-      </TooltipTrigger>
-      <TooltipContent side="top" className="max-w-[280px] text-[11px] leading-relaxed">
-        {children}
-      </TooltipContent>
-    </Tooltip>
-  );
-}
-
-/** What the Rate lock tooltip says (11 Dec 2026): Mahreen's helper lines,
- *  moved off the card. */
-export function rateLockHelp(ticked: boolean, locked: boolean): string {
-  if (locked && !ticked) return RATE_LOCK_COPY.unlocking;
-  if (ticked) return RATE_LOCK_COPY.locked;
-  return RATE_LOCK_COPY.notLocked;
-}
 
 /** Why the lock can't change any more, or null while it can: the first
  *  completed receipt. The PO module has no bills of its own; a posted bill
@@ -273,8 +244,8 @@ export function ReasonAndDocs({
           )}
         </div>
       )}
-      <div className="min-w-0 flex flex-col">
-        <RateAttachments files={files} onChange={onFilesChange} compact fill={withReason} />
+      <div className="min-w-0">
+        <RateAttachments files={files} onChange={onFilesChange} compact />
       </div>
     </div>
   );
@@ -400,12 +371,15 @@ export function RateLockFields({
           labelFor={disabled ? undefined : id}
           title={RATE_LOCK_COPY.checkbox}
           summary={
-            /* The helper lines live in the Rate lock tooltip (11 Dec 2026). */
-            drafting ? (
-              <span id={helpId}>{rateLockLocksLine(rate)}</span>
-            ) : lockedNow ? (
-              <span id={helpId}>{`${blockRateShort(rate.code, rate.rate)} · ${rate.label}`}</span>
-            ) : undefined
+            <span id={helpId}>
+              {drafting
+                ? rateLockLocksLine(rate)
+                : lockedNow
+                  ? `${blockRateShort(rate.code, rate.rate)} · ${rate.label}`
+                  : unlocking
+                    ? RATE_LOCK_COPY.unlocking
+                    : RATE_LOCK_COPY.notLocked}
+            </span>
           }
           chip={
             drafting
@@ -413,7 +387,7 @@ export function RateLockFields({
                 ? { text: RATE_LOCK_COPY.missingReason.replace(/\.$/, ""), tone: "red" }
                 : reason.trim()
                   ? { text: "Reason added", tone: "emerald" }
-                  : null
+                  : { text: "Reason required", tone: "amber" }
               : lockedNow
                 ? { text: "Locked", tone: "emerald" }
                 : unlocking
@@ -440,6 +414,7 @@ export function RateLockFields({
           {lockedNow && lock && (
             <>
               <RateLockSummary lock={lock} rate={rate} />
+              {!note && <p className="text-[11px] text-slate-500 leading-relaxed">{RATE_LOCK_COPY.locked}</p>}
             </>
           )}
         </AccordionCard>
