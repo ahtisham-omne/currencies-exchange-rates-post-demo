@@ -1,4 +1,5 @@
-import { AlertTriangle, Lock, LockOpen } from "lucide-react";
+import * as React from "react";
+import { AlertTriangle, ChevronRight, Lock, LockOpen } from "lucide-react";
 import { Checkbox } from "../ui/checkbox";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { FONT } from "../designTokens";
@@ -72,6 +73,60 @@ export function RateLockedTag({ lock, label = RATE_LOCK_COPY.tag }: { lock: PORa
   );
 }
 
+/** One accordion item (11 Dec 2026): the reason, warnings and attachments
+ *  of Change rate or Lock rate fold under a header, so with both on only
+ *  one is open at a time. The header keeps what matters while it's shut:
+ *  a warning icon and whether the reason is in. */
+export function DetailsAccordionItem({
+  id,
+  title,
+  open,
+  onToggle,
+  warn,
+  status,
+  children,
+}: {
+  id: string;
+  title: string;
+  open: boolean;
+  onToggle: () => void;
+  /** A warning sits inside. */
+  warn?: boolean;
+  status?: { text: string; tone?: "muted" | "error" } | null;
+  children: React.ReactNode;
+}) {
+  const panelId = `${id}-panel`;
+  return (
+    <div className="rounded-md border border-slate-200 bg-white" style={{ fontFamily: FONT }}>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={onToggle}
+        className="w-full flex items-center gap-1.5 px-2.5 py-2 text-left text-[11.5px] text-slate-700 rounded-md cursor-pointer transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/30"
+      >
+        <ChevronRight
+          className="w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform duration-150"
+          style={{ transform: open ? "rotate(90deg)" : "none" }}
+          aria-hidden
+        />
+        <span style={{ fontWeight: 600 }}>{title}</span>
+        {warn && !open && <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" aria-label="Has a warning" />}
+        {status && (
+          <span className={`ml-auto shrink-0 text-[11px] ${status.tone === "error" ? "text-red-600" : "text-slate-400"}`} style={{ fontWeight: 500 }}>
+            {status.text}
+          </span>
+        )}
+      </button>
+      {open && (
+        <div id={panelId} className="px-2.5 pb-2.5 pt-2 space-y-2 border-t border-slate-100">
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export interface RateLockInput {
   reason: string;
   attachments?: { name: string; size: string; type: string }[];
@@ -137,6 +192,7 @@ export function RateLockFields({
   files,
   onFilesChange,
   note,
+  details,
 }: {
   id: string;
   checked: boolean;
@@ -156,12 +212,54 @@ export function RateLockFields({
   onFilesChange?: (next: RateAttachment[]) => void;
   /** A line under the helper, e.g. why the lock is read-only. */
   note?: string | null;
+  /** In Currency configuration (11 Dec 2026): the warning, reason and
+   *  attachments fold into an accordion item. Left out (the cart), they
+   *  show open, as before. */
+  details?: { open: boolean; onToggle: () => void };
 }) {
   const drafting = checked && !locked;
   const unlocking = !checked && !!locked;
   const reasonId = `${id}-reason`;
   const errorId = `${id}-reason-error`;
   const helpId = `${id}-help`;
+  const notices = (
+    <>
+      <p className="flex items-start gap-1.5 text-[11px] text-amber-800 leading-relaxed">
+        <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
+        {RATE_LOCK_COPY.warning}
+      </p>
+      <p className="text-[11px] text-slate-500 leading-relaxed tabular-nums">{rateLockLocksLine(rate)}</p>
+    </>
+  );
+  const inputs = (
+    <>
+          <div>
+            <label htmlFor={reasonId} className="block text-[11px] text-slate-600 mb-1" style={{ fontWeight: 600 }}>
+              {RATE_LOCK_COPY.reasonLabel} <span className="text-red-500" aria-hidden>*</span>
+            </label>
+            <textarea
+              id={reasonId}
+              value={reason}
+              onChange={(e) => onReasonChange(e.target.value)}
+              placeholder={RATE_LOCK_COPY.reasonPlaceholder}
+              rows={2}
+              required
+              aria-required="true"
+              aria-invalid={error || undefined}
+              aria-describedby={error ? errorId : undefined}
+              className={`w-full px-2.5 py-1.5 rounded-md border bg-white text-[12px] outline-none resize-none focus:ring-1 ${
+                error ? "border-red-400 focus:border-red-500 focus:ring-red-200" : "border-border focus:border-primary focus:ring-primary/20"
+              }`}
+            />
+            {error && (
+              <p id={errorId} className="mt-1 text-[11px] text-red-600" role="alert">
+                {RATE_LOCK_COPY.missingReason}
+              </p>
+            )}
+          </div>
+          {files && onFilesChange && <RateAttachments files={files} onChange={onFilesChange} />}
+    </>
+  );
   return (
     <div className="space-y-2" style={{ fontFamily: FONT }}>
       <div className="flex items-center gap-2">
@@ -190,44 +288,21 @@ export function RateLockFields({
         )}
         {locked && checked && lock && <RateLockSummary lock={lock} rate={rate} />}
         {locked && checked && !note && <p className="text-[11px] text-slate-500 leading-relaxed">{RATE_LOCK_COPY.locked}</p>}
-        {drafting && (
-          <>
-            <p className="flex items-start gap-1.5 text-[11px] text-amber-800 leading-relaxed">
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
-              {RATE_LOCK_COPY.warning}
-            </p>
-            <p className="text-[11px] text-slate-500 leading-relaxed tabular-nums">{rateLockLocksLine(rate)}</p>
-          </>
-        )}
+        {drafting && !details && notices}
       </div>
-      {drafting && (
-        <>
-          <div>
-            <label htmlFor={reasonId} className="block text-[11px] text-slate-600 mb-1" style={{ fontWeight: 600 }}>
-              {RATE_LOCK_COPY.reasonLabel} <span className="text-red-500" aria-hidden>*</span>
-            </label>
-            <textarea
-              id={reasonId}
-              value={reason}
-              onChange={(e) => onReasonChange(e.target.value)}
-              placeholder={RATE_LOCK_COPY.reasonPlaceholder}
-              rows={2}
-              required
-              aria-required="true"
-              aria-invalid={error || undefined}
-              aria-describedby={error ? errorId : undefined}
-              className={`w-full px-2.5 py-1.5 rounded-md border bg-white text-[12px] outline-none resize-none focus:ring-1 ${
-                error ? "border-red-400 focus:border-red-500 focus:ring-red-200" : "border-border focus:border-primary focus:ring-primary/20"
-              }`}
-            />
-            {error && (
-              <p id={errorId} className="mt-1 text-[11px] text-red-600" role="alert">
-                {RATE_LOCK_COPY.missingReason}
-              </p>
-            )}
-          </div>
-          {files && onFilesChange && <RateAttachments files={files} onChange={onFilesChange} />}
-        </>
+      {drafting && !details && inputs}
+      {drafting && details && (
+        <DetailsAccordionItem
+          id={`${id}-details`}
+          title="Lock rate details"
+          open={details.open}
+          onToggle={details.onToggle}
+          warn
+          status={error ? { text: RATE_LOCK_COPY.missingReason, tone: "error" } : reason.trim() ? { text: "Reason added" } : { text: "Reason required" }}
+        >
+          {notices}
+          {inputs}
+        </DetailsAccordionItem>
       )}
       {note && <p className="text-[10.5px] text-slate-400 leading-relaxed">{note}</p>}
     </div>

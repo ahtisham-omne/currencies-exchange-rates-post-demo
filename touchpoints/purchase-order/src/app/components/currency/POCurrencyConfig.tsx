@@ -41,7 +41,7 @@ import { RateAttachments, type RateAttachment } from "./RateAttachments";
 import { CompareRatesLink } from "./CompareRates";
 import { linkProvider } from "./ProviderLink";
 import { CurrencyPicker, POCurrencyConfirmDialog, RateTypeToggle, type POCurrencyChange } from "./POCurrencyFields";
-import { RateLockFields, RateLockedTag, rateLockFrozen } from "./RateLock";
+import { DetailsAccordionItem, RateLockFields, RateLockedTag, rateLockFrozen } from "./RateLock";
 
 export { RateTypeChip } from "./CurrencyBlock";
 
@@ -576,6 +576,10 @@ export function POCurrencyConfigDialog({
   // Optional proof for the change (Partners' attachments pattern).
   const [attachments, setAttachments] = React.useState<RateAttachment[]>([]);
   const [confirming, setConfirming] = React.useState(false);
+  // Change rate's and Lock rate's details as an accordion (11 Dec 2026):
+  // one open at a time, the one just turned on opening.
+  const [openDetails, setOpenDetails] = React.useState<"change" | "lock" | null>(null);
+  const toggleDetails = (which: "change" | "lock") => setOpenDetails((cur) => (cur === which ? null : which));
 
   React.useEffect(() => {
     if (!open) return;
@@ -591,6 +595,7 @@ export function POCurrencyConfigDialog({
     setLockReason("");
     setLockFiles([]);
     setLockTried(false);
+    setOpenDetails(null);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const corpQuote = poRateQuote(currency, fx.rateDate, "corporate");
@@ -658,6 +663,18 @@ export function POCurrencyConfigDialog({
   const lockShown = foreign && COMPANY_RATE_LOCKING_ENABLED;
   const lockEditable = lockShown && !lockFrozen && canChangeRate && po.status !== "Cancelled";
   const lockDirty = lockEditable && lockTicked !== rateLocked;
+  // Locking (not yet saved): its warning, reason and attachments.
+  const lockDrafting = lockShown && lockTicked && !rateLocked;
+  const wasChanging = React.useRef(false);
+  const wasDrafting = React.useRef(false);
+  React.useEffect(() => {
+    if (changing && !wasChanging.current) setOpenDetails("change");
+    wasChanging.current = changing;
+  }, [changing]);
+  React.useEffect(() => {
+    if (lockDrafting && !wasDrafting.current) setOpenDetails("lock");
+    wasDrafting.current = lockDrafting;
+  }, [lockDrafting]);
   // A saved lock holds the rate and currency until it is unticked; a lock
   // being added doesn't.
   const rateHeld = rateLocked && lockTicked;
@@ -683,6 +700,7 @@ export function POCurrencyConfigDialog({
     // "Enter a reason." only once Save is tried; a blank reason is empty.
     if (lockDirty && lockTicked && !lockReason.trim()) {
       setLockTried(true);
+      setOpenDetails("lock");
       return;
     }
     // The lock alone (or on a PO whose configuration is read-only).
@@ -895,36 +913,57 @@ export function POCurrencyConfigDialog({
                     />
                   </label>
                 )}
-                {pastLimit && variance != null && (
-                  <p className="flex items-start gap-1.5 text-[11px] text-amber-800 leading-relaxed">
-                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
-                    This rate is {Math.abs(variance).toFixed(2)}% {variance > 0 ? "higher" : "lower"} than the daily market rate for {formatRateDate(fx.rateDate)}.
-                  </p>
-                )}
-                {/* More than 10% away: Save is disabled (3 Dec 2026). */}
+                {/* More than 10% away: Save is disabled (3 Dec 2026). Always in
+                    view, as it says why Save is off. */}
                 {blocked && variance != null && (
                   <p className="flex items-start gap-1.5 text-[11px] text-red-700 leading-relaxed" role="alert">
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
                     This rate is {Math.abs(variance).toFixed(2)}% {variance > 0 ? "higher" : "lower"} than the daily market rate for {formatRateDate(fx.rateDate)}. Rates more than {PO_RATE_BLOCK_LIMIT_PCT}% away can't be used.
                   </p>
                 )}
-                {needsReason && (
-                  <label className="block">
-                    <span className="block text-[11px] text-slate-600 mb-1" style={{ fontWeight: 600 }}>
-                      Reason <span className="text-red-500">*</span>
-                    </span>
-                    <textarea
-                      value={reason}
-                      onChange={(e) => setReason(e.target.value)}
-                      placeholder="Enter a reason..."
-                      rows={2}
-                      className="w-full px-2.5 py-1.5 rounded-md border border-border bg-white text-[12px] outline-none resize-none focus:border-primary focus:ring-1 focus:ring-primary/20"
-                    />
-                  </label>
+                {/* The warning, reason and attachments fold into an accordion
+                    item (11 Dec 2026). */}
+                {changing && (
+                  <DetailsAccordionItem
+                    id={`po-change-rate-${po.id}`}
+                    title="Change rate details"
+                    open={openDetails === "change"}
+                    onToggle={() => toggleDetails("change")}
+                    warn={pastLimit}
+                    status={
+                      needsReason
+                        ? reason.trim()
+                          ? { text: "Reason added" }
+                          : { text: "Reason required" }
+                        : attachments.length
+                          ? { text: `${attachments.length} attachment${attachments.length === 1 ? "" : "s"}` }
+                          : null
+                    }
+                  >
+                    {pastLimit && variance != null && (
+                      <p className="flex items-start gap-1.5 text-[11px] text-amber-800 leading-relaxed">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
+                        This rate is {Math.abs(variance).toFixed(2)}% {variance > 0 ? "higher" : "lower"} than the daily market rate for {formatRateDate(fx.rateDate)}.
+                      </p>
+                    )}
+                    {needsReason && (
+                      <label className="block">
+                        <span className="block text-[11px] text-slate-600 mb-1" style={{ fontWeight: 600 }}>
+                          Reason <span className="text-red-500">*</span>
+                        </span>
+                        <textarea
+                          value={reason}
+                          onChange={(e) => setReason(e.target.value)}
+                          placeholder="Enter a reason..."
+                          rows={2}
+                          className="w-full px-2.5 py-1.5 rounded-md border border-border bg-white text-[12px] outline-none resize-none focus:border-primary focus:ring-1 focus:ring-primary/20"
+                        />
+                      </label>
+                    )}
+                    {/* Optional proof, as Partners attaches files (2 Dec 2026). */}
+                    <RateAttachments files={attachments} onChange={setAttachments} />
+                  </DetailsAccordionItem>
                 )}
-                {/* Switched to the other rate type or a rate typed: optional
-                    proof, as Partners attaches files (2 Dec 2026). */}
-                {changing && <RateAttachments files={attachments} onChange={setAttachments} />}
                 {rateLocked && !readOnly && (
                   <p className="text-[11px] text-slate-500 leading-relaxed">The rate is locked. Unlock it to change the rate or currency.</p>
                 )}
@@ -959,6 +998,7 @@ export function POCurrencyConfigDialog({
                     files={lockFiles}
                     onFilesChange={setLockFiles}
                     note={lockFrozen}
+                    details={{ open: openDetails === "lock", onToggle: () => toggleDetails("lock") }}
                   />
                 </div>
               </section>
