@@ -41,7 +41,7 @@ import type { RateAttachment } from "./RateAttachments";
 import { CompareRatesLink } from "./CompareRates";
 import { linkProvider } from "./ProviderLink";
 import { CurrencyPicker, POCurrencyConfirmDialog, RateTypeToggle, type POCurrencyChange } from "./POCurrencyFields";
-import { AccordionCard, Notice, ReasonAndDocs, RateLockFields, RateLockedTag, rateLockFrozen } from "./RateLock";
+import { AccordionCard, InfoTip, Notice, ReasonAndDocs, RateLockFields, RateLockedTag, rateLockFrozen } from "./RateLock";
 
 export { RateTypeChip } from "./CurrencyBlock";
 
@@ -223,10 +223,14 @@ export function POCurrencySummary({ po, total, onViewConfig }: { po: PurchaseOrd
 
 /* ── Currency Configuration ────────────────────────────────────────── */
 
-function Section({ label, children }: { label: string; children: React.ReactNode }) {
+function Section({ label, tip, children }: { label: string; tip?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section className="space-y-1.5">
-      <p className="text-[12px] text-slate-700" style={{ fontWeight: 600 }}>{label}</p>
+      <p className="flex items-center gap-1.5 text-[12px] text-slate-700" style={{ fontWeight: 600 }}>
+        {label}
+        {/* The section's copy in a tooltip (11 Dec 2026). */}
+        {tip && <InfoTip>{tip}</InfoTip>}
+      </p>
       {children}
     </section>
   );
@@ -415,6 +419,12 @@ function RateCard({
             {baseTotal.approx ? "≈ " : ""}
             {formatMoney(baseTotal.amount, BASE_CURRENCY)}
           </span>
+          {/* Unless the rate is locked, it is an estimate: said on hover (11 Dec 2026). */}
+          {baseTotal.approx && (
+            <span className="inline-flex align-middle ml-1.5">
+              <InfoTip label="About this estimate">This rate is an estimate, so the PO total in {BASE_CURRENCY} may change.</InfoTip>
+            </span>
+          )}
         </div>
       )}
       {sourceLine.length > 0 && (
@@ -452,9 +462,10 @@ function poRateQuote(currency: string, rateDate: string, type: RateType) {
   return type === "corporate" && quote.rate == null ? rateOn(currency, localTodayIso(), "corporate") : quote;
 }
 
-/** The Change rate row's dropdown (11 Dec 2026): it shows the rate in use,
- *  and is off while the rate is locked. */
-function ChangeRateMenu({
+/** Change rate as radio buttons (11 Dec 2026): Daily market rate, Corporate
+ *  rate and Enter a rate side by side, each with its rate; the one in use is
+ *  picked. Off while the rate is locked, saying why on hover. */
+function ChangeRateRadios({
   currency,
   rateDate,
   choice,
@@ -467,72 +478,55 @@ function ChangeRateMenu({
   onPick: (c: RateChoice) => void;
   disabled?: boolean;
 }) {
-  const [open, setOpen] = React.useState(false);
   const mid = poRateQuote(currency, rateDate, "mid");
   const corporate = poRateQuote(currency, rateDate, "corporate");
-  const options: { id: RateChoice; label: string; rate: number | null; disabled?: boolean }[] = [
-    { id: "mid", label: RATE_TYPE_LABEL.mid, rate: mid.rate },
-    { id: "corporate", label: RATE_TYPE_LABEL.corporate, rate: corporate.rate, disabled: corporate.rate == null },
-    { id: "entered", label: "Enter a rate", rate: null },
+  const options: { id: RateChoice; label: string; sub: string; disabled?: boolean }[] = [
+    { id: "mid", label: RATE_TYPE_LABEL.mid, sub: mid.rate != null ? blockRateShort(currency, mid.rate) : "Not set" },
+    { id: "corporate", label: RATE_TYPE_LABEL.corporate, sub: corporate.rate != null ? blockRateShort(currency, corporate.rate) : "Not set", disabled: corporate.rate == null },
+    { id: "entered", label: "Enter a rate", sub: "For this PO only" },
   ];
-  const current = choice === "entered" ? "Entered rate" : RATE_TYPE_LABEL[choice];
-  if (disabled) {
-    return (
-      <div
-        className={`${PICKER} border border-slate-200 bg-slate-50 text-slate-500 cursor-not-allowed`}
-        aria-label="Change rate"
-        aria-disabled="true"
-        title="Unlock the rate to change it."
-      >
-        <span className="truncate" style={{ fontWeight: 500 }}>{current}</span>
-        <Lock className="w-3 h-3 text-slate-300 shrink-0 ml-auto" />
-      </div>
-    );
-  }
+  const group = (
+    <div role="radiogroup" aria-label="Change rate" aria-disabled={disabled || undefined} className="grid grid-cols-3 gap-2">
+      {options.map((o) => {
+        const selected = o.id === choice;
+        const off = disabled || o.disabled;
+        return (
+          <button
+            key={o.id}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            disabled={off}
+            onClick={() => !selected && onPick(o.id)}
+            className={`flex items-start gap-2 rounded-lg border px-3 py-2.5 text-left transition-colors ${
+              selected ? "border-primary bg-primary/[0.04] ring-1 ring-primary/20" : "border-slate-200 bg-white"
+            } ${off ? "opacity-60 cursor-not-allowed" : selected ? "cursor-default" : "cursor-pointer hover:border-primary/45 hover:bg-slate-50/60"}`}
+          >
+            <span
+              className={`mt-0.5 w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 ${selected ? "border-primary" : "border-slate-300 bg-white"}`}
+              aria-hidden
+            >
+              {selected && <span className="w-1.5 h-1.5 rounded-full bg-primary" />}
+            </span>
+            <span className="min-w-0">
+              <span className={`block text-[12px] leading-tight truncate ${selected ? "text-primary" : "text-slate-700"}`} style={{ fontWeight: 600 }}>
+                {o.label}
+              </span>
+              <span className="block text-[10.5px] text-slate-500 mt-0.5 tabular-nums truncate">{o.sub}</span>
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+  if (!disabled) return group;
   return (
-    <Popover modal open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          aria-label="Change rate"
-          className={`${PICKER} bg-white border border-border hover:border-primary/45 focus:border-primary focus:ring-1 focus:ring-primary/20 outline-none justify-between cursor-pointer transition-colors`}
-        >
-          <span className="truncate text-slate-700" style={{ fontWeight: 500 }}>{current}</span>
-          <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-        </button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-[var(--radix-popover-trigger-width)] min-w-[320px] p-1 rounded-lg z-[200]" style={{ fontFamily: FONT }}>
-        <div role="listbox" aria-label="Change rate">
-          {options.map((o) => {
-            const selected = o.id === choice;
-            return (
-              <button
-                key={o.id}
-                type="button"
-                role="option"
-                aria-selected={selected}
-                disabled={o.disabled}
-                onClick={() => {
-                  setOpen(false);
-                  onPick(o.id);
-                }}
-                className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-md text-left text-[12px] transition-colors ${
-                  o.disabled ? "opacity-50 cursor-not-allowed" : selected ? "bg-primary/[0.06] text-primary cursor-pointer" : "hover:bg-slate-50 text-foreground cursor-pointer"
-                }`}
-              >
-                <span className="flex-1 min-w-0 truncate" style={{ fontWeight: selected ? 600 : 500 }}>{o.label}</span>
-                {o.id !== "entered" && (
-                  <span className="shrink-0 text-[11px] text-slate-500 tabular-nums">
-                    {o.rate != null ? blockRateShort(currency, o.rate) : "Not set"}
-                  </span>
-                )}
-                {selected && <Check className="w-3.5 h-3.5 shrink-0" />}
-              </button>
-            );
-          })}
-        </div>
-      </PopoverContent>
-    </Popover>
+    <Tooltip delayDuration={150}>
+      <TooltipTrigger asChild>
+        <div tabIndex={0} className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20">{group}</div>
+      </TooltipTrigger>
+      <TooltipContent side="top" className="max-w-[260px] text-[11px]">The rate is locked. Unlock it to change the rate or currency.</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -780,7 +774,14 @@ export function POCurrencyConfigDialog({
           </div>
 
           <div className="px-5 py-4 space-y-4 max-h-[70vh] overflow-y-auto" style={{ backgroundColor: "#FAFBFC" }}>
-            <Section label="PO total">
+            <Section
+              label="PO total"
+              tip={
+                currency === vendorDefault
+                  ? "Defaults to the vendor's currency."
+                  : `Changed from ${vendorDefault}, the vendor's currency. Every line converts at the PO date's rate.`
+              }
+            >
               <AmountRow
                 amount={vendorTotal}
                 code={currency}
@@ -801,11 +802,6 @@ export function POCurrencyConfigDialog({
                   />
                 }
               />
-              <p className="text-[11px] text-slate-500 leading-relaxed">
-                {currency === vendorDefault
-                  ? "Defaults to the vendor's currency."
-                  : `Changed from ${vendorDefault}, the vendor's currency. Every line converts at the PO date's rate.`}
-              </p>
             </Section>
 
             <Section label="Pay in">
@@ -884,21 +880,13 @@ export function POCurrencyConfigDialog({
                   baseTotal={{ amount: toBase(vendorTotal, rate), approx: !rateHeld }}
                   lock={rateHeld ? po.rateLock : null}
                 />
-                {/* Unless the rate is locked, it is an estimate (11 Dec 2026). */}
-                {!rateHeld && (
-                  <p className="text-[11px] text-slate-500 leading-relaxed">
-                    This rate is an estimate, so the PO total in {BASE_CURRENCY} may change.
-                  </p>
-                )}
                 {/* Change rate (11 Dec 2026): its own row, showing the rate in
                     use; off while the rate is locked. Only for a role with the
                     permission (2 Dec 2026). */}
                 {!readOnly && canChangeRate && sameCurrency && (
-                  <div className="flex items-center gap-2 pt-1">
-                    <span className="text-[12px] text-slate-600" style={{ fontWeight: 500 }}>Change rate</span>
-                    <div className="ml-auto w-[248px] shrink-0">
-                      <ChangeRateMenu currency={currency} rateDate={fx.rateDate} choice={choice} onPick={pickChoice} disabled={rateHeld} />
-                    </div>
+                  <div className="space-y-1.5 pt-1">
+                    <span className="block text-[12px] text-slate-600" style={{ fontWeight: 500 }}>Change rate</span>
+                    <ChangeRateRadios currency={currency} rateDate={fx.rateDate} choice={choice} onPick={pickChoice} disabled={rateHeld} />
                   </div>
                 )}
                 {entered && !readOnly && !rateHeld && canChangeRate && (
@@ -934,15 +922,7 @@ export function POCurrencyConfigDialog({
                         {variance != null && Math.abs(variance) >= 0.005 && ` · ${Math.abs(variance).toFixed(2)}% ${variance > 0 ? "above" : "below"} market`}
                       </>
                     }
-                    chip={
-                      needsReason
-                        ? reason.trim()
-                          ? { text: "Reason added", tone: "emerald" }
-                          : { text: "Reason required", tone: "amber" }
-                        : attachments.length
-                          ? { text: `${attachments.length} attachment${attachments.length === 1 ? "" : "s"}`, tone: "slate" }
-                          : null
-                    }
+                    chip={attachments.length ? { text: `${attachments.length} attachment${attachments.length === 1 ? "" : "s"}`, tone: "slate" } : null}
                     open={openDetails === "change"}
                     onToggle={() => toggleDetails("change")}
                   >
@@ -963,9 +943,6 @@ export function POCurrencyConfigDialog({
                       onFilesChange={setAttachments}
                     />
                   </AccordionCard>
-                )}
-                {rateLocked && !readOnly && (
-                  <p className="text-[11px] text-slate-500 leading-relaxed">The rate is locked. Unlock it to change the rate or currency.</p>
                 )}
                 </>
                 )}

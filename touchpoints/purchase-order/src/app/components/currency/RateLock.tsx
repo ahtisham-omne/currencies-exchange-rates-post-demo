@@ -1,5 +1,5 @@
 import * as React from "react";
-import { AlertTriangle, ChevronDown, Lock, LockOpen } from "lucide-react";
+import { AlertTriangle, ChevronDown, Info, Lock, LockOpen } from "lucide-react";
 import { Checkbox } from "../ui/checkbox";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { FONT } from "../designTokens";
@@ -103,6 +103,28 @@ const CHIP = {
 } as const;
 export type AccordionChip = { text: string; tone: keyof typeof CHIP };
 
+/** An info icon whose tooltip holds a line of copy (11 Dec 2026). */
+export function InfoTip({ children, label = "More information" }: { children: React.ReactNode; label?: string }) {
+  return (
+    <Tooltip delayDuration={150}>
+      <TooltipTrigger asChild>
+        <span
+          role="img"
+          aria-label={label}
+          tabIndex={0}
+          onClick={(e) => e.stopPropagation()}
+          className="inline-flex items-center justify-center text-slate-400 hover:text-slate-600 cursor-help shrink-0 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20"
+        >
+          <Info className="w-3.5 h-3.5" />
+        </span>
+      </TooltipTrigger>
+      <TooltipContent side="top" className="max-w-[280px] text-[11px] leading-snug z-[300]">
+        {children}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 /** An accordion card (11 Dec 2026), as the Partners qualified-vendor cards:
  *  an icon tile, the title and a summary line, a status chip and a chevron;
  *  the body slides open. `lead` (a checkbox) sits before the tile, outside
@@ -139,9 +161,10 @@ export function AccordionCard({
       <span className={`inline-flex items-center justify-center w-8 h-8 rounded-lg border shrink-0 ${TILE[tone].tile}`}>
         <Icon className={`w-3.5 h-3.5 ${TILE[tone].icon}`} />
       </span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-[13px] text-foreground leading-tight" style={{ fontWeight: 600 }}>{title}</span>
-        {summary && <span className="block text-[11px] text-slate-500 mt-0.5 leading-snug tabular-nums">{summary}</span>}
+      <span className="min-w-0 flex-1 flex items-center gap-1.5">
+        <span className="text-[13px] text-foreground leading-tight" style={{ fontWeight: 600 }}>{title}</span>
+        {/* The card's copy in a tooltip (11 Dec 2026). */}
+        {summary && <InfoTip>{summary}</InfoTip>}
       </span>
       {chip && (
         <span className={`inline-flex items-center px-1.5 py-px rounded-full border text-[10px] whitespace-nowrap shrink-0 ${CHIP[chip.tone]}`} style={{ fontWeight: 600 }}>
@@ -220,7 +243,7 @@ export function ReasonAndDocs({
   return (
     <div className={`grid grid-cols-1 ${withReason ? "sm:grid-cols-2" : ""} gap-3 items-stretch`}>
       {withReason && (
-        <div className="flex flex-col">
+        <div className="flex flex-col h-full">
           <label htmlFor={reasonId} className="block text-[11px] text-slate-600 mb-1" style={{ fontWeight: 600 }}>
             {RATE_LOCK_COPY.reasonLabel} <span className="text-red-500" aria-hidden>*</span>
           </label>
@@ -233,7 +256,7 @@ export function ReasonAndDocs({
             aria-required="true"
             aria-invalid={error || undefined}
             aria-describedby={error ? errorId : undefined}
-            className={`flex-1 min-h-[92px] w-full px-3 py-2 rounded-lg border bg-white text-[12px] text-slate-700 outline-none resize-none focus:ring-1 ${
+            className={`flex-1 min-h-[92px] h-full w-full px-3 py-2 rounded-lg border bg-white text-[12px] text-slate-700 outline-none resize-none focus:ring-1 ${
               error ? "border-red-400 ring-2 ring-red-100" : "border-border focus:border-primary focus:ring-primary/20"
             }`}
           />
@@ -245,7 +268,7 @@ export function ReasonAndDocs({
         </div>
       )}
       <div className="min-w-0">
-        <RateAttachments files={files} onChange={onFilesChange} compact />
+        <RateAttachments files={files} onChange={onFilesChange} compact fill />
       </div>
     </div>
   );
@@ -379,16 +402,11 @@ export function RateLockFields({
                   : unlocking
                     ? RATE_LOCK_COPY.unlocking
                     : RATE_LOCK_COPY.notLocked}
+              {note && <span className="block mt-1">{note}</span>}
             </span>
           }
           chip={
-            drafting
-              ? error
-                ? { text: RATE_LOCK_COPY.missingReason.replace(/\.$/, ""), tone: "red" }
-                : reason.trim()
-                  ? { text: "Reason added", tone: "emerald" }
-                  : { text: "Reason required", tone: "amber" }
-              : lockedNow
+            lockedNow
                 ? { text: "Locked", tone: "emerald" }
                 : unlocking
                   ? { text: "Unlocking", tone: "amber" }
@@ -418,7 +436,6 @@ export function RateLockFields({
             </>
           )}
         </AccordionCard>
-        {note && <p className="text-[10.5px] text-slate-400 leading-relaxed">{note}</p>}
       </div>
     );
   }
