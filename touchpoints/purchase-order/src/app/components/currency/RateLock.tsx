@@ -397,7 +397,7 @@ export function RateLockFields({
             <span id={helpId}>
               {/* Mahreen's copy, 11 Dec 2026, word for word. */}
               <span className="block">Receiving and vendor invoices on this PO will use this rate.</span>
-              <span className="block mt-1">IFRS and US GAAP use the rate on each document's own date, so lock only when a fixed rate has been agreed.</span>
+              <span className="block mt-1">IFRS and US GAAP use the rate on each document’s own date, so lock only when a fixed rate has been agreed.</span>
               {note && <span className="block mt-1">{note}</span>}
             </span>
           }
