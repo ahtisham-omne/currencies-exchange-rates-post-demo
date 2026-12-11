@@ -56,7 +56,6 @@ import {
 } from "./cartStore";
 import type { GlobalCartItem } from "./cartStore";
 import { createPOFromVendorCheckout, setPORateLock } from "./poStore";
-import { RateLockFields } from "./currency/RateLock";
 import type { RateAttachment } from "./currency/RateAttachments";
 import { useCan } from "./poPermissions";
 import { FONT } from "./designTokens";
@@ -1129,35 +1128,8 @@ export default function CartPage() {
                         </div>
                       </div>
 
-                      {/* Lock rate (3 Dec 2026; Mahreen's checkbox and copy,
-                          7 Dec 2026): offered when the PO is created, for a
-                          vendor in another currency, when the company has
-                          turned on rate locking (11 Dec 2026). */}
-                      {!isBaseCurrency(group.currency) && canLockRate && COMPANY_RATE_LOCKING_ENABLED && (
-                        <div className="px-4 pt-2.5 pb-1" style={{ borderTop: `1px solid ${C.border}` }}>
-                          <RateLockFields
-                            id={`cart-rate-lock-${group.vendor}`}
-                            checked={!!rateLocks[group.vendor]}
-                            onCheckedChange={(next) => setRateLock(group.vendor, next ? { reason: "", files: [], tried: false } : null)}
-                            rate={(() => {
-                              // The rate the new PO takes: today's, of the company's rate type.
-                              const fx = poFx({ currency: group.currency, orderDate: localTodayIso() });
-                              return { code: fx.currency, rate: fx.rate, label: poRateLabel(fx), date: fx.rateDate };
-                            })()}
-                            reason={rateLocks[group.vendor]?.reason ?? ""}
-                            onReasonChange={(v) => {
-                              const cur = rateLocks[group.vendor];
-                              if (cur) setRateLock(group.vendor, { ...cur, reason: v });
-                            }}
-                            error={!!rateLocks[group.vendor]?.tried && !rateLocks[group.vendor]?.reason.trim()}
-                            files={rateLocks[group.vendor]?.files ?? []}
-                            onFilesChange={(files) => {
-                              const cur = rateLocks[group.vendor];
-                              if (cur) setRateLock(group.vendor, { ...cur, files });
-                            }}
-                          />
-                        </div>
-                      )}
+                      {/* No Lock rate in the cart (11 Dec 2026): a PO's rate is
+                          locked from its Currency configuration. */}
 
                       {/* Vendor items */}
                       {!isCollapsed && (

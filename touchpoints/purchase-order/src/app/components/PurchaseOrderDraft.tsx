@@ -1586,13 +1586,9 @@ function LineItemsPanel({
   const pricePrefix = moneyPrefix(viewCurrency).trim();
   // The prefix's width: "₨" draws as "Rs" in the app font, two characters wide.
   const prefixW = 8 * (pricePrefix === "₨" ? 2 : pricePrefix.length);
-  /** " (EUR)" after the Price Per Unit and Total headers, " (PKR)" on a PKR PO too (PO review, 30 Nov 2026). */
+  /** " (EUR)" after the Total header, " (PKR)" on a PKR PO too (PO review,
+   *  30 Nov 2026). Price Per Unit has none since 11 Dec 2026. */
   const priceHeaderCode = ` (${viewCurrency})`;
-  /** A price field holding a foreign price takes the "Prices in EUR" chip's
-   *  brand tint (light-blue fill, blue sign), so the vendor's currency stands
-   *  out (PO review, 30 Nov 2026). Plain white in the base currency, including
-   *  a foreign PO switched to show base. */
-  const priceTint = !isBaseCurrency(viewCurrency);
   const priceText = (li: POLineItem) => toView(li.unitPrice * (1 - li.discount / 100)).toFixed(priceDecimals);
   const startPriceEdit = (li: POLineItem) => {
     setEditingPriceId(li.id);
@@ -1823,7 +1819,7 @@ function LineItemsPanel({
           <span style={{ ...COL_HEADER, textAlign: "right" }}>Qty</span>
           {/* The currency the amounts show in (Mahreen, 27 Nov 2026): the PO's,
               or the base with the switch on Base Currency. None on a PKR PO. */}
-          <span style={{ ...COL_HEADER, textAlign: "right", whiteSpace: "nowrap" }}>Price Per Unit{priceHeaderCode}</span>
+          <span style={{ ...COL_HEADER, textAlign: "right", whiteSpace: "nowrap" }}>Price Per Unit</span>
           <span style={{ ...COL_HEADER, textAlign: "right", whiteSpace: "nowrap" }}>Total{priceHeaderCode}</span>
           {showReceiving && <span style={{ ...COL_HEADER, textAlign: "right" }}>Received</span>}
           <span />
@@ -2308,7 +2304,7 @@ function LineItemsPanel({
                          (spec 4.3), slate-500 / 13 / 400 (matches input
                          weight), sits inside the input via left padding
                          sized to it so the numeric column right-aligns. */}
-                    <span className="absolute left-2.5 pointer-events-none tabular-nums" style={{ fontSize: 13, fontWeight: 400, lineHeight: "18px", fontFamily: FONT, color: priceTint ? "#0A77FF" : "#64748B" }}>{pricePrefix}</span>
+                    <span className="absolute left-2.5 pointer-events-none tabular-nums" style={{ fontSize: 13, fontWeight: 400, lineHeight: "18px", fontFamily: FONT, color: "#64748B" }}>{pricePrefix}</span>
                     <input
                       type="number"
                       min={0}
@@ -2343,8 +2339,8 @@ function LineItemsPanel({
                          room and `pr-2` keeps the right edge flush. */
                       /* No spinner (as on the price-book inputs), so a yen or won
                          price's extra digits fit the column. */
-                      className={`h-9 pr-2 text-right rounded-md border ${priceTint ? "bg-[#EDF4FF]" : "bg-white"} text-foreground outline-none shadow-sm transition-all duration-150 tabular-nums focus:border-primary focus:ring-2 focus:ring-primary/20 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${!freeEdit ? "cursor-pointer" : ""}`}
-                      style={{ width: Math.min(140, Math.max(96, 24 + prefixW + 8 * (editingPriceId === li.id ? editingPriceValue : toView(effectivePrice).toFixed(priceDecimals)).length)), paddingLeft: 16 + prefixW, fontSize: 13, fontWeight: 400, lineHeight: "18px", fontFamily: FONT, borderColor: priceTint ? "rgba(10, 119, 255, 0.2)" : "color-mix(in srgb, hsl(var(--border)) 80%, transparent)" }}
+                      className={`h-9 pr-2 text-right rounded-md border bg-white text-foreground outline-none shadow-sm transition-all duration-150 tabular-nums focus:border-primary focus:ring-2 focus:ring-primary/20 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${!freeEdit ? "cursor-pointer" : ""}`}
+                      style={{ width: Math.min(140, Math.max(96, 24 + prefixW + 8 * (editingPriceId === li.id ? editingPriceValue : toView(effectivePrice).toFixed(priceDecimals)).length)), paddingLeft: 16 + prefixW, fontSize: 13, fontWeight: 400, lineHeight: "18px", fontFamily: FONT, borderColor: "color-mix(in srgb, hsl(var(--border)) 80%, transparent)" }}
                     />
                   </div>
                 ) : (

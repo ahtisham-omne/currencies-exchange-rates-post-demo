@@ -1,5 +1,5 @@
 import * as React from "react";
-import { AlertTriangle, ChevronRight, Lock, LockOpen } from "lucide-react";
+import { AlertTriangle, ChevronDown, Lock, LockOpen } from "lucide-react";
 import { Checkbox } from "../ui/checkbox";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { FONT } from "../designTokens";
@@ -73,56 +73,180 @@ export function RateLockedTag({ lock, label = RATE_LOCK_COPY.tag }: { lock: PORa
   );
 }
 
-/** One accordion item (11 Dec 2026): the reason, warnings and attachments
- *  of Change rate or Lock rate fold under a header, so with both on only
- *  one is open at a time. The header keeps what matters while it's shut:
- *  a warning icon and whether the reason is in. */
-export function DetailsAccordionItem({
+/** A notice box (11 Dec 2026): the modules' amber (or red) notice, with an
+ *  icon, a title and an optional line under it. */
+export function Notice({ tone = "amber", title, children, role }: { tone?: "amber" | "red"; title: React.ReactNode; children?: React.ReactNode; role?: "alert" }) {
+  const t =
+    tone === "red"
+      ? { box: "border-red-200 bg-red-50", icon: "text-red-600", title: "text-red-900", body: "text-red-800" }
+      : { box: "border-amber-200 bg-amber-50", icon: "text-amber-600", title: "text-amber-900", body: "text-amber-800" };
+  return (
+    <div className={`rounded-xl border ${t.box} px-3.5 py-2.5 flex items-start gap-2.5`} role={role}>
+      <AlertTriangle className={`w-4 h-4 ${t.icon} shrink-0 mt-px`} aria-hidden />
+      <div className="min-w-0">
+        <p className={`text-[12px] ${t.title} leading-snug`} style={{ fontWeight: 600 }}>{title}</p>
+        {children && <p className={`text-[11.5px] ${t.body} mt-0.5 leading-snug`}>{children}</p>}
+      </div>
+    </div>
+  );
+}
+
+const TILE = {
+  blue: { tile: "bg-[#EFF6FF] border-blue-200", icon: "text-[#0A77FF]" },
+  emerald: { tile: "bg-emerald-50 border-emerald-200", icon: "text-emerald-700" },
+} as const;
+const CHIP = {
+  amber: "bg-amber-50 text-amber-800 border-amber-200",
+  emerald: "bg-emerald-50 text-emerald-800 border-emerald-200",
+  red: "bg-red-50 text-red-700 border-red-200",
+  slate: "bg-slate-50 text-slate-600 border-slate-200",
+} as const;
+export type AccordionChip = { text: string; tone: keyof typeof CHIP };
+
+/** An accordion card (11 Dec 2026), as the Partners qualified-vendor cards:
+ *  an icon tile, the title and a summary line, a status chip and a chevron;
+ *  the body slides open. `lead` (a checkbox) sits before the tile, outside
+ *  the toggle. Without `onToggle` the card has no body to open. */
+export function AccordionCard({
   id,
+  icon: Icon,
+  tone,
   title,
-  open,
+  summary,
+  chip,
+  lead,
+  labelFor,
+  open = false,
   onToggle,
-  warn,
-  status,
   children,
 }: {
   id: string;
-  title: string;
-  open: boolean;
-  onToggle: () => void;
-  /** A warning sits inside. */
-  warn?: boolean;
-  status?: { text: string; tone?: "muted" | "error" } | null;
-  children: React.ReactNode;
+  icon: React.ComponentType<{ className?: string }>;
+  tone: keyof typeof TILE;
+  title: React.ReactNode;
+  summary?: React.ReactNode;
+  chip?: AccordionChip | null;
+  lead?: React.ReactNode;
+  /** With no body to open, the title ticks this control (the lead's id). */
+  labelFor?: string;
+  open?: boolean;
+  onToggle?: () => void;
+  children?: React.ReactNode;
 }) {
   const panelId = `${id}-panel`;
+  const head = (
+    <>
+      <span className={`inline-flex items-center justify-center w-8 h-8 rounded-lg border shrink-0 ${TILE[tone].tile}`}>
+        <Icon className={`w-3.5 h-3.5 ${TILE[tone].icon}`} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[13px] text-foreground leading-tight" style={{ fontWeight: 600 }}>{title}</span>
+        {summary && <span className="block text-[11px] text-slate-500 mt-0.5 leading-snug tabular-nums">{summary}</span>}
+      </span>
+      {chip && (
+        <span className={`inline-flex items-center px-1.5 py-px rounded-full border text-[10px] whitespace-nowrap shrink-0 ${CHIP[chip.tone]}`} style={{ fontWeight: 600 }}>
+          {chip.text}
+        </span>
+      )}
+    </>
+  );
   return (
-    <div className="rounded-md border border-slate-200 bg-white" style={{ fontFamily: FONT }}>
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={panelId}
-        onClick={onToggle}
-        className="w-full flex items-center gap-1.5 px-2.5 py-2 text-left text-[11.5px] text-slate-700 rounded-md cursor-pointer transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/30"
-      >
-        <ChevronRight
-          className="w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform duration-150"
-          style={{ transform: open ? "rotate(90deg)" : "none" }}
-          aria-hidden
-        />
-        <span style={{ fontWeight: 600 }}>{title}</span>
-        {warn && !open && <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" aria-label="Has a warning" />}
-        {status && (
-          <span className={`ml-auto shrink-0 text-[11px] ${status.tone === "error" ? "text-red-600" : "text-slate-400"}`} style={{ fontWeight: 500 }}>
-            {status.text}
-          </span>
+    <div className="rounded-xl border border-[#E8ECF1] bg-white overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.04)]" style={{ fontFamily: FONT }}>
+      <div className="flex items-center gap-3 px-4 py-3">
+        {lead}
+        {onToggle ? (
+          <button
+            type="button"
+            onClick={onToggle}
+            aria-expanded={open}
+            aria-controls={panelId}
+            className="flex-1 min-w-0 flex items-center gap-2.5 text-left cursor-pointer rounded-md -my-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20"
+          >
+            {head}
+            <ChevronDown className={`w-4 h-4 text-slate-400 shrink-0 transition-transform duration-200 ${open ? "rotate-180" : ""}`} aria-hidden />
+          </button>
+        ) : labelFor ? (
+          <label htmlFor={labelFor} className="flex-1 min-w-0 flex items-center gap-2.5 cursor-pointer select-none">{head}</label>
+        ) : (
+          <div className="flex-1 min-w-0 flex items-center gap-2.5">{head}</div>
         )}
-      </button>
-      {open && (
-        <div id={panelId} className="px-2.5 pb-2.5 pt-2 space-y-2 border-t border-slate-100">
-          {children}
+      </div>
+      {onToggle && (
+        <div
+          id={panelId}
+          aria-hidden={!open}
+          className="grid transition-[grid-template-rows] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]"
+          style={{ gridTemplateRows: open ? "1fr" : "0fr" }}
+        >
+          <div className="min-h-0 overflow-hidden">
+            <div
+              className="border-t border-[#EEF2F6] px-4 py-4 space-y-3 transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]"
+              style={{ opacity: open ? 1 : 0, transform: open ? "translateY(0)" : "translateY(-6px)" }}
+              {...(!open ? { inert: "" } : {})}
+            >
+              {children}
+            </div>
+          </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Reason and Supporting Documents side by side (11 Dec 2026), as the
+ *  Partners Item Configuration lays out its two cards. */
+export function ReasonAndDocs({
+  id,
+  reason,
+  onReasonChange,
+  placeholder,
+  error,
+  errorText,
+  files,
+  onFilesChange,
+}: {
+  id: string;
+  reason?: string;
+  onReasonChange?: (next: string) => void;
+  placeholder: string;
+  error?: boolean;
+  errorText?: string;
+  files: RateAttachment[];
+  onFilesChange: (next: RateAttachment[]) => void;
+}) {
+  const reasonId = `${id}-reason`;
+  const errorId = `${id}-reason-error`;
+  const withReason = onReasonChange != null;
+  return (
+    <div className={`grid grid-cols-1 ${withReason ? "sm:grid-cols-2" : ""} gap-3 items-stretch`}>
+      {withReason && (
+        <div className="flex flex-col">
+          <label htmlFor={reasonId} className="block text-[11px] text-slate-600 mb-1" style={{ fontWeight: 600 }}>
+            {RATE_LOCK_COPY.reasonLabel} <span className="text-red-500" aria-hidden>*</span>
+          </label>
+          <textarea
+            id={reasonId}
+            value={reason ?? ""}
+            onChange={(e) => onReasonChange!(e.target.value)}
+            placeholder={placeholder}
+            required
+            aria-required="true"
+            aria-invalid={error || undefined}
+            aria-describedby={error ? errorId : undefined}
+            className={`flex-1 min-h-[92px] w-full px-3 py-2 rounded-lg border bg-white text-[12px] text-slate-700 outline-none resize-none focus:ring-1 ${
+              error ? "border-red-400 ring-2 ring-red-100" : "border-border focus:border-primary focus:ring-primary/20"
+            }`}
+          />
+          {error && (
+            <p id={errorId} className="mt-1 text-[11px] text-red-600" role="alert">
+              {errorText ?? RATE_LOCK_COPY.missingReason}
+            </p>
+          )}
+        </div>
+      )}
+      <div className="min-w-0">
+        <RateAttachments files={files} onChange={onFilesChange} compact />
+      </div>
     </div>
   );
 }
@@ -222,6 +346,82 @@ export function RateLockFields({
   const reasonId = `${id}-reason`;
   const errorId = `${id}-reason-error`;
   const helpId = `${id}-help`;
+  // Currency configuration (11 Dec 2026): one accordion card, the checkbox
+  // in its header, as the Partners qualified-vendor cards.
+  if (details) {
+    const lockedNow = !!locked && checked && !!lock;
+    const expandable = drafting || lockedNow;
+    const [warnTitle, ...warnRest] = RATE_LOCK_COPY.warning.split(". ");
+    return (
+      <div className="space-y-1.5">
+        <AccordionCard
+          id={`${id}-card`}
+          icon={unlocking ? LockOpen : Lock}
+          tone="emerald"
+          lead={
+            <Checkbox
+              id={id}
+              checked={checked}
+              onCheckedChange={(v) => onCheckedChange(v === true)}
+              disabled={disabled}
+              aria-label={RATE_LOCK_COPY.checkbox}
+              aria-describedby={helpId}
+            />
+          }
+          labelFor={disabled ? undefined : id}
+          title={RATE_LOCK_COPY.checkbox}
+          summary={
+            <span id={helpId}>
+              {drafting
+                ? rateLockLocksLine(rate)
+                : lockedNow
+                  ? `${blockRateShort(rate.code, rate.rate)} · ${rate.label}`
+                  : unlocking
+                    ? RATE_LOCK_COPY.unlocking
+                    : RATE_LOCK_COPY.notLocked}
+            </span>
+          }
+          chip={
+            drafting
+              ? error
+                ? { text: RATE_LOCK_COPY.missingReason.replace(/\.$/, ""), tone: "red" }
+                : reason.trim()
+                  ? { text: "Reason added", tone: "emerald" }
+                  : { text: "Reason required", tone: "amber" }
+              : lockedNow
+                ? { text: "Locked", tone: "emerald" }
+                : unlocking
+                  ? { text: "Unlocking", tone: "amber" }
+                  : null
+          }
+          open={expandable && details.open}
+          onToggle={expandable ? details.onToggle : undefined}
+        >
+          {drafting && (
+            <>
+              <Notice title={`${warnTitle}.`}>{warnRest.join(". ")}</Notice>
+              <ReasonAndDocs
+                id={id}
+                reason={reason}
+                onReasonChange={onReasonChange}
+                placeholder={RATE_LOCK_COPY.reasonPlaceholder}
+                error={error}
+                files={files ?? []}
+                onFilesChange={onFilesChange ?? (() => {})}
+              />
+            </>
+          )}
+          {lockedNow && lock && (
+            <>
+              <RateLockSummary lock={lock} rate={rate} />
+              {!note && <p className="text-[11px] text-slate-500 leading-relaxed">{RATE_LOCK_COPY.locked}</p>}
+            </>
+          )}
+        </AccordionCard>
+        {note && <p className="text-[10.5px] text-slate-400 leading-relaxed">{note}</p>}
+      </div>
+    );
+  }
   const notices = (
     <>
       <p className="flex items-start gap-1.5 text-[11px] text-amber-800 leading-relaxed">
@@ -288,22 +488,9 @@ export function RateLockFields({
         )}
         {locked && checked && lock && <RateLockSummary lock={lock} rate={rate} />}
         {locked && checked && !note && <p className="text-[11px] text-slate-500 leading-relaxed">{RATE_LOCK_COPY.locked}</p>}
-        {drafting && !details && notices}
+        {drafting && notices}
       </div>
-      {drafting && !details && inputs}
-      {drafting && details && (
-        <DetailsAccordionItem
-          id={`${id}-details`}
-          title="Lock rate details"
-          open={details.open}
-          onToggle={details.onToggle}
-          warn
-          status={error ? { text: RATE_LOCK_COPY.missingReason, tone: "error" } : reason.trim() ? { text: "Reason added" } : { text: "Reason required" }}
-        >
-          {notices}
-          {inputs}
-        </DetailsAccordionItem>
-      )}
+      {drafting && inputs}
       {note && <p className="text-[10.5px] text-slate-400 leading-relaxed">{note}</p>}
     </div>
   );

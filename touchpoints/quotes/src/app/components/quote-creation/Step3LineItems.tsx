@@ -126,6 +126,7 @@ import {
 } from '../../data/uomSets';
 import { useDocCurrency, useDocMoney, useDocView } from '@/app/components/currency/docCurrencyContext';
 import { DocMoney } from '@/app/components/currency/DocCurrency';
+import { BaseMoney } from '@/app/components/currency/Money';
 import { TotalConvertHover } from '@/app/components/currency/LineItemsCurrency';
 import { BASE_CURRENCY } from '@/app/currency/currencies';
 import { localTodayIso } from '@/app/currency/qFx';
@@ -328,7 +329,7 @@ export function Step3LineItems({ quoteDraft, onUpdate }: Step3LineItemsProps) {
      customer's currency (D1, 27 Nov 2026), as the quote page opens. */
   const formatCurrency = useDocMoney();
   const formatCurrencyImmediate = formatCurrency;
-  const { currency: draftCurrency } = useDocCurrency();
+  const { currency: draftCurrency, fx: draftFx } = useDocCurrency();
   const { inBase, toView } = useDocView();
   const listPrice = (usd: number) => restateDesign(usd, draftCurrency, localTodayIso());
   const [searchQuery, setSearchQuery] = useState('');
@@ -1013,7 +1014,9 @@ export function Step3LineItems({ quoteDraft, onUpdate }: Step3LineItemsProps) {
                       </div>
                       <div className="text-right flex-shrink-0">
                         <span className="text-[13px] text-foreground" style={{ fontWeight: 600 }}>
-                          <DocMoney value={listPrice(product.unitPrice)}>{formatCurrency(listPrice(product.unitPrice))}</DocMoney>
+                          {/* The catalog price in the base currency (11 Dec 2026), the
+                              customer's on hover, as the PO cart shows a vendor's price. */}
+                          <BaseMoney value={listPrice(product.unitPrice)} currency={draftCurrency} fx={draftFx} dateLabel="today" role="Customer currency" />
                         </span>
                         <span className="text-[11px] text-muted-foreground ml-1" style={{ fontWeight: 400 }}>/ {findUomById(getPrimaryUomForProduct(product))?.name || 'EA'}</span>
                       </div>

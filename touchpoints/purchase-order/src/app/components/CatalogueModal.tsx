@@ -93,6 +93,7 @@ import { poPerVendorLine } from "./currency/cartCurrency";
 import { formatMoney } from "@/app/currency/money";
 import { toBaseToday, todayFx, vendorCurrency } from "@/app/currency/poFx";
 import { BaseMoney } from "./currency/Money";
+import { VendorsTotalMoney, vendorParts } from "./currency/VendorsTotalMoney";
 import {
   formatQuantityValue,
   getDraftQuantityValue,
@@ -1305,7 +1306,10 @@ export default function ItemsCatalogueModal({
                                   </div>
                                   <div className="flex items-center gap-3 mt-0.5">
                                     <span className="text-muted-foreground text-xs leading-[16px]" style={{ fontFamily: FONT }}>
-                                      Subtotal: <span className="text-foreground font-semibold" style={{ fontFamily: FONT }}>{formatMoney(toBaseToday(group.checkedTotal, group.currency), BASE_CURRENCY)}</span>
+                                      Subtotal: <span className="text-foreground font-semibold tabular-nums" style={{ fontFamily: FONT }}>
+                                        {/* The exchange icon and converter card, as the Cart page has them (11 Dec 2026). */}
+                                        <BaseMoney value={group.checkedTotal} currency={group.currency} fx={todayFx(group.currency)} dateLabel="today" role="Vendor currency" />
+                                      </span>
                                       
                                     </span>
                                     {group.checkedDiscount > 0 && (
@@ -1489,6 +1493,24 @@ export default function ItemsCatalogueModal({
                         const checkedOneTimeNet = vendorGroups.reduce((s, g) => s + inTotals(g.checkedOneTimeNet, g.vendor), 0);
                         const checkedGrandTotal = checkedSubtotal - checkedTotalDiscount - checkedRulesDiscount + checkedRulesPremium + checkedOneTimeNet;
                         const money = (n: number) => formatMoney(n, totalsCurrency);
+                        /* Each total's vendors in their own currencies, for the
+                           same hovers as the Cart page's Order Summary (11 Dec 2026). */
+                        const rowIndex = (vendor: string) => { const i = vendorGroups.findIndex((g) => g.vendor === vendor); return i < 0 ? vendorGroups.length : i; };
+                        const inRowOrder = <T extends { vendor: string }>(parts: T[]) => [...parts].sort((a, b) => rowIndex(a.vendor) - rowIndex(b.vendor));
+                        const cartPart = (i: (typeof checkedCart)[number], amount: number) => ({ vendor: i.catalogItem.partnerLocation || "Unknown Vendor", currency: vendorCurrency(i.catalogItem.partnerLocation), amount });
+                        const groupPart = (g: (typeof vendorGroups)[number], amount: number) => ({ vendor: g.vendor, currency: g.currency, amount });
+                        const subtotalParts = inRowOrder(vendorParts(checkedCart.map((i) => cartPart(i, i.unitPrice * i.quantity))));
+                        const discountParts = inRowOrder(vendorParts(checkedCart.map((i) => cartPart(i, i.unitPrice * i.quantity * (i.discount / 100)))));
+                        const rulesDiscountParts = vendorParts(vendorGroups.map((g) => groupPart(g, g.checkedRulesDiscount)));
+                        const rulesPremiumParts = vendorParts(vendorGroups.map((g) => groupPart(g, g.checkedRulesPremium)));
+                        const oneTimeParts = vendorParts(vendorGroups.map((g) => groupPart(g, g.checkedOneTimeNet)));
+                        const totalParts = vendorParts([
+                          ...subtotalParts,
+                          ...discountParts.map((x) => ({ ...x, amount: -x.amount })),
+                          ...rulesDiscountParts.map((x) => ({ ...x, amount: -x.amount })),
+                          ...rulesPremiumParts,
+                          ...oneTimeParts,
+                        ]);
                         return (
                       <div className="lg:w-[320px] shrink-0">
                         <div className="lg:sticky lg:top-0">
@@ -1508,7 +1530,9 @@ export default function ItemsCatalogueModal({
                                     <span className="text-muted-foreground text-[11px] leading-[15px]" style={{ fontFamily: FONT }}>{g.checkedCount} of {g.selectableCount} selected</span>
                                   </div>
                                   <span className="shrink-0 flex flex-col items-end">
-                                    <span className="text-foreground text-xs font-semibold leading-[16px]" style={{ fontFamily: FONT }}>{formatMoney(toBaseToday(g.checkedTotal, g.currency), BASE_CURRENCY)}</span>
+                                    <span className="text-foreground text-xs font-semibold leading-[16px] tabular-nums" style={{ fontFamily: FONT }}>
+                                      <BaseMoney value={g.checkedTotal} currency={g.currency} fx={todayFx(g.currency)} dateLabel="today" role="Vendor currency" />
+                                    </span>
                                   </span>
                                 </div>
                               ))}
@@ -1517,36 +1541,36 @@ export default function ItemsCatalogueModal({
                             <div className="px-5 py-3 flex flex-col gap-2">
                               <div className="flex items-center justify-between">
                                 <span className="text-muted-foreground text-sm leading-[20px]" style={{ fontFamily: FONT }}>Subtotal ({checkedItemCount} units)</span>
-                                <span className="text-foreground text-sm font-semibold leading-[20px]" style={{ fontFamily: FONT }}>{money(checkedSubtotal)}</span>
+                                <VendorsTotalMoney parts={subtotalParts} className="text-foreground text-sm font-semibold leading-[20px]" style={{ fontFamily: FONT }}>{money(checkedSubtotal)}</VendorsTotalMoney>
                               </div>
                               {checkedTotalDiscount > 0 && (
                                 <div className="flex items-center justify-between">
                                   <span className="text-emerald-600 text-sm leading-[20px]" style={{ fontFamily: FONT }}>Discounts</span>
-                                  <span className="text-emerald-600 text-sm font-semibold leading-[20px]" style={{ fontFamily: FONT }}>{money(-checkedTotalDiscount)}</span>
+                                  <VendorsTotalMoney parts={discountParts} className="text-emerald-600 text-sm font-semibold leading-[20px]" style={{ fontFamily: FONT }}>{money(-checkedTotalDiscount)}</VendorsTotalMoney>
                                 </div>
                               )}
                               {checkedRulesDiscount > 0 && (
                                 <div className="flex items-center justify-between">
                                   <span className="text-emerald-600 text-sm leading-[20px]" style={{ fontFamily: FONT }}>Pricing rules (discount)</span>
-                                  <span className="text-emerald-600 text-sm font-semibold leading-[20px]" style={{ fontFamily: FONT }}>{money(-checkedRulesDiscount)}</span>
+                                  <VendorsTotalMoney parts={rulesDiscountParts} className="text-emerald-600 text-sm font-semibold leading-[20px]" style={{ fontFamily: FONT }}>{money(-checkedRulesDiscount)}</VendorsTotalMoney>
                                 </div>
                               )}
                               {checkedRulesPremium > 0 && (
                                 <div className="flex items-center justify-between">
                                   <span className="text-sm leading-[20px]" style={{ fontFamily: FONT, color: "#7C3AED" }}>Pricing rules (premium)</span>
-                                  <span className="text-sm font-semibold leading-[20px]" style={{ fontFamily: FONT, color: "#7C3AED" }}>+{money(checkedRulesPremium)}</span>
+                                  <VendorsTotalMoney parts={rulesPremiumParts} className="text-sm font-semibold leading-[20px]" style={{ fontFamily: FONT, color: "#7C3AED" }}>+{money(checkedRulesPremium)}</VendorsTotalMoney>
                                 </div>
                               )}
                               {checkedOneTimeNet !== 0 && (
                                 <div className="flex items-center justify-between">
                                   <span className="text-sm leading-[20px]" style={{ fontFamily: FONT, color: checkedOneTimeNet < 0 ? "#059669" : "#7C3AED" }}>One-time discounts/premiums</span>
-                                  <span className="text-sm font-semibold leading-[20px]" style={{ fontFamily: FONT, color: checkedOneTimeNet < 0 ? "#059669" : "#7C3AED" }}>{checkedOneTimeNet < 0 ? "−" : "+"}{money(Math.abs(checkedOneTimeNet))}</span>
+                                  <VendorsTotalMoney parts={oneTimeParts} className="text-sm font-semibold leading-[20px]" style={{ fontFamily: FONT, color: checkedOneTimeNet < 0 ? "#059669" : "#7C3AED" }}>{checkedOneTimeNet < 0 ? "−" : "+"}{money(Math.abs(checkedOneTimeNet))}</VendorsTotalMoney>
                                 </div>
                               )}
                               <div className="h-px mt-1 bg-border" />
                               <div className="flex items-center justify-between pt-1">
                                 <span className="text-foreground text-base font-semibold leading-[22px]" style={{ fontFamily: FONT }}>Total</span>
-                                <span className="text-foreground text-xl font-bold leading-[28px]" style={{ fontFamily: FONT }}>{money(checkedGrandTotal)}</span>
+                                <VendorsTotalMoney parts={totalParts} className="text-foreground text-xl font-bold leading-[28px]" style={{ fontFamily: FONT }}>{money(checkedGrandTotal)}</VendorsTotalMoney>
                               </div>
                             </div>
 

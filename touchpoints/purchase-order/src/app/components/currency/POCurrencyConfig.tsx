@@ -1,5 +1,5 @@
 import * as React from "react";
-import { AlertTriangle, Banknote, Check, ChevronDown, Landmark, Lock, LockOpen, RotateCcw, Settings2 } from "lucide-react";
+import { ArrowLeftRight, Banknote, Check, ChevronDown, Landmark, Lock, LockOpen, RotateCcw, Settings2 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
@@ -37,11 +37,11 @@ import { RATES_READ_ON, RATE_PROVIDER, RATE_TYPE_LABEL, rateOn, toBase, type Rat
 import { CurrencyPill } from "./CurrencyChip";
 import { ChangedRateTag, CurrencyBlock, LockChip, RateTypeChip, blockRateShort, blockRateText, withCode, type CurrencyBlockRow } from "./CurrencyBlock";
 import { useCan } from "../poPermissions";
-import { RateAttachments, type RateAttachment } from "./RateAttachments";
+import type { RateAttachment } from "./RateAttachments";
 import { CompareRatesLink } from "./CompareRates";
 import { linkProvider } from "./ProviderLink";
 import { CurrencyPicker, POCurrencyConfirmDialog, RateTypeToggle, type POCurrencyChange } from "./POCurrencyFields";
-import { DetailsAccordionItem, RateLockFields, RateLockedTag, rateLockFrozen } from "./RateLock";
+import { AccordionCard, Notice, ReasonAndDocs, RateLockFields, RateLockedTag, rateLockFrozen } from "./RateLock";
 
 export { RateTypeChip } from "./CurrencyBlock";
 
@@ -916,53 +916,53 @@ export function POCurrencyConfigDialog({
                 {/* More than 10% away: Save is disabled (3 Dec 2026). Always in
                     view, as it says why Save is off. */}
                 {blocked && variance != null && (
-                  <p className="flex items-start gap-1.5 text-[11px] text-red-700 leading-relaxed" role="alert">
-                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
-                    This rate is {Math.abs(variance).toFixed(2)}% {variance > 0 ? "higher" : "lower"} than the daily market rate for {formatRateDate(fx.rateDate)}. Rates more than {PO_RATE_BLOCK_LIMIT_PCT}% away can't be used.
-                  </p>
+                  <Notice tone="red" role="alert" title={`This rate is ${Math.abs(variance).toFixed(2)}% ${variance > 0 ? "higher" : "lower"} than the daily market rate.`}>
+                    Rates more than {PO_RATE_BLOCK_LIMIT_PCT}% away from the {formatRateDate(fx.rateDate)} rate can't be used.
+                  </Notice>
                 )}
-                {/* The warning, reason and attachments fold into an accordion
-                    item (11 Dec 2026). */}
+                {/* The warning, reason and documents in an accordion card, as
+                    the Partners qualified-vendor cards (11 Dec 2026). */}
                 {changing && (
-                  <DetailsAccordionItem
+                  <AccordionCard
                     id={`po-change-rate-${po.id}`}
-                    title="Change rate details"
-                    open={openDetails === "change"}
-                    onToggle={() => toggleDetails("change")}
-                    warn={pastLimit}
-                    status={
+                    icon={ArrowLeftRight}
+                    tone="blue"
+                    title="Rate change"
+                    summary={
+                      <>
+                        {entered ? "Entered rate" : RATE_TYPE_LABEL[type]} · {blockRateShort(currency, rate)}
+                        {variance != null && Math.abs(variance) >= 0.005 && ` · ${Math.abs(variance).toFixed(2)}% ${variance > 0 ? "above" : "below"} market`}
+                      </>
+                    }
+                    chip={
                       needsReason
                         ? reason.trim()
-                          ? { text: "Reason added" }
-                          : { text: "Reason required" }
+                          ? { text: "Reason added", tone: "emerald" }
+                          : { text: "Reason required", tone: "amber" }
                         : attachments.length
-                          ? { text: `${attachments.length} attachment${attachments.length === 1 ? "" : "s"}` }
+                          ? { text: `${attachments.length} attachment${attachments.length === 1 ? "" : "s"}`, tone: "slate" }
                           : null
                     }
+                    open={openDetails === "change"}
+                    onToggle={() => toggleDetails("change")}
                   >
                     {pastLimit && variance != null && (
-                      <p className="flex items-start gap-1.5 text-[11px] text-amber-800 leading-relaxed">
-                        <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
-                        This rate is {Math.abs(variance).toFixed(2)}% {variance > 0 ? "higher" : "lower"} than the daily market rate for {formatRateDate(fx.rateDate)}.
-                      </p>
-                    )}
-                    {needsReason && (
-                      <label className="block">
-                        <span className="block text-[11px] text-slate-600 mb-1" style={{ fontWeight: 600 }}>
-                          Reason <span className="text-red-500">*</span>
-                        </span>
-                        <textarea
-                          value={reason}
-                          onChange={(e) => setReason(e.target.value)}
-                          placeholder="Enter a reason..."
-                          rows={2}
-                          className="w-full px-2.5 py-1.5 rounded-md border border-border bg-white text-[12px] outline-none resize-none focus:border-primary focus:ring-1 focus:ring-primary/20"
-                        />
-                      </label>
+                      <Notice title={`This rate is ${Math.abs(variance).toFixed(2)}% ${variance > 0 ? "higher" : "lower"} than the daily market rate.`}>
+                        {midQuote.rate != null
+                          ? `The daily market rate for ${formatRateDate(fx.rateDate)} is ${blockRateShort(currency, midQuote.rate)}.`
+                          : `For ${formatRateDate(fx.rateDate)}.`}
+                      </Notice>
                     )}
                     {/* Optional proof, as Partners attaches files (2 Dec 2026). */}
-                    <RateAttachments files={attachments} onChange={setAttachments} />
-                  </DetailsAccordionItem>
+                    <ReasonAndDocs
+                      id={`po-change-rate-${po.id}`}
+                      reason={reason}
+                      onReasonChange={needsReason ? setReason : undefined}
+                      placeholder="Enter a reason..."
+                      files={attachments}
+                      onFilesChange={setAttachments}
+                    />
+                  </AccordionCard>
                 )}
                 {rateLocked && !readOnly && (
                   <p className="text-[11px] text-slate-500 leading-relaxed">The rate is locked. Unlock it to change the rate or currency.</p>
@@ -980,7 +980,7 @@ export function POCurrencyConfigDialog({
                 {/* No "Rate locked" tag here (7 Dec 2026, round 2): the
                     checkbox and the details under it say so. */}
                 <p className="text-[12px] text-slate-700" style={{ fontWeight: 600 }}>Rate lock</p>
-                <div className="rounded-lg border border-slate-200 bg-white px-3 py-2.5">
+                <div>
                   <RateLockFields
                     id={`po-rate-lock-${po.id}`}
                     checked={lockTicked}
