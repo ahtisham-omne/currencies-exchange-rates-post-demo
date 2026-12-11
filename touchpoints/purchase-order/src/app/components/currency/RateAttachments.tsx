@@ -56,6 +56,7 @@ export function RateAttachments({
   title = "Supporting Documents",
   hint,
   compact = false,
+  fill = false,
 }: {
   files: RateAttachment[];
   onChange: (next: RateAttachment[]) => void;
@@ -65,6 +66,9 @@ export function RateAttachments({
   hint?: string;
   /** A shorter drop zone, for tight cards. */
   compact?: boolean;
+  /** The drop zone grows to the height of what sits beside it (the
+   *  Reason box in Currency configuration, 11 Dec 2026). */
+  fill?: boolean;
 }) {
   const [dragActive, setDragActive] = React.useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
@@ -81,8 +85,8 @@ export function RateAttachments({
   };
 
   return (
-    <div className="space-y-1.5">
-      <div>
+    <div className={fill ? "h-full flex flex-col" : "space-y-1.5"}>
+      <div className={fill ? "mb-1" : undefined}>
         <span className="block text-[11px] text-slate-600" style={{ fontWeight: 600 }}>{title}</span>
         {hint && <span className="block text-[11px] text-slate-400 mt-0.5">{hint}</span>}
       </div>
@@ -111,7 +115,7 @@ export function RateAttachments({
           setDragActive(false);
           handleFiles(e.dataTransfer.files);
         }}
-        className={`w-full flex flex-col items-center justify-center gap-1 rounded-lg border border-dashed px-3 ${compact ? "py-2.5" : "py-4"} transition-colors cursor-pointer ${
+        className={`w-full flex flex-col items-center justify-center gap-1 rounded-lg border border-dashed px-3 ${fill ? "flex-1 min-h-[92px]" : ""} ${compact ? "py-2.5" : "py-4"} transition-colors cursor-pointer ${
           dragActive ? "border-primary bg-primary/[0.04]" : "border-slate-300 bg-white hover:border-primary/50 hover:bg-primary/[0.03]"
         }`}
       >
@@ -126,7 +130,7 @@ export function RateAttachments({
         <span className="text-[10px] text-slate-400">PDF, DOC, XLS, PNG, JPG up to 10MB</span>
       </button>
       {files.length > 0 && (
-        <div className="flex flex-wrap gap-1.5 pt-0.5">
+        <div className={`flex flex-wrap gap-1.5 ${fill ? "pt-2" : "pt-0.5"}`}>
           {files.map((file) => (
             <AttachmentChip
               key={file.id}
