@@ -462,6 +462,15 @@ function poRateQuote(currency: string, rateDate: string, type: RateType) {
   return type === "corporate" && quote.rate == null ? rateOn(currency, localTodayIso(), "corporate") : quote;
 }
 
+/** The Rate change tooltip (Mahreen, 11 Dec 2026), word for word: by the
+ *  Change rate label, always in view, and on the Rate change card. */
+const RATE_CHANGE_TIP = (
+  <>
+    <span className="block">Use a corporate rate or enter your own. Applies to this PO only.</span>
+    <span className="block mt-1">IFRS and US GAAP require the exchange rate on the transaction date. Change it only to reflect the rate actually applied.</span>
+  </>
+);
+
 /** Change rate as radio buttons (11 Dec 2026): Daily market rate, Corporate
  *  rate and Enter a rate side by side, each with its rate; the one in use is
  *  picked. Off while the rate is locked, saying why on hover. */
@@ -898,7 +907,10 @@ export function POCurrencyConfigDialog({
                     permission (2 Dec 2026). */}
                 {!readOnly && canChangeRate && sameCurrency && (
                   <div className="space-y-1.5 pt-1">
-                    <span className="block text-[12px] text-slate-600" style={{ fontWeight: 500 }}>Change rate</span>
+                    <span className="flex items-center gap-1.5 text-[12px] text-slate-600" style={{ fontWeight: 500 }}>
+                      Change rate
+                      <InfoTip label="About changing the rate">{RATE_CHANGE_TIP}</InfoTip>
+                    </span>
                     <ChangeRateRadios currency={currency} rateDate={fx.rateDate} choice={choice} onPick={pickChoice} disabled={rateHeld} />
                   </div>
                 )}
@@ -929,13 +941,7 @@ export function POCurrencyConfigDialog({
                     icon={ArrowLeftRight}
                     tone="blue"
                     title="Rate change"
-                    summary={
-                      /* Mahreen's copy, 11 Dec 2026, word for word. */
-                      <>
-                        <span className="block">Use a corporate rate or enter your own. Applies to this PO only.</span>
-                        <span className="block mt-1">IFRS and US GAAP require the exchange rate on the transaction date. Change it only to reflect the rate actually applied.</span>
-                      </>
-                    }
+                    summary={RATE_CHANGE_TIP}
                     chip={attachments.length ? { text: `${attachments.length} attachment${attachments.length === 1 ? "" : "s"}`, tone: "slate" } : null}
                     open={openDetails === "change"}
                     onToggle={() => toggleDetails("change")}
