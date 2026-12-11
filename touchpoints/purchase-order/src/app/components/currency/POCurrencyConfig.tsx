@@ -386,7 +386,7 @@ function RateCard({
   to?: string;
   rate: number;
   type: RateType;
-  /** A rate typed with Change rate: "Entered rate", in slate. */
+  /** A rate typed with Change rate: "Custom rate", in slate (11 Dec 2026). */
   entered?: boolean;
   /** The date part of the source line (rateAsOfLine), if any. */
   asOf?: string | null;
@@ -402,7 +402,7 @@ function RateCard({
     <div className="rounded-lg border border-slate-200 bg-white px-3 py-2.5">
       <div className="flex items-center gap-1.5 text-[11px]">
         <span className="inline-block w-1.5 h-1.5 rounded-full" style={{ backgroundColor: entered ? "#475569" : RATE_HEX[type] }} />
-        <span style={{ color: entered ? "#475569" : RATE_HEX[type], fontWeight: 600 }}>{entered ? "Entered rate" : RATE_TYPE_LABEL[type]}</span>
+        <span style={{ color: entered ? "#475569" : RATE_HEX[type], fontWeight: 600 }}>{entered ? "Custom rate" : RATE_TYPE_LABEL[type]}</span>
         {lock && (
           <span className="ml-auto inline-flex">
             <RateLockedTag lock={lock} label="Locked" />
@@ -489,17 +489,26 @@ function ChangeRateRadios({
 }) {
   const mid = poRateQuote(currency, rateDate, "mid");
   const corporate = poRateQuote(currency, rateDate, "corporate");
-  // Each option's copy on hover (Mahreen, 11 Dec 2026), word for word.
+  // Each option's subtext and hover (Mahreen, 11 Dec 2026), word for word:
+  // the daily market rate with the day it was read, the corporate rate with
+  // the month it's in effect for.
+  const midDay = rateDate.slice(0, 10) > RATES_READ_ON ? RATES_READ_ON : rateDate;
+  const corpMonth = new Date(`${(corporate.effectiveDate ?? corporate.date).slice(0, 10)}T00:00:00`).toLocaleDateString("en-US", { month: "long", year: "numeric" });
   const options: { id: RateChoice; label: string; sub: string; tip: string; disabled?: boolean }[] = [
-    { id: "mid", label: RATE_TYPE_LABEL.mid, sub: mid.rate != null ? blockRateShort(currency, mid.rate) : "Not set", tip: `Updated once a day from ${RATE_PROVIDER}.` },
+    {
+      id: "mid",
+      label: RATE_TYPE_LABEL.mid,
+      sub: mid.rate != null ? `${blockRateShort(currency, mid.rate)} · ${formatRateDate(midDay)}` : "Not set",
+      tip: `The market rate for this date, from ${RATE_PROVIDER}. Updated once a day.`,
+    },
     {
       id: "corporate",
       label: RATE_TYPE_LABEL.corporate,
-      sub: corporate.rate != null ? blockRateShort(currency, corporate.rate) : "Not set",
+      sub: corporate.rate != null ? `${blockRateShort(currency, corporate.rate)} · ${corpMonth}` : "Not set",
       tip: "A rate your company sets for a period, such as a month.",
       disabled: corporate.rate == null,
     },
-    { id: "entered", label: "Enter a rate", sub: "For this PO only", tip: "Use a rate you were given, such as one agreed with the vendor." },
+    { id: "entered", label: "Custom rate", sub: "Enter the rate you were given", tip: "Use a rate agreed with the vendor or quoted by your bank." },
   ];
   const group = (
     <div role="radiogroup" aria-label="Change rate" aria-disabled={disabled || undefined} className="grid grid-cols-3 gap-2">
@@ -929,8 +938,12 @@ export function POCurrencyConfigDialog({
                 {/* More than 10% away: Save is disabled (3 Dec 2026). Always in
                     view, as it says why Save is off. */}
                 {blocked && variance != null && (
-                  <Notice tone="red" role="alert" title={`This rate is ${Math.abs(variance).toFixed(2)}% ${variance > 0 ? "higher" : "lower"} than the daily market rate.`}>
-                    Rates more than {PO_RATE_BLOCK_LIMIT_PCT}% away from the {formatRateDate(fx.rateDate)} rate can't be used.
+                  <Notice
+                    tone="red"
+                    role="alert"
+                    title={`This rate is ${Math.abs(variance).toFixed(1)}% ${variance > 0 ? "higher" : "lower"} than the daily market rate, over your company’s ${PO_RATE_BLOCK_LIMIT_PCT}% limit.`}
+                  >
+                    Enter a rate within the limit to save.
                   </Notice>
                 )}
                 {/* The warning, reason and documents in an accordion card, as
@@ -946,11 +959,10 @@ export function POCurrencyConfigDialog({
                     open={openDetails === "change"}
                     onToggle={() => toggleDetails("change")}
                   >
+                    {/* Mahreen's copy, 11 Dec 2026, word for word. */}
                     {pastLimit && variance != null && (
-                      <Notice title={`This rate is ${Math.abs(variance).toFixed(2)}% ${variance > 0 ? "higher" : "lower"} than the daily market rate.`}>
-                        {midQuote.rate != null
-                          ? `The daily market rate for ${formatRateDate(fx.rateDate)} is ${blockRateShort(currency, midQuote.rate)}.`
-                          : `For ${formatRateDate(fx.rateDate)}.`}
+                      <Notice title={`This rate is ${Math.abs(variance).toFixed(1)}% ${variance > 0 ? "higher" : "lower"} than the daily market rate.`}>
+                        Check it before you save.
                       </Notice>
                     )}
                     {/* Optional proof, as Partners attaches files (2 Dec 2026). */}

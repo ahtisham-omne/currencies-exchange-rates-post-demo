@@ -374,7 +374,6 @@ export function RateLockFields({
   if (details) {
     const lockedNow = !!locked && checked && !!lock;
     const expandable = drafting || lockedNow;
-    const [warnTitle, ...warnRest] = RATE_LOCK_COPY.warning.split(". ");
     return (
       <div className="space-y-1.5">
         <AccordionCard
@@ -413,7 +412,6 @@ export function RateLockFields({
         >
           {drafting && (
             <>
-              <Notice title={`${warnTitle}.`}>{warnRest.join(". ")}</Notice>
               <ReasonAndDocs
                 id={id}
                 reason={reason}
