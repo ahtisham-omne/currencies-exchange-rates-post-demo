@@ -26,8 +26,17 @@ export interface QuoteRateChange {
 export const COMPANY_RATE_TYPE: RateType = DEFAULT_RATE_TYPE;
 export const OTHER_RATE_TYPE: RateType = COMPANY_RATE_TYPE === "mid" ? "corporate" : "mid";
 
-/** Change rate warns past this, in percent either side of the daily market rate. */
-export const RATE_VARIANCE_LIMIT_PCT = 2;
+/** Change rate warns at this, in percent either side of the daily market
+ *  rate (5%, as Purchase Orders since 3 Dec 2026; it was ±2% here until
+ *  11 Dec 2026). */
+export const RATE_VARIANCE_LIMIT_PCT = 5;
+
+/** A custom rate more than this far from the daily market rate can't be
+ *  used: Save is disabled (the company's limit, as Purchase Orders). */
+export const RATE_BLOCK_LIMIT_PCT = 10;
+
+/** Company setting (11 Dec 2026): a changed rate needs a reason. */
+export const COMPANY_RATE_CHANGE_REASON_REQUIRED = true;
 
 /** The signed-in user, as the header shows them. */
 export const QUOTE_ACTOR = "Ahtisham Ahmad";

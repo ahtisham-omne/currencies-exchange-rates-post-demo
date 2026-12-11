@@ -66,8 +66,9 @@ export interface QuoteToSalesOrder {
   lines?: QuoteToSalesOrderLine[];
   /** Present when the quote's rate was locked (3 Dec 2026): who locked it,
    *  when (ISO) and why. The order then takes the quote's rate
-   *  (`rateChoice` "quote"), with no choice. */
-  rateLock?: { by: string; at: string; reason: string };
+   *  (`rateChoice` "quote"), with no choice. The lock's supporting
+   *  documents go with it (11 Dec 2026). */
+  rateLock?: { by: string; at: string; reason: string; attachments?: { name: string }[] };
 }
 
 /** The rate the convert dialog settled on (ConvertToSOModal). */
@@ -113,7 +114,14 @@ export function quoteConversionEntry(
     totalBase: toBase(args.total, choice.exchangeRate),
     baseCurrency: BASE_CURRENCY,
     ...(args.lines && args.lines.length > 0 && { lines: args.lines }),
-    ...(lock && { rateLock: { by: lock.by, at: lock.at, reason: lock.reason } }),
+    ...(lock && {
+      rateLock: {
+        by: lock.by,
+        at: lock.at,
+        reason: lock.reason,
+        ...(lock.attachments?.length ? { attachments: lock.attachments.map((a) => ({ name: a.name })) } : {}),
+      },
+    }),
   };
 }
 

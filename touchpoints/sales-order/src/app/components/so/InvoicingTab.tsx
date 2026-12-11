@@ -16,6 +16,8 @@ import { EmptyPlaceholder } from "@/app/components/shared/EmptyPlaceholder";
 import type { SalesOrder } from "./types";
 import { DocMoney } from "@/app/components/currency/DocCurrency";
 import { txInOrderCurrency } from "./soMoney";
+import { RateLockedTag } from "@/app/components/currency/SOCurrencyConfig";
+import { soRateIsLocked } from "@/app/components/currency/rateLock";
 
 /* ═══ Invoice types ═══ */
 export type InvoiceStatus = "Paid" | "Pending" | "Overdue" | "Draft" | "Partially Paid" | "Voided";
@@ -1593,7 +1595,14 @@ export function InvoiceSidebarSummary({ so, onOpenInvoicing }: { so: SalesOrder;
           + Paid keep their semantic colours (chart-3 amber for owing,
           success green for collected) so the eye still picks them up. */}
       <div className="flex items-center justify-between">
-        <p style={{ fontSize: 11, fontWeight: 500, color: "#64748B", fontFamily: "Inter, system-ui, sans-serif" }}>Invoiced</p>
+        {/* A locked order's customer invoices take its locked rate (11 Dec
+            2026): "Rate locked" beside Invoiced, the hover naming the order. */}
+        <p className="flex items-center gap-1.5" style={{ fontSize: 11, fontWeight: 500, color: "#64748B", fontFamily: "Inter, system-ui, sans-serif" }}>
+          Invoiced
+          {soRateIsLocked(so) && so.rateLock && (
+            <RateLockedTag lock={so.rateLock} lead={`Customer invoices on ${so.soNumber} use its locked rate.`} />
+          )}
+        </p>
         <p className="tabular-nums" style={{ fontSize: 12, fontWeight: 600, color: "#334155", fontFamily: "Inter, system-ui, sans-serif" }}>
           {/* Kept in the order's currency (spec 4.4); shown in the page's
               (the customer's by default), the other one on hover. */}

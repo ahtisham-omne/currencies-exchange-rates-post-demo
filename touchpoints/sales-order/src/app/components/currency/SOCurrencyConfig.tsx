@@ -1,7 +1,7 @@
 import * as React from "react";
-import { AlertTriangle, Check, ChevronDown, FileText, Lock, Paperclip, RotateCcw, Settings2 } from "lucide-react";
+import { ArrowLeftRight, FileText, Lock, LockOpen, Paperclip, RotateCcw, Settings2 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/app/components/ui/dialog";
-import { Popover, PopoverContent, PopoverTrigger } from "@/app/components/ui/popover";
+import { Checkbox } from "@/app/components/ui/checkbox";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/app/components/ui/tooltip";
 import { soRateLocked, soReceiveAccount, type SOCurrencyChoice } from "@/app/components/so/soCurrency";
 import type { SalesOrder } from "@/app/components/so/types";
@@ -9,7 +9,7 @@ import { BASE_CURRENCY, getCurrency, isBaseCurrency } from "@/app/currency/curre
 import { formatMoney, formatRate, formatRateDate, moneyPrefix } from "@/app/currency/money";
 import { crossRate, customerCurrency, localTodayIso, roundTo, soFx } from "@/app/currency/soFx";
 import { RECEIVE_ESTIMATE_NOTE, receiveCross } from "@/app/currency/receiveCross";
-import { RATE_PROVIDER, RATE_TYPE_LABEL, rateOn, toBase, type RateType } from "@/app/currency/rates";
+import { RATES_READ_ON, RATE_PROVIDER, RATE_TYPE_LABEL, rateOn, toBase, type RateType } from "@/app/currency/rates";
 import { DEFAULT_ACCOUNT_ID, getCompanyAccount, isEligibleAccount, type CompanyAccount } from "@/app/currency/companyAccounts";
 import { CurrencyFlag } from "./CurrencyChip";
 import { CompareRatesLink } from "./CompareRates";
@@ -23,8 +23,9 @@ import {
   type SOCurrencyTotals,
 } from "./SOCurrencyFields";
 import {
+  COMPANY_RATE_CHANGE_REASON_REQUIRED,
+  COMPANY_RATE_LOCKING_ENABLED,
   COMPANY_RATE_TYPE,
-  OTHER_RATE_TYPE,
   RATE_BLOCK_PCT,
   RATE_WARN_PCT,
   SO_ACTOR,
@@ -33,18 +34,15 @@ import {
   useCanChangeSORate,
   type SORateChange,
 } from "./changeRate";
-import { RateAttachments, type RateAttachment } from "./RateAttachments";
+import type { RateAttachment } from "./RateAttachments";
+import { AccordionCard, InfoTip, Notice, ReasonAndDocs } from "./RateDetailsUi";
 import {
-  LOCK_LOCKED_HELP,
   LOCK_NOT_LOCKED_HELP,
   LOCK_RATE_LABEL,
-  LOCK_REASON_MISSING,
   LOCK_REASON_PLACEHOLDER,
-  LOCK_UNLOCKING,
-  LOCK_WARNING,
+  LOCK_TIP_LINES,
   firstPostedInvoice,
   lockRateText,
-  lockWhichRate,
   rateLockSentence,
   soRateIsLocked,
   type SORateLock,
@@ -175,7 +173,7 @@ export function changeTip(change: SORateChange): React.ReactNode {
  *  invoices take it. The hover (Mahreen's copy, 7 Dec 2026) is exactly
  *  "Locked by {name} on {date}. {reason}", with " From quote {number}."
  *  after it on an order locked on a quote. */
-export function RateLockedTag({ lock }: { lock: SORateLock }) {
+export function RateLockedTag({ lock, lead }: { lock: SORateLock; lead?: string }) {
   return (
     <Tooltip delayDuration={200}>
       <TooltipTrigger asChild>
@@ -188,6 +186,7 @@ export function RateLockedTag({ lock }: { lock: SORateLock }) {
         </span>
       </TooltipTrigger>
       <TooltipContent side="top" className="max-w-[260px] text-[11px]">
+        {lead && <span className="block mb-1">{lead}</span>}
         {rateLockSentence(lock)}
       </TooltipContent>
     </Tooltip>
@@ -392,10 +391,14 @@ export function SOCurrencySummary({ so, total, onViewConfig }: { so: SalesOrder;
 
 /* ── Currency Configuration ────────────────────────────────────────── */
 
-function Section({ label, children }: { label: string; children: React.ReactNode }) {
+function Section({ label, tip, children }: { label: string; tip?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section className="space-y-1.5">
-      <p className="text-[12px] text-slate-700" style={{ fontWeight: 600 }}>{label}</p>
+      <p className="flex items-center gap-1.5 text-[12px] text-slate-700" style={{ fontWeight: 600 }}>
+        {label}
+        {/* The section's copy in a tooltip (11 Dec 2026). */}
+        {tip && <InfoTip>{tip}</InfoTip>}
+      </p>
       {children}
     </section>
   );
@@ -435,103 +438,195 @@ export function rateAsOfLine(type: RateType, date: string, effectiveDate?: strin
   return `Effective from ${formatRateDate(effectiveDate ?? date)}`;
 }
 
-function RateCard({ from, to, rate, type, entered = false, source, day }: { from: string; to?: string; rate: number; type: RateType; entered?: boolean; source: string; day: string }) {
+/** The rate card (11 Dec 2026, as Purchase Orders has it): the rate type
+ *  once, here, with a "Locked" tag once the rate is locked; the rate, one way
+ *  only; the order total in the base currency under it, its estimate note in
+ *  a tooltip; then the source and the date on one line. */
+function RateCard({
+  from,
+  to,
+  rate,
+  type,
+  entered = false,
+  source,
+  day,
+  baseTotal,
+  lock,
+}: {
+  from: string;
+  to?: string;
+  rate: number;
+  type: RateType;
+  entered?: boolean;
+  source?: string | null;
+  day?: string | null;
+  baseTotal?: { amount: number; approx: boolean } | null;
+  lock?: SORateLock | null;
+}) {
+  const parts = [source, day].filter(Boolean) as string[];
   return (
     <div className="rounded-lg border border-slate-200 bg-white px-3 py-2.5">
       <div className="flex items-center gap-1.5 text-[11px]">
         <span className="inline-block w-1.5 h-1.5 rounded-full" style={{ backgroundColor: entered ? "#475569" : RATE_HEX[type] }} />
-        <span style={{ color: entered ? "#475569" : RATE_HEX[type], fontWeight: 600 }}>{rateLabel(type, entered)}</span>
-        <span className="text-slate-500">· {linkProvider(source)}</span>
-      </div>
-      <div className="mt-1.5 text-[12px] text-slate-700 tabular-nums leading-5" style={{ fontWeight: 500 }}>
-        {to ? (
-          /* A pair of two currencies (USD to CAD, 1 Dec 2026): "1 USD = C$1.3935", the other way under it. */
-          <>
-            <div>1 {from} = {moneyPrefix(to)}{formatRate(rate)}</div>
-            <div className="text-slate-500" style={{ fontWeight: 400 }}>1 {to} = {moneyPrefix(from)}{formatRate(1 / rate)}</div>
-          </>
-        ) : (
-          <>
-            <div>1 {from} = {formatRate(rate)} {BASE_CURRENCY}</div>
-            <div className="text-slate-500" style={{ fontWeight: 400 }}>1 {BASE_CURRENCY} = {formatRate(1 / rate)} {from}</div>
-          </>
+        {/* A typed rate is a "Custom rate" (11 Dec 2026). */}
+        <span style={{ color: entered ? "#475569" : RATE_HEX[type], fontWeight: 600 }}>{entered ? "Custom rate" : RATE_TYPE_LABEL[type]}</span>
+        {lock && (
+          <span className="ml-auto inline-flex">
+            <LockedTag lock={lock} />
+          </span>
         )}
       </div>
-      {/* rateAsOfLine: "Read on Nov 09, 2026" or "Effective from
-          May 01, 2026". The rate itself never locks
-          (25 Nov 2026); only the configuration does, once the order is
-          confirmed. */}
-      <div className="mt-1.5 text-[10.5px] text-slate-400 tabular-nums">{day}</div>
+      <div className="mt-1.5 text-[12px] text-slate-700 tabular-nums leading-5" style={{ fontWeight: 500 }}>
+        {to ? <>1 {from} = {moneyPrefix(to)}{formatRate(rate)}</> : <>1 {from} = {formatRate(rate)} {BASE_CURRENCY}</>}
+      </div>
+      {baseTotal && (
+        <div className="text-[12px] text-slate-500 tabular-nums leading-5">
+          Order total in {BASE_CURRENCY}:{" "}
+          <span className="text-slate-700" style={{ fontWeight: 500 }}>
+            {baseTotal.approx ? "≈ " : ""}
+            {formatMoney(baseTotal.amount, BASE_CURRENCY)}
+          </span>
+          {/* Unless the rate is locked, it is an estimate: said on hover (11 Dec 2026). */}
+          {baseTotal.approx && (
+            <span className="inline-flex align-middle ml-1.5">
+              <InfoTip label="About this estimate">This rate is an estimate, so the order total in {BASE_CURRENCY} may change.</InfoTip>
+            </span>
+          )}
+        </div>
+      )}
+      {parts.length > 0 && (
+        <div className="mt-1.5 text-[10.5px] text-slate-400 tabular-nums">
+          {parts.map((part, i) => (
+            <React.Fragment key={i}>
+              {i > 0 && " · "}
+              {part === source ? linkProvider(part) : part}
+            </React.Fragment>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
-/* ── Change rate (Mahad, 2 Dec 2026, as Purchase Orders has it) ── */
-type RateChoice = "company" | "other" | "entered";
+/** "Locked", green, inside the rate card; who, when and why on hover. */
+function LockedTag({ lock }: { lock: SORateLock }) {
+  return (
+    <Tooltip delayDuration={200}>
+      <TooltipTrigger asChild>
+        <span
+          className="cursor-help inline-flex shrink-0 items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] whitespace-nowrap"
+          style={{ color: "#047857", backgroundColor: "#ECFDF5", borderColor: "#A7F3D0", fontWeight: 600 }}
+        >
+          <Lock className="w-2.5 h-2.5" />
+          Locked
+        </span>
+      </TooltipTrigger>
+      <TooltipContent side="top" className="max-w-[260px] text-[11px]">
+        {rateLockSentence(lock)}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
 
-function ChangeRateMenu({
+/* ── Change rate (Mahad, 2 Dec 2026; radio buttons and Mahreen's copy,
+ * 11 Dec 2026, as Purchase Orders has it) ── */
+type RateChoice = RateType | "entered";
+
+/** The Rate change tooltip (Mahreen, 11 Dec 2026), word for word: by the
+ *  Change rate label, always in view, and on the Rate change card. */
+const RATE_CHANGE_TIP = (
+  <>
+    <span className="block">Use a corporate rate or enter your own. Applies to this sales order only.</span>
+    <span className="block mt-1">IFRS and US GAAP require the exchange rate on the transaction date. Change it only to reflect the rate actually applied.</span>
+  </>
+);
+
+/** Change rate as radio buttons: Daily market rate, Corporate rate and
+ *  Custom rate side by side, each with its subtext and hover; the one in
+ *  use is picked. Off while the rate is locked, saying why on hover. */
+function ChangeRateRadios({
   currency,
   rateDate,
   choice,
   onPick,
+  disabled,
 }: {
   currency: string;
   rateDate: string;
   choice: RateChoice;
   onPick: (c: RateChoice) => void;
+  disabled?: boolean;
 }) {
-  const [open, setOpen] = React.useState(false);
-  const company = docRateQuote(currency, rateDate, COMPANY_RATE_TYPE);
-  const other = docRateQuote(currency, rateDate, OTHER_RATE_TYPE);
-  const options: { id: RateChoice; label: string; rate: number | null; disabled?: boolean }[] = [
-    { id: "company", label: RATE_TYPE_LABEL[COMPANY_RATE_TYPE], rate: company.rate },
-    { id: "other", label: RATE_TYPE_LABEL[OTHER_RATE_TYPE], rate: other.rate, disabled: other.rate == null },
-    { id: "entered", label: "Enter rate", rate: null },
+  const mid = docRateQuote(currency, rateDate, "mid");
+  const corporate = docRateQuote(currency, rateDate, "corporate");
+  // The daily market rate with the day it was read, the corporate rate with
+  // the month it's in effect for (Mahreen, 11 Dec 2026).
+  const midDay = rateDate.slice(0, 10) > RATES_READ_ON ? RATES_READ_ON : rateDate;
+  const corpMonth = new Date(`${(corporate.effectiveDate ?? corporate.date).slice(0, 10)}T00:00:00`).toLocaleDateString("en-US", { month: "long", year: "numeric" });
+  const options: { id: RateChoice; label: string; sub: string; tip: string; disabled?: boolean }[] = [
+    {
+      id: "mid",
+      label: RATE_TYPE_LABEL.mid,
+      sub: mid.rate != null ? `${blockRateShort(currency, mid.rate, BASE_CURRENCY)} · ${formatRateDate(midDay)}` : "Not set",
+      tip: `The market rate for this date, from ${RATE_PROVIDER}. Updated once a day.`,
+    },
+    {
+      id: "corporate",
+      label: RATE_TYPE_LABEL.corporate,
+      sub: corporate.rate != null ? `${blockRateShort(currency, corporate.rate, BASE_CURRENCY)} · ${corpMonth}` : "Not set",
+      tip: "A rate your company sets for a period, such as a month.",
+      disabled: corporate.rate == null,
+    },
+    { id: "entered", label: "Custom rate", sub: "Enter the rate you were given", tip: "Use a rate agreed with the vendor or quoted by your bank." },
   ];
-  return (
-    <Popover modal open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          className="ml-auto inline-flex items-center gap-1 text-[11.5px] text-primary hover:underline underline-offset-2 cursor-pointer shrink-0"
-          style={{ fontWeight: 600 }}
-        >
-          Change rate
-          <ChevronDown className="w-3 h-3" />
-        </button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-[360px] p-1 rounded-lg z-[200]" style={{ fontFamily: FONT }}>
-        <div role="listbox" aria-label="Change rate">
-          {options.map((o) => {
-            const selected = o.id === choice;
-            return (
-              <button
-                key={o.id}
-                type="button"
-                role="option"
-                aria-selected={selected}
-                disabled={o.disabled}
-                onClick={() => {
-                  setOpen(false);
-                  onPick(o.id);
-                }}
-                className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-md text-left text-[12px] transition-colors ${
-                  o.disabled ? "opacity-50 cursor-not-allowed" : selected ? "bg-primary/[0.06] text-primary cursor-pointer" : "hover:bg-slate-50 text-foreground cursor-pointer"
-                }`}
-              >
-                <span className="flex-1 min-w-0 truncate" style={{ fontWeight: selected ? 600 : 500 }}>{o.label}</span>
-                {o.id !== "entered" && (
-                  <span className="shrink-0 text-[11px] text-slate-500 tabular-nums">
-                    {o.rate != null ? blockRateShort(currency, o.rate, BASE_CURRENCY) : "Not set"}
+  const group = (
+    <div role="radiogroup" aria-label="Change rate" aria-disabled={disabled || undefined} className="grid grid-cols-3 gap-2">
+      {options.map((o) => {
+        const selected = o.id === choice;
+        const off = disabled || o.disabled;
+        return (
+          <Tooltip key={o.id} delayDuration={300}>
+            <TooltipTrigger asChild>
+              <span className="flex">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  disabled={off}
+                  onClick={() => !selected && onPick(o.id)}
+                  className={`w-full flex items-start gap-2 rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                    selected ? "border-primary bg-primary/[0.04] ring-1 ring-primary/20" : "border-slate-200 bg-white"
+                  } ${off ? "opacity-60 cursor-not-allowed" : selected ? "cursor-default" : "cursor-pointer hover:border-primary/45 hover:bg-slate-50/60"}`}
+                >
+                  <span
+                    className={`mt-0.5 w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 ${selected ? "border-primary" : "border-slate-300 bg-white"}`}
+                    aria-hidden
+                  >
+                    {selected && <span className="w-1.5 h-1.5 rounded-full bg-primary" />}
                   </span>
-                )}
-                {selected && <Check className="w-3.5 h-3.5 shrink-0" />}
-              </button>
-            );
-          })}
-        </div>
-      </PopoverContent>
-    </Popover>
+                  <span className="min-w-0">
+                    <span className={`block text-[12px] leading-tight truncate ${selected ? "text-primary" : "text-slate-700"}`} style={{ fontWeight: 600 }}>
+                      {o.label}
+                    </span>
+                    <span className="block text-[10.5px] text-slate-500 mt-0.5 tabular-nums truncate">{o.sub}</span>
+                  </span>
+                </button>
+              </span>
+            </TooltipTrigger>
+            <TooltipContent side="top" className="max-w-[240px] text-[11px] leading-snug z-[300]">{o.tip}</TooltipContent>
+          </Tooltip>
+        );
+      })}
+    </div>
+  );
+  if (!disabled) return group;
+  return (
+    <Tooltip delayDuration={150}>
+      <TooltipTrigger asChild>
+        <div tabIndex={0} className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20">{group}</div>
+      </TooltipTrigger>
+      <TooltipContent side="top" className="max-w-[260px] text-[11px]">The rate is locked. Unlock it to change the rate or currency.</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -588,6 +683,10 @@ export function SOCurrencyConfigDialog({
   const [reason, setReason] = React.useState("");
   const [attachments, setAttachments] = React.useState<RateAttachment[]>([]);
   const [confirming, setConfirming] = React.useState(false);
+  // Change rate's and Lock rate's details as an accordion (11 Dec 2026):
+  // one open at a time, the one just turned on opening.
+  const [openDetails, setOpenDetails] = React.useState<"change" | "lock" | null>(null);
+  const toggleDetails = (which: "change" | "lock") => setOpenDetails((cur) => (cur === which ? null : which));
 
   React.useEffect(() => {
     if (!open) return;
@@ -603,6 +702,7 @@ export function SOCurrencyConfigDialog({
     setLockError(false);
     setLockReason("");
     setLockFiles([]);
+    setOpenDetails(null);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const corpQuote = docRateQuote(currency, fx.rateDate, "corporate");
@@ -648,12 +748,15 @@ export function SOCurrencyConfigDialog({
   // a change for this order, which needs a reason and warns past the limit.
   const rateDirty = rateChanged && sameCurrency && !cross;
   const changedDraft = rateDirty ? entered || type !== COMPANY_RATE_TYPE : !!so.rateChange;
-  const needsReason = rateDirty && changedDraft;
+  // The reason only when the company's settings require one (11 Dec 2026);
+  // the optional proof shows for any change.
+  const changing = rateDirty && changedDraft;
+  const needsReason = changing && COMPANY_RATE_CHANGE_REASON_REQUIRED;
   const variance = foreign && changedDraft && midQuote.rate ? ((rate - midQuote.rate) / midQuote.rate) * 100 : null;
   /* Warn at 5%, can't be saved past 10% (3 Dec 2026, as POs; it warned past 2%). */
   const pastLimit = variance != null && Math.abs(variance) >= RATE_WARN_PCT - 1e-9;
   const pastBlock = rateDirty && variance != null && Math.abs(variance) > RATE_BLOCK_PCT + 1e-9;
-  const choice: RateChoice = entered ? "entered" : type === COMPANY_RATE_TYPE ? "company" : "other";
+  const choice: RateChoice = entered ? "entered" : type;
   const pickChoice = (c: RateChoice) => {
     if (c === "entered") {
       setEntered(true);
@@ -662,12 +765,14 @@ export function SOCurrencyConfigDialog({
     }
     setEntered(false);
     setRateText(null);
-    setType(c === "company" ? COMPANY_RATE_TYPE : OTHER_RATE_TYPE);
+    setType(c);
   };
   /* Never disabled by what else is picked here (Mahreen, 7 Dec 2026): a
      currency, account or rate change saves with it, and the lock then holds
      the new rate. Only a posted invoice ends it. */
-  const lockEditable = foreign && lockOpen;
+  // Only when the company has turned on rate locking (11 Dec 2026).
+  const lockShown = foreign && COMPANY_RATE_LOCKING_ENABLED;
+  const lockEditable = lockShown && lockOpen;
   const lockDirty = lockEditable && lockOn !== savedLocked;
   const canSave =
     (dirty || lockDirty) &&
@@ -677,7 +782,19 @@ export function SOCurrencyConfigDialog({
   const lockReasonMissing = lockDirty && lockOn && lockReason.trim() === "";
   /* "Enter a reason." shows only after Save is tried. */
   const lockReasonShown = lockError && lockReasonMissing;
-  const lockReasonId = React.useId();
+  const lockId = React.useId();
+  // Locking (not yet saved) or unlocking, for the accordion.
+  const lockDrafting = lockShown && lockOn && !savedLocked;
+  const wasChanging = React.useRef(false);
+  const wasDrafting = React.useRef(false);
+  React.useEffect(() => {
+    if (changing && !wasChanging.current) setOpenDetails("change");
+    wasChanging.current = changing;
+  }, [changing]);
+  React.useEffect(() => {
+    if (lockDrafting && !wasDrafting.current) setOpenDetails("lock");
+    wasDrafting.current = lockDrafting;
+  }, [lockDrafting]);
   /* The lock as it will be saved: who, when and why; unchanged when left out. */
   const nextLock = (): SORateLock | undefined =>
     lockDirty
@@ -703,6 +820,7 @@ export function SOCurrencyConfigDialog({
     if (!canSave) return;
     if (lockReasonMissing) {
       setLockError(true);
+      setOpenDetails("lock");
       return;
     }
     const rateLock = nextLock();
@@ -788,14 +906,23 @@ export function SOCurrencyConfigDialog({
                       : "This order is confirmed, so its currency configuration can't be changed."
                     : readOnly
                       ? "This order can't be changed now, so its currency configuration is read-only."
-                      : "For this order only. The customer's currency stays the same."}
+                      : "Changes here apply to this sales order only."}
                 </DialogDescription>
               </div>
             </div>
           </div>
 
           <div className="px-5 py-4 space-y-4 max-h-[70vh] overflow-y-auto" style={{ backgroundColor: "#FAFBFC" }}>
-            <Section label="Customer pays">
+            <Section
+              label="Customer pays"
+              tip={
+                fromQuote
+                  ? `From quote ${fromQuote}. The currency carries over from the quote and doesn't change.`
+                  : currency === customerDefault
+                    ? "Defaults to the customer's currency."
+                    : `Changed from ${customerDefault}, the customer's currency. Every line converts at the order date's rate.`
+              }
+            >
               <AmountRow
                 text={formatMoney(customerTotal, currency)}
                 picker={
@@ -809,13 +936,6 @@ export function SOCurrencyConfigDialog({
                   />
                 }
               />
-              <p className="text-[11px] text-slate-500 leading-relaxed">
-                {fromQuote
-                  ? `From quote ${fromQuote}. The currency carries over from the quote and doesn't change.`
-                  : currency === customerDefault
-                    ? "Defaults to the customer's currency."
-                    : `Changed from ${customerDefault}, the customer's currency. Every line converts at the order date's rate.`}
-              </p>
             </Section>
 
             <Section label="You receive in">
@@ -848,31 +968,23 @@ export function SOCurrencyConfigDialog({
                 <div className="flex items-center gap-2">
                   <p className="text-[12px] text-slate-700" style={{ fontWeight: 600 }}>Exchange rate</p>
                   {!cross && changedDraft && <ChangedRateTag tip={!rateDirty && so.rateChange ? changeTip(so.rateChange) : undefined} />}
-                  {!cross ? (
-                    /* Change rate, only for a role with the permission (2 Dec
-                       2026); everyone else sees the rate type. */
-                    !readOnly && canChangeRate && sameCurrency && !rateHeld ? (
-                      <ChangeRateMenu currency={currency} rateDate={fx.rateDate} choice={choice} onPick={pickChoice} />
-                    ) : (
-                      <span className="ml-auto"><RateTypeChip type={type} entered={entered} /></span>
-                    )
-                  ) : readOnly || rateHeld ? (
-                    <span className="ml-auto"><RateTypeChip type={type} /></span>
-                  ) : (
+                  {/* The rate type shows once, in the card (11 Dec 2026); for a
+                      third currency's account the type is picked here. */}
+                  {cross && !readOnly && !rateHeld && (
                     <RateTypeToggle
                       value={type}
                       onChange={(t) => {
                         setType(t);
                         setRateText(null);
                       }}
-                      corporateAvailable={cross ? crossCorporate : corpQuote.rate != null}
+                      corporateAvailable={crossCorporate}
                     />
                   )}
-                  {/* Compare rates beside the choice, the same as on POs
-                      (review of 1 Dec 2026, point 7), in place of the rate
-                      hover: both of today's rates side by side and the
-                      difference. Nothing for the base currency. */}
-                  <CompareRatesLink currency={cross ? cross.from : currency} to={cross ? cross.to : undefined} selected={type} />
+                  {/* Compare rates, the same as on POs (review of 1 Dec 2026,
+                      point 7). Nothing for the base currency. */}
+                  <span className="ml-auto inline-flex">
+                    <CompareRatesLink currency={cross ? cross.from : currency} to={cross ? cross.to : undefined} selected={type} />
+                  </span>
                 </div>
                 {/* Corporate rates are set only in Currency & Exchange Rates (1 Dec
                     2026). A rate typed with Change rate (2 Dec 2026) is this order's
@@ -885,7 +997,7 @@ export function SOCurrencyConfigDialog({
                     to={cross.to}
                     rate={cross.shown}
                     type={type}
-                    source={type === "mid" ? RATE_PROVIDER : "set by your company"}
+                    source={type === "mid" ? RATE_PROVIDER : "Set by your company"}
                     day={type === "mid" ? `Read on ${formatRateDate(localTodayIso())}` : "From today's corporate rates, or the daily market rate where none is set"}
                   />
                 ) : (
@@ -895,18 +1007,31 @@ export function SOCurrencyConfigDialog({
                   rate={rate}
                   type={type}
                   entered={entered}
-                  day={rateDay}
+                  day={!rateEdited && type === "corporate" && corpQuote.rate == null ? null : rateDay}
                   source={
                     rateEdited
-                      ? "Entered on this order"
+                      ? null
                       : type === "mid"
                         ? RATE_PROVIDER
                         : corpQuote.rate != null
-                          ? corpQuote.source.replace(/^Set by/, "set by")
+                          ? corpQuote.source
                           : `No corporate rate set for ${currency}. Finance sets one in Currency & Exchange Rates.`
                   }
+                  baseTotal={{ amount: toBase(customerTotal, rate), approx: !rateHeld }}
+                  lock={rateHeld ? so.rateLock : null}
                 />
-                {entered && !readOnly && canChangeRate && (
+                {/* Change rate as radio buttons (11 Dec 2026), only for a role
+                    with the permission (2 Dec 2026); off while the rate is locked. */}
+                {!readOnly && canChangeRate && sameCurrency && (
+                  <div className="space-y-1.5 pt-1">
+                    <span className="flex items-center gap-1.5 text-[12px] text-slate-600" style={{ fontWeight: 500 }}>
+                      Change rate
+                      <InfoTip label="About changing the rate">{RATE_CHANGE_TIP}</InfoTip>
+                    </span>
+                    <ChangeRateRadios currency={currency} rateDate={fx.rateDate} choice={choice} onPick={pickChoice} disabled={rateHeld} />
+                  </div>
+                )}
+                {entered && !readOnly && !rateHeld && canChangeRate && (
                   <label className="flex items-center gap-2 text-[12px] text-slate-600">
                     <span className="shrink-0 tabular-nums">1 {currency} = {moneyPrefix(BASE_CURRENCY)}</span>
                     <input
@@ -918,122 +1043,113 @@ export function SOCurrencyConfigDialog({
                     />
                   </label>
                 )}
-                {pastLimit && variance != null && (
-                  <p className={`flex items-start gap-1.5 text-[11px] leading-relaxed ${pastBlock ? "text-red-700" : "text-amber-800"}`}>
-                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
-                    <span>
-                      This rate is {Math.abs(variance).toFixed(2)}% {variance > 0 ? "higher" : "lower"} than the daily market rate for {formatRateDate(fx.rateDate)}.
-                      {pastBlock && ` A rate more than ${RATE_BLOCK_PCT}% from the daily market rate can't be used.`}
-                    </span>
-                  </p>
+                {/* More than 10% away: Save is disabled (3 Dec 2026). Always in
+                    view, as it says why Save is off (Mahreen's copy, 11 Dec 2026). */}
+                {pastBlock && variance != null && (
+                  <Notice
+                    tone="red"
+                    role="alert"
+                    title={`This rate is ${Math.abs(variance).toFixed(1)}% ${variance > 0 ? "higher" : "lower"} than the daily market rate, over your company’s ${RATE_BLOCK_PCT}% limit.`}
+                  >
+                    Enter a rate within the limit to save.
+                  </Notice>
                 )}
-                {needsReason && (
-                  <label className="block">
-                    <span className="block text-[11px] text-slate-600 mb-1" style={{ fontWeight: 600 }}>
-                      Reason <span className="text-red-500">*</span>
-                    </span>
-                    <textarea
-                      value={reason}
-                      onChange={(e) => setReason(e.target.value)}
+                {/* The warning, reason and documents in an accordion card, as the
+                    Partners qualified-vendor cards (11 Dec 2026). */}
+                {changing && (
+                  <AccordionCard
+                    id={`so-change-rate-${so.id}`}
+                    icon={ArrowLeftRight}
+                    tone="blue"
+                    title="Rate change"
+                    summary={RATE_CHANGE_TIP}
+                    chip={attachments.length ? { text: `${attachments.length} attachment${attachments.length === 1 ? "" : "s"}`, tone: "slate" } : null}
+                    open={openDetails === "change"}
+                    onToggle={() => toggleDetails("change")}
+                  >
+                    {pastLimit && !pastBlock && variance != null && (
+                      <Notice title={`This rate is ${Math.abs(variance).toFixed(1)}% ${variance > 0 ? "higher" : "lower"} than the daily market rate.`}>
+                        Check it before you save.
+                      </Notice>
+                    )}
+                    {/* Optional proof, as Partners attaches files (2 Dec 2026). */}
+                    <ReasonAndDocs
+                      id={`so-change-rate-${so.id}`}
+                      reason={reason}
+                      onReasonChange={needsReason ? setReason : undefined}
                       placeholder="Enter a reason..."
-                      rows={2}
-                      className="w-full px-2.5 py-1.5 rounded-md border border-border bg-white text-[12px] outline-none resize-none focus:border-primary focus:ring-1 focus:ring-primary/20"
+                      files={attachments}
+                      onFilesChange={setAttachments}
                     />
-                  </label>
+                  </AccordionCard>
                 )}
-                {/* Switched to the other rate type or a rate typed: optional
-                    proof, as Partners attaches files (2 Dec 2026). */}
-                {needsReason && <RateAttachments files={attachments} onChange={setAttachments} />}
                 </>
                 )}
               </section>
             )}
 
-            {/* Rate lock (3 Dec 2026; Mahreen's copy 7 Dec 2026; polish of
-                7 Dec 2026, round 2): a "Lock rate" checkbox. Unticked: the
-                not-locked line. Ticking: the amber warning, which rate gets
-                locked, and a Reason ("Enter a reason." only after Save is
-                tried). Locked: a summary of the rate and who locked it, then
-                the locked line. Unticking a locked rate needs no reason: an
-                amber line says what unlocking does. Changeable until the
-                first invoice posts; read-only after, with the summary. No
-                "Rate locked" tag beside the title here: the checkbox and the
-                summary say it. */}
-            {foreign && (
+            {/* Rate lock (3 Dec 2026; Mahreen's copy 7 Dec 2026): one
+                accordion card, the checkbox in its header, its copy in the
+                title's tooltip (11 Dec 2026). Ticking asks for a reason and
+                optional documents; a saved lock shows who, when and why.
+                Changeable until the first invoice posts, read-only after. */}
+            {lockShown && (
               <section className="space-y-1.5">
                 <p className="text-[12px] text-slate-700" style={{ fontWeight: 600 }}>Rate lock</p>
-                <label
-                  className={`inline-flex items-center gap-2 text-[12px] text-slate-700 ${lockEditable ? "cursor-pointer" : "opacity-60 cursor-not-allowed"}`}
-                  style={{ fontWeight: 500 }}
+                <AccordionCard
+                  id={`so-rate-lock-${so.id}`}
+                  icon={!lockOn && savedLocked ? LockOpen : Lock}
+                  tone="emerald"
+                  lead={
+                    <Checkbox
+                      id={lockId}
+                      checked={lockOn}
+                      disabled={!lockEditable}
+                      onCheckedChange={(v) => {
+                        setLockOn(v === true);
+                        setLockReason("");
+                        setLockFiles([]);
+                        setLockError(false);
+                      }}
+                      aria-label={LOCK_RATE_LABEL}
+                    />
+                  }
+                  labelFor={lockEditable ? lockId : undefined}
+                  title={LOCK_RATE_LABEL}
+                  summary={
+                    <>
+                      {/* Mahreen's copy, 11 Dec 2026, word for word. */}
+                      <span className="block">{LOCK_TIP_LINES[0]}</span>
+                      <span className="block mt-1">{LOCK_TIP_LINES[1]}</span>
+                      {postedInvoice && (
+                        <span className="block mt-1">
+                          {savedLocked ? "The rate is locked." : "The rate isn't locked."} Invoice {postedInvoice.number} has posted, so the rate lock can't change now.
+                        </span>
+                      )}
+                    </>
+                  }
+                  chip={savedLocked && lockOn ? { text: "Locked", tone: "emerald" } : savedLocked && !lockOn ? { text: "Unlocking", tone: "amber" } : null}
+                  open={(lockDrafting || (savedLocked && lockOn && !!so.rateLock)) && openDetails === "lock"}
+                  onToggle={lockDrafting || (savedLocked && lockOn && !!so.rateLock) ? () => toggleDetails("lock") : undefined}
                 >
-                  <input
-                    type="checkbox"
-                    checked={lockOn}
-                    disabled={!lockEditable}
-                    onChange={(e) => {
-                      setLockOn(e.target.checked);
-                      setLockReason("");
-                      setLockFiles([]);
-                      setLockError(false);
-                    }}
-                    className={`w-3.5 h-3.5 accent-primary ${lockEditable ? "cursor-pointer" : "cursor-not-allowed"}`}
-                  />
-                  {LOCK_RATE_LABEL}
-                </label>
-                {savedLocked && so.rateLock && (lockOn || !lockEditable) && (
-                  <RateLockSummary lock={so.rateLock} rateText={lockRateText(fx.currency, fx.rate)} rateName={rateLabel(fx.rateType, savedEntered)} />
-                )}
-                {postedInvoice ? (
-                  <p className="text-[11px] text-slate-500 leading-relaxed">
-                    {savedLocked ? "The rate is locked." : "The rate isn't locked."} Invoice {postedInvoice.number} has posted, so the rate lock can't change now.
-                  </p>
-                ) : (
-                  <>
-                    {!lockOn && !savedLocked && <p className="text-[11px] text-slate-500 leading-relaxed">{LOCK_NOT_LOCKED_HELP}</p>}
-                    {!lockOn && savedLocked && (
-                      <p className="flex items-start gap-1.5 text-[11px] text-amber-800 leading-relaxed">
-                        <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
-                        {LOCK_UNLOCKING}
-                      </p>
-                    )}
-                    {rateHeld && <p className="text-[11px] text-slate-500 leading-relaxed">{LOCK_LOCKED_HELP}</p>}
-                    {lockOn && !savedLocked && (
-                      <>
-                        <p className="flex items-start gap-1.5 text-[11px] text-amber-800 leading-relaxed">
-                          <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
-                          {LOCK_WARNING}
-                        </p>
-                        <p className="text-[11px] text-slate-500 leading-relaxed tabular-nums">
-                          {lockWhichRate(currency, rate, rateLabel(type, entered), fx.rateDate)}
-                        </p>
-                        <div>
-                          <label htmlFor={lockReasonId} className="block text-[11px] text-slate-600 mb-1" style={{ fontWeight: 600 }}>
-                            Reason <span className="text-red-500">*</span>
-                          </label>
-                          <textarea
-                            id={lockReasonId}
-                            value={lockReason}
-                            onChange={(e) => {
-                              setLockReason(e.target.value);
-                              if (e.target.value.trim()) setLockError(false);
-                            }}
-                            placeholder={LOCK_REASON_PLACEHOLDER}
-                            rows={2}
-                            aria-invalid={lockReasonShown || undefined}
-                            aria-describedby={lockReasonShown ? `${lockReasonId}-error` : undefined}
-                            className={`w-full px-2.5 py-1.5 rounded-md border bg-white text-[12px] outline-none resize-none focus:ring-1 ${
-                              lockReasonShown ? "border-red-400 focus:border-red-500 focus:ring-red-200" : "border-border focus:border-primary focus:ring-primary/20"
-                            }`}
-                          />
-                          {lockReasonShown && (
-                            <p id={`${lockReasonId}-error`} className="mt-1 text-[11px] text-red-600">{LOCK_REASON_MISSING}</p>
-                          )}
-                        </div>
-                        <RateAttachments files={lockFiles} onChange={setLockFiles} />
-                      </>
-                    )}
-                  </>
-                )}
+                  {lockDrafting && (
+                    <ReasonAndDocs
+                      id={lockId}
+                      reason={lockReason}
+                      onReasonChange={(v) => {
+                        setLockReason(v);
+                        if (v.trim()) setLockError(false);
+                      }}
+                      placeholder={LOCK_REASON_PLACEHOLDER}
+                      error={lockReasonShown}
+                      files={lockFiles}
+                      onFilesChange={setLockFiles}
+                    />
+                  )}
+                  {savedLocked && lockOn && so.rateLock && (
+                    <RateLockSummary lock={so.rateLock} rateText={lockRateText(fx.currency, fx.rate)} rateName={rateLabel(fx.rateType, savedEntered)} />
+                  )}
+                </AccordionCard>
               </section>
             )}
           </div>

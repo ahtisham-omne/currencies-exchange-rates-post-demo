@@ -809,13 +809,15 @@ export const mockVendors: Vendor[] = Array.from({ length: 40 }, (_, index) => {
   // You pay in: base on every PO, except one GBP PO that pays from a GBP
   // account, so an invoice from it defaults to that account (Ultra Corp's
   // first open PO).
-  // A PO with its rate locked (3 Dec 2026): Acme Corp's PO 1002, partly
-  // received, so a bill made from it takes the PO's rate, read-only,
-  // "Locked on PO-1002".
+  // A PO with its rate locked (3 Dec 2026; the first PO since 11 Dec 2026):
+  // Acme Corp's PO 1004, the first PO with receivings to bill in the
+  // picker (newest first), so a bill made from it takes the PO's rate,
+  // read-only, tagged "Rate locked". The next one, PO 1003, isn't locked, so
+  // a bill from it takes the rate on its own date as usual.
   if (vendorName === 'Acme Corp') {
     pos = pos.map((po) =>
-      po.poNumber === '1002'
-        ? { ...po, poRateLock: { by: 'Ahtisham Ahmad', at: `${po.poDate}T11:20:00.000Z`, reason: 'Rate agreed with Acme Corp for this order in the supply contract.' } }
+      po.poNumber === '1004'
+        ? { ...po, poRateLock: { by: 'Ahtisham Ahmad', at: `${po.poDate}T11:20:00.000Z`, reason: 'Rate fixed in vendor contract' } }
         : po,
     );
   }

@@ -32,6 +32,12 @@ export const OTHER_RATE_TYPE: RateType = COMPANY_RATE_TYPE === "mid" ? "corporat
 export const RATE_WARN_PCT = 5;
 export const RATE_BLOCK_PCT = 10;
 
+/** Company settings (11 Dec 2026), as Purchase Orders has them: whether the
+ *  company has turned on rate locking (Lock rate shows only then), and
+ *  whether a changed rate needs a reason (the Reason field shows only then). */
+export const COMPANY_RATE_LOCKING_ENABLED = true;
+export const COMPANY_RATE_CHANGE_REASON_REQUIRED = true;
+
 /** The signed-in user, as the header shows them. */
 export const SO_ACTOR = "Ahtisham Ahmad";
 

@@ -61,7 +61,9 @@ describe("A bill from a PO with a locked rate takes the PO's rate", () => {
   });
   it('seeds a locked PO and a bill from one', () => {
     const acme = mockVendors.find((v) => v.vendorName === 'Acme Corp')!;
-    expect(acme.purchaseOrders.find((p) => p.poNumber === '1002')?.poRateLock?.reason).toBeTruthy();
+    // The first PO to bill locked, the second not (11 Dec 2026).
+    expect(acme.purchaseOrders.find((p) => p.poNumber === '1004')?.poRateLock?.reason).toBeTruthy();
+    expect(acme.purchaseOrders.find((p) => p.poNumber === '1003')?.poRateLock).toBeUndefined();
     const bill = mockInvoices.find((i) => i.invoiceNumber === 'INV-000222')!;
     expect(bill.poRateLock?.poNumber).toBe('PO-9106');
     expect(bill.exchangeRate).toBe(bill.poRateLock?.rate);

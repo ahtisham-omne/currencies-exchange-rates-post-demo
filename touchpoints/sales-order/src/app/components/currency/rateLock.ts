@@ -59,7 +59,13 @@ export function rateLockSentence(lock: SORateLock): string {
  * Currency configuration. */
 export const LOCK_RATE_LABEL = "Lock rate";
 export const LOCK_NOT_LOCKED_HELP = "Customer invoices use the rate on their own date.";
-export const LOCK_WARNING = "Use only when the customer contract fixes the rate. This doesn't follow IFRS or US GAAP.";
+/* No "Use only when the customer contract fixes the rate" warning box
+ * (11 Dec 2026): the Lock rate tooltip says it. Its copy (Mahreen, 11 Dec
+ * 2026), word for word. */
+export const LOCK_TIP_LINES = [
+  "Customer invoices on this sales order will use this rate.",
+  "IFRS and US GAAP use the rate on each document’s own date, so lock only when a fixed rate has been agreed.",
+] as const;
 export const LOCK_REASON_PLACEHOLDER = "Rate fixed in customer contract";
 export const LOCK_REASON_MISSING = "Enter a reason.";
 export const LOCK_LOCKED_HELP = "Customer invoices will use this rate. You can edit it until the first one posts.";

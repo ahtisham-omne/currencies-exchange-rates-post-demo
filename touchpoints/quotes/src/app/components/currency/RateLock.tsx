@@ -1,6 +1,7 @@
 import * as React from "react";
 import { useSyncExternalStore } from "react";
-import { AlertTriangle, Lock, LockOpen, Paperclip, Settings2 } from "lucide-react";
+import { AlertTriangle, ChevronDown, Info, Lock, LockOpen, Paperclip, Settings2 } from "lucide-react";
+import { Checkbox } from "@/app/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/app/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/app/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/app/components/ui/tooltip";
@@ -85,14 +86,14 @@ export function rateLockTip(lock: QuoteRateLock): string {
 }
 
 /** "Rate locked": the quote's rate is locked. Its hover says who, when and why. */
-export function RateLockedTag({ lock, size = "sm" }: { lock: QuoteRateLock; size?: "sm" | "xs" }) {
+export function RateLockedTag({ lock, size = "sm", label = "Rate locked" }: { lock: QuoteRateLock; size?: "sm" | "xs"; label?: string }) {
   const tag = (
     <span
       className={`inline-flex items-center gap-1 rounded border whitespace-nowrap ${size === "xs" ? "px-1 py-px text-[9.5px]" : "px-1.5 py-0.5 text-[10px]"}`}
       style={{ color: "#047857", backgroundColor: "#ECFDF5", borderColor: "#A7F3D0", fontWeight: 600 }}
     >
       <Lock className={size === "xs" ? "w-2.5 h-2.5" : "w-3 h-3"} />
-      Rate locked
+      {label}
     </span>
   );
   return (
@@ -142,11 +143,221 @@ export function RateLockLearnMore({ contentClassName = "z-[200]" }: { contentCla
   );
 }
 
+/* ── Shared pieces, as Purchase Orders has them (11 Dec 2026) ── */
+
+const FONT = "Inter, system-ui, sans-serif";
+
+/** A notice box (11 Dec 2026): the modules' amber (or red) notice, with an
+ *  icon, a title and an optional line under it. */
+export function Notice({ tone = "amber", title, children, role }: { tone?: "amber" | "red"; title: React.ReactNode; children?: React.ReactNode; role?: "alert" }) {
+  const t =
+    tone === "red"
+      ? { box: "border-red-200 bg-red-50", icon: "text-red-600", title: "text-red-900", body: "text-red-800" }
+      : { box: "border-amber-200 bg-amber-50", icon: "text-amber-600", title: "text-amber-900", body: "text-amber-800" };
+  return (
+    <div className={`rounded-xl border ${t.box} px-3.5 py-2.5 flex items-start gap-2.5`} role={role}>
+      <AlertTriangle className={`w-4 h-4 ${t.icon} shrink-0 mt-px`} aria-hidden />
+      <div className="min-w-0">
+        <p className={`text-[12px] ${t.title} leading-snug`} style={{ fontWeight: 600 }}>{title}</p>
+        {children && <p className={`text-[11.5px] ${t.body} mt-0.5 leading-snug`}>{children}</p>}
+      </div>
+    </div>
+  );
+}
+
+const TILE = {
+  blue: { tile: "bg-[#EFF6FF] border-blue-200", icon: "text-[#0A77FF]" },
+  emerald: { tile: "bg-emerald-50 border-emerald-200", icon: "text-emerald-700" },
+} as const;
+const CHIP = {
+  amber: "bg-amber-50 text-amber-800 border-amber-200",
+  emerald: "bg-emerald-50 text-emerald-800 border-emerald-200",
+  red: "bg-red-50 text-red-700 border-red-200",
+  slate: "bg-slate-50 text-slate-600 border-slate-200",
+} as const;
+export type AccordionChip = { text: string; tone: keyof typeof CHIP };
+
+/** An info icon whose tooltip holds a line of copy (11 Dec 2026). */
+export function InfoTip({ children, label = "More information" }: { children: React.ReactNode; label?: string }) {
+  return (
+    <Tooltip delayDuration={150}>
+      <TooltipTrigger asChild>
+        <span
+          role="img"
+          aria-label={label}
+          tabIndex={0}
+          onClick={(e) => e.stopPropagation()}
+          className="inline-flex items-center justify-center text-slate-400 hover:text-slate-600 cursor-help shrink-0 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20"
+        >
+          <Info className="w-3.5 h-3.5" />
+        </span>
+      </TooltipTrigger>
+      <TooltipContent side="top" className="max-w-[280px] text-[11px] leading-snug z-[13000]">
+        {children}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+/** An accordion card (11 Dec 2026), as the Partners qualified-vendor cards:
+ *  an icon tile, the title and a summary line, a status chip and a chevron;
+ *  the body slides open. `lead` (a checkbox) sits before the tile, outside
+ *  the toggle. Without `onToggle` the card has no body to open. */
+export function AccordionCard({
+  id,
+  icon: Icon,
+  tone,
+  title,
+  summary,
+  chip,
+  lead,
+  labelFor,
+  open = false,
+  onToggle,
+  children,
+}: {
+  id: string;
+  icon: React.ComponentType<{ className?: string }>;
+  tone: keyof typeof TILE;
+  title: React.ReactNode;
+  summary?: React.ReactNode;
+  chip?: AccordionChip | null;
+  lead?: React.ReactNode;
+  /** With no body to open, the title ticks this control (the lead's id). */
+  labelFor?: string;
+  open?: boolean;
+  onToggle?: () => void;
+  children?: React.ReactNode;
+}) {
+  const panelId = `${id}-panel`;
+  const head = (
+    <>
+      <span className={`inline-flex items-center justify-center w-8 h-8 rounded-lg border shrink-0 ${TILE[tone].tile}`}>
+        <Icon className={`w-3.5 h-3.5 ${TILE[tone].icon}`} />
+      </span>
+      <span className="min-w-0 flex-1 flex items-center gap-1.5">
+        <span className="text-[13px] text-foreground leading-tight" style={{ fontWeight: 600 }}>{title}</span>
+        {/* The card's copy in a tooltip (11 Dec 2026). */}
+        {summary && <InfoTip>{summary}</InfoTip>}
+      </span>
+      {chip && (
+        <span className={`inline-flex items-center px-1.5 py-px rounded-full border text-[10px] whitespace-nowrap shrink-0 ${CHIP[chip.tone]}`} style={{ fontWeight: 600 }}>
+          {chip.text}
+        </span>
+      )}
+    </>
+  );
+  return (
+    <div className="rounded-xl border border-[#E8ECF1] bg-white overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.04)]" style={{ fontFamily: FONT }}>
+      <div className="flex items-center gap-3 px-4 py-3">
+        {lead}
+        {onToggle ? (
+          <button
+            type="button"
+            onClick={onToggle}
+            aria-expanded={open}
+            aria-controls={panelId}
+            className="flex-1 min-w-0 flex items-center gap-2.5 text-left cursor-pointer rounded-md -my-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20"
+          >
+            {head}
+            <ChevronDown className={`w-4 h-4 text-slate-400 shrink-0 transition-transform duration-200 ${open ? "rotate-180" : ""}`} aria-hidden />
+          </button>
+        ) : labelFor ? (
+          <label htmlFor={labelFor} className="flex-1 min-w-0 flex items-center gap-2.5 cursor-pointer select-none">{head}</label>
+        ) : (
+          <div className="flex-1 min-w-0 flex items-center gap-2.5">{head}</div>
+        )}
+      </div>
+      {onToggle && (
+        <div
+          id={panelId}
+          aria-hidden={!open}
+          className="grid transition-[grid-template-rows] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]"
+          style={{ gridTemplateRows: open ? "1fr" : "0fr" }}
+        >
+          <div className="min-h-0 overflow-hidden">
+            <div
+              className="border-t border-[#EEF2F6] px-4 py-4 space-y-3 transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]"
+              style={{ opacity: open ? 1 : 0, transform: open ? "translateY(0)" : "translateY(-6px)" }}
+              {...(!open ? { inert: "" } : {})}
+            >
+              {children}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Reason and Supporting Documents side by side (11 Dec 2026), as the
+ *  Partners Item Configuration lays out its two cards. */
+export function ReasonAndDocs({
+  id,
+  reason,
+  onReasonChange,
+  placeholder,
+  error,
+  errorText,
+  files,
+  onFilesChange,
+}: {
+  id: string;
+  reason?: string;
+  onReasonChange?: (next: string) => void;
+  placeholder: string;
+  error?: boolean;
+  errorText?: string;
+  files: RateAttachment[];
+  onFilesChange: (next: RateAttachment[]) => void;
+}) {
+  const reasonId = `${id}-reason`;
+  const errorId = `${id}-reason-error`;
+  const withReason = onReasonChange != null;
+  return (
+    <div className={`grid grid-cols-1 ${withReason ? "sm:grid-cols-2" : ""} gap-3 items-stretch`}>
+      {withReason && (
+        <div className="flex flex-col h-full">
+          <label htmlFor={reasonId} className="block text-[11px] text-slate-600 mb-1" style={{ fontWeight: 600 }}>
+            Reason <span className="text-red-500" aria-hidden>*</span>
+          </label>
+          <textarea
+            id={reasonId}
+            value={reason ?? ""}
+            onChange={(e) => onReasonChange!(e.target.value)}
+            placeholder={placeholder}
+            required
+            aria-required="true"
+            aria-invalid={error || undefined}
+            aria-describedby={error ? errorId : undefined}
+            className={`flex-1 min-h-[92px] h-full w-full px-3 py-2 rounded-lg border bg-white text-[12px] text-slate-700 outline-none resize-none focus:ring-1 ${
+              error ? "border-red-400 ring-2 ring-red-100" : "border-border focus:border-primary focus:ring-primary/20"
+            }`}
+          />
+          {error && (
+            <p id={errorId} className="mt-1 text-[11px] text-red-600" role="alert">
+              {errorText ?? LOCK_RATE_REASON_MISSING}
+            </p>
+          )}
+        </div>
+      )}
+      <div className="min-w-0">
+        <RateAttachments files={files} onChange={onFilesChange} compact fill />
+      </div>
+    </div>
+  );
+}
+
 /* ── "Lock rate" (Mahreen's copy, 7 Dec 2026) ── */
 
 export const LOCK_RATE_LABEL = "Lock rate";
 export const LOCK_RATE_NOT_LOCKED = "The sales order and its invoices use the rate on their own date.";
-export const LOCK_RATE_WARNING = "Use only when the customer contract fixes the rate. This doesn't follow IFRS or US GAAP.";
+/** The Lock rate tooltip (11 Dec 2026), word for word, in place of the
+ *  amber "customer contract" warning, which is gone. */
+export const LOCK_RATE_TIP = [
+  "The sales order and its customer invoices will use this rate.",
+  "IFRS and US GAAP use the rate on each document’s own date, so lock only when a fixed rate has been agreed.",
+] as const;
 export const LOCK_RATE_REASON_PLACEHOLDER = "Rate fixed in customer contract";
 export const LOCK_RATE_REASON_MISSING = "Enter a reason.";
 export const LOCK_RATE_LOCKED = "The sales order and its invoices will use this rate. You can edit it until the quote becomes a sales order.";
@@ -215,14 +426,16 @@ export function LockedRateSummary({ lock, rate, className = "" }: { lock: QuoteR
 }
 
 /** The "Lock rate" checkbox, used on the create flow and in Currency
- *  configuration (Mahreen's copy; polish of 7 Dec 2026, round 2):
- *  - Unticked, nothing locked: the "not locked" helper.
- *  - Ticked, not saved yet: the warning, the rate it locks, and the Reason
- *    field ("Enter a reason." only once Save or Create has been tried).
- *  - Locked (saved): the summary (rate, who, when, why) and the "locked" helper.
- *  - Unticked on a locked rate: the amber "Unlocking" line, no reason.
- *  - Read-only: the same, the checkbox disabled, with the note under it.
- *  With locking blocked by the company (and nothing locked), the line saying so. */
+ *  configuration (Mahreen's copy; restyled 11 Dec 2026 as Purchase Orders):
+ *  - The copy is in a tooltip by the label; no amber warning.
+ *  - Ticked, not saved yet: Reason beside Supporting Documents ("Enter a
+ *    reason." only once Save or Create has been tried).
+ *  - Locked (saved): the summary (rate, who, when, why).
+ *  - Unticked on a locked rate: "Unlocking", no reason.
+ *  - Read-only: the checkbox disabled, the note in the tooltip.
+ *  In Currency configuration (`details`), one accordion card with the
+ *  checkbox in its header. With locking blocked by the company (and nothing
+ *  locked), the line saying so. */
 export function LockRateField({
   value,
   onChange,
@@ -233,6 +446,7 @@ export function LockRateField({
   note,
   idSuffix = "",
   popoverClassName,
+  details,
 }: {
   value: DraftRateLock;
   onChange: (next: DraftRateLock) => void;
@@ -244,10 +458,12 @@ export function LockRateField({
   disabled?: boolean;
   /** Save or Create was tried: show "Enter a reason." on an empty reason. */
   showErrors?: boolean;
-  /** A line under the helper (read-only reasons). */
+  /** Why it is read-only, for the tooltip. */
   note?: React.ReactNode;
   idSuffix?: string;
   popoverClassName?: string;
+  /** Currency configuration: an accordion card, opened and shut from outside. */
+  details?: { open: boolean; onToggle: () => void };
 }) {
   const allowed = useAllowQuoteRateLock();
   if (!allowed && !savedLock) {
@@ -259,88 +475,81 @@ export function LockRateField({
     );
   }
   const id = `lock-rate${idSuffix}`;
-  const reasonId = `${id}-reason`;
-  const errorId = `${id}-error`;
-  const helperId = `${id}-helper`;
-  const locked = !!savedLock && value.lock;
+  const lockedNow = !!savedLock && value.lock;
   const unlocking = !!savedLock && !value.lock;
   const drafting = value.lock && !savedLock;
   const missing = drafting && value.reason.trim() === "";
   const showMissing = !!showErrors && missing;
+  const tip = (
+    <>
+      <span className="block">{LOCK_RATE_TIP[0]}</span>
+      <span className="block mt-1">{LOCK_RATE_TIP[1]}</span>
+      {unlocking && <span className="block mt-1">{LOCK_RATE_UNLOCKING}</span>}
+      {note && <span className="block mt-1">{note}</span>}
+    </>
+  );
+  const checkbox = (
+    <Checkbox
+      id={id}
+      checked={value.lock}
+      disabled={disabled}
+      aria-label={LOCK_RATE_LABEL}
+      onCheckedChange={(v) => onChange({ ...value, lock: v === true })}
+    />
+  );
+  const body = drafting ? (
+    <ReasonAndDocs
+      id={id}
+      reason={value.reason}
+      onReasonChange={(reason) => onChange({ ...value, reason })}
+      placeholder={LOCK_RATE_REASON_PLACEHOLDER}
+      error={showMissing}
+      files={value.files ?? []}
+      onFilesChange={(files) => onChange({ ...value, files })}
+    />
+  ) : lockedNow && savedLock ? (
+    <LockedRateSummary lock={savedLock} rate={rate} />
+  ) : null;
+  const chip: AccordionChip | null = lockedNow ? { text: "Locked", tone: "emerald" } : unlocking ? { text: "Unlocking", tone: "amber" } : null;
+
+  if (details) {
+    return (
+      <AccordionCard
+        id={`${id}-card`}
+        icon={unlocking ? LockOpen : Lock}
+        tone="emerald"
+        lead={checkbox}
+        labelFor={disabled ? undefined : id}
+        title={LOCK_RATE_LABEL}
+        summary={tip}
+        chip={chip}
+        open={!!body && details.open}
+        onToggle={body ? details.onToggle : undefined}
+      >
+        {body}
+      </AccordionCard>
+    );
+  }
+  // The create flow's footer: the checkbox, its label and tooltip, Learn
+  // more, and Reason beside Supporting Documents once ticked.
   return (
-    <div className="space-y-2">
-      <div className="flex items-start gap-2">
-        <input
-          id={id}
-          type="checkbox"
-          checked={value.lock}
-          disabled={disabled}
-          aria-describedby={helperId}
-          onChange={(e) => onChange({ ...value, lock: e.target.checked })}
-          className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-[#0A77FF] cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
-        />
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-            <label htmlFor={id} className={`text-[12.5px] text-slate-800 select-none ${disabled ? "cursor-default" : "cursor-pointer"}`} style={{ fontWeight: 600 }}>
-              {LOCK_RATE_LABEL}
-            </label>
-            <span className="ml-auto">
-              <RateLockLearnMore contentClassName={popoverClassName} />
-            </span>
-          </div>
-          <div id={helperId}>
-            {locked && savedLock && <LockedRateSummary lock={savedLock} rate={rate} className="mt-1.5 mb-1.5" />}
-            {unlocking ? (
-              <p className="mt-0.5 flex items-start gap-1.5 text-[11.5px] text-amber-800 leading-relaxed">
-                <LockOpen className="w-3.5 h-3.5 shrink-0 mt-px" />
-                {LOCK_RATE_UNLOCKING}
-              </p>
-            ) : (
-              /* Read-only and locked: the note says it can't change, so no "You can edit it" helper. */
-              !drafting &&
-              !(locked && disabled && note) && (
-                <p className="text-[11.5px] text-slate-500 leading-relaxed">{locked ? LOCK_RATE_LOCKED : LOCK_RATE_NOT_LOCKED}</p>
-              )
-            )}
-          </div>
-          {note}
-        </div>
+    <div className="space-y-2.5" style={{ fontFamily: FONT }}>
+      <div className="flex items-center gap-2">
+        {checkbox}
+        <label htmlFor={id} className={`text-[12.5px] text-slate-800 select-none ${disabled ? "cursor-default" : "cursor-pointer"}`} style={{ fontWeight: 600 }}>
+          {LOCK_RATE_LABEL}
+        </label>
+        <InfoTip label="About locking the rate">{tip}</InfoTip>
+        {chip && (
+          <span className={`inline-flex items-center px-1.5 py-px rounded-full border text-[10px] whitespace-nowrap ${CHIP[chip.tone]}`} style={{ fontWeight: 600 }}>
+            {chip.text}
+          </span>
+        )}
+        <span className="ml-auto">
+          <RateLockLearnMore contentClassName={popoverClassName} />
+        </span>
       </div>
-      {drafting && (
-        <div className="pl-6 space-y-2">
-          <div className="space-y-0.5">
-            <p className="flex items-start gap-1.5 text-[11px] text-amber-800 leading-relaxed">
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
-              {LOCK_RATE_WARNING}
-            </p>
-            {rate && <p className="pl-5 text-[11px] text-slate-500 tabular-nums leading-relaxed">{lockRateLine(rate)}</p>}
-          </div>
-          <div>
-            <label htmlFor={reasonId} className="block text-[11px] text-slate-600 mb-1" style={{ fontWeight: 600 }}>
-              Reason <span className="text-red-500">*</span>
-            </label>
-            <textarea
-              id={reasonId}
-              value={value.reason}
-              onChange={(e) => onChange({ ...value, reason: e.target.value })}
-              placeholder={LOCK_RATE_REASON_PLACEHOLDER}
-              rows={2}
-              aria-required="true"
-              aria-invalid={showMissing || undefined}
-              aria-describedby={showMissing ? errorId : undefined}
-              className={`w-full px-2.5 py-1.5 rounded-md border bg-white text-[12px] outline-none resize-none focus:ring-1 ${
-                showMissing ? "border-red-400 focus:border-red-500 focus:ring-red-200" : "border-border focus:border-primary focus:ring-primary/20"
-              }`}
-            />
-            {showMissing && (
-              <p id={errorId} role="alert" className="mt-1 text-[11px] text-red-600">
-                {LOCK_RATE_REASON_MISSING}
-              </p>
-            )}
-          </div>
-          <RateAttachments files={value.files ?? []} onChange={(files) => onChange({ ...value, files })} />
-        </div>
-      )}
+      {body && <div className="pl-6">{body}</div>}
     </div>
   );
 }
