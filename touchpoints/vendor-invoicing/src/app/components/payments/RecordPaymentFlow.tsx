@@ -1719,11 +1719,15 @@ export function RecordPaymentFlow({
     const draws = Object.entries(drawsFor(row.vendor)).filter(([, a]) => (a || 0) > 0.004);
     const fallbackRate = payRateFor(vendor);
     if (draws.length === 0) return [{ amount: applied, rate: fallbackRate, account: DEFAULT_PREPAYMENT_ASSET_ACCOUNT }];
-    return draws.map(([id, amount]) => ({
-      amount: Math.round(amount * 100) / 100,
-      rate: payments.find((p) => p.id === id)?.exchangeRate ?? fallbackRate,
-      account: DEFAULT_PREPAYMENT_ASSET_ACCOUNT,
-    }));
+    return draws.map(([id, amount]) => {
+      const src = payments.find((p) => p.id === id);
+      return {
+        amount: Math.round(amount * 100) / 100,
+        rate: src?.exchangeRate ?? fallbackRate,
+        account: DEFAULT_PREPAYMENT_ASSET_ACCOUNT,
+        paidOn: src?.paymentDate,
+      };
+    });
   };
   /** This vendor's payment journal in base, with its realized FX Gain/Loss. */
   const glFxFor = (vendor: string, apAccountFor?: (inv: string) => string | undefined, description?: string) => {

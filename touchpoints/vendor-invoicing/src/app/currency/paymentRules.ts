@@ -235,6 +235,8 @@ export interface CreditUsed {
   amount: number;
   rate: number;
   account: string;
+  /** The day the credit was paid (its rate's day), for "Paid Jun 3, 2026 at 1 USD = Rs269.7489". */
+  paidOn?: string;
 }
 
 export interface RealizedFx {
@@ -252,6 +254,31 @@ export function realizedFxOf(lines: SettledLine[], credits: CreditUsed[], cost: 
   const carried = round2(lines.reduce((s, l) => s + toBase(l.amount, l.rate), 0));
   const credit = round2(credits.reduce((s, c) => s + toBase(c.amount, c.rate), 0));
   return { carried, credit, cost: round2(cost), amount: round2(carried - credit - cost) };
+}
+
+/** A payment's FX variance in two parts (Mahreen, 14 Dec 2026): the vendor
+ *  credit at its own rate against the invoice's, and the cash paid now at
+ *  the payment's rate against the invoice's. They add up to realizedFxOf's
+ *  amount. With invoices at several rates, the credit is measured against
+ *  their average.
+ *    $10,000 at Rs270; $4,000 credit paid at Rs265; $6,000 paid at Rs280:
+ *    credit +Rs20,000, paid now −Rs60,000, net −Rs40,000. */
+export interface FxSplit {
+  /** The credit part: + a gain, − a loss. */
+  credit: number;
+  /** The paid-now part. */
+  paidNow: number;
+  /** Their sum. */
+  total: number;
+}
+
+export function fxSplitOf(lines: SettledLine[], credits: CreditUsed[], cost: number): FxSplit {
+  const fx = realizedFxOf(lines, credits, cost);
+  const settled = lines.reduce((s, l) => s + l.amount, 0);
+  const avgRate = settled > 0 ? fx.carried / settled : 0;
+  const creditAtInvoice = round2(credits.reduce((s, c) => s + c.amount * avgRate, 0));
+  const credit = round2(creditAtInvoice - fx.credit);
+  return { credit, paidNow: round2(fx.amount - credit), total: fx.amount };
 }
 
 /** "Invoice rate 1 GBP = ₨340.6802 PKR (Oct 16, 2025) · paid at 1 GBP =

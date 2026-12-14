@@ -448,12 +448,17 @@ export function usePaymentRuns(deps: UsePaymentRunsDeps) {
       if (!validation.ok) return { ok: false as const, validation };
 
       // Vendor credit keeps the rate its prepayment was paid at (Mahreen,
-      // 7 Dec 2026, evening): a draw saved without one reads it here.
+      // 7 Dec 2026, evening): a draw saved without one reads it here, with
+      // the day it was paid (14 Dec 2026).
       const withCreditRates: PaymentRun = {
         ...run,
         groups: run.groups.map((g) => ({
           ...g,
-          creditApplied: g.creditApplied.map((d) => (d.rate ? d : { ...d, rate: payments.find((p) => p.id === d.paymentId)?.exchangeRate })),
+          creditApplied: g.creditApplied.map((d) => {
+            if (d.rate && d.paidOn) return d;
+            const src = payments.find((p) => p.id === d.paymentId);
+            return { ...d, rate: d.rate || src?.exchangeRate, paidOn: d.paidOn ?? src?.paymentDate };
+          }),
         })),
       };
       const plan = buildRunExecution(withCreditRates, run.approvedBy, groupKeys, cashAmounts, invoices);

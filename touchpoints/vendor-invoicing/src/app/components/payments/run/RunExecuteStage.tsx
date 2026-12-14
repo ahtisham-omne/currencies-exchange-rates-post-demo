@@ -9,11 +9,11 @@ import type { Payment } from '@/app/data/mockPayments';
 import { groupCurrency, groupKeyOf, liveLines, type PaymentRun } from '@/app/data/paymentRuns';
 import { PAY_FROM_ACCOUNTS, PAYMENT_METHODS, accountTypeForMethod, runAccountsForCurrency } from '@/app/data/mockPayments';
 import type { PaymentRunsApi } from '@/app/hooks/usePaymentRuns';
-import { addByCurrency, groupAmount, groupBankRate, groupBankTook, groupConverts, groupCredit, groupLines, groupRate, groupRemainingNet, isClosedPeriod, lineRemaining, planGroupPass, revalidateRun, type CurrencyAmount } from '@/app/lib/runMath';
+import { addByCurrency, groupAmount, groupBankRate, groupBankTook, groupConverts, groupCredit, groupLines, groupRemainingNet, isClosedPeriod, lineRemaining, planGroupPass, revalidateRun, type CurrencyAmount } from '@/app/lib/runMath';
 import { invoiceFx } from '@/app/currency/invoiceFx';
 import { rateInputText, parseRateInput } from '@/app/components/currency/BankRateField';
 import { signedVariance, varianceHex } from '@/app/components/currency/CurrencyBlock';
-import { bankRateNeedsReview, bankTookAt, derivedRate, rateFromBankTook, rateGapPct, runPayFromBlockReason } from '@/app/currency/paymentRules';
+import { bankRateNeedsReview, bankTookAt, rateFromBankTook, runPayFromBlockReason } from '@/app/currency/paymentRules';
 import { useApPermissions, useApSettings } from '@/app/hooks/useApSettings';
 import { MoneyInput } from '@/app/components/payments/MoneyInput';
 import { DateCalendar } from '@/app/components/ui/date-picker';
@@ -31,8 +31,8 @@ import type { ColumnDef, ColumnFilterState, SortConfig } from '@/app/components/
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/app/components/ui/tooltip';
 import { humanDate, RUN_FOOTER_FLUSH, FOOTER_BTN_PRIMARY } from './runUi';
 import { RunFxCell, RunFxSummary, RunGroupCurrencyDialog, RunRateCell } from './RunCurrency';
-import { groupFxOf } from '@/app/lib/runFx';
-import { RATE_CHANGE_WARN_PCT } from '@/app/components/currency/changeRate';
+import { groupFxOf, groupNeedsRateProof, groupPaidWithCredit } from '@/app/lib/runFx';
+import { RATE_CHANGE_BLOCK_PCT } from '@/app/components/currency/changeRate';
 import { PAYMENT_FX_VARIANCE_TITLE } from '@/app/components/currency/CurrencyBlock';
 import { BASE_CURRENCY, isBaseCurrency } from '@/app/currency/currencies';
 import { formatAmount, formatMoney, formatRate, formatRateDate, moneyPrefix, rateSentence } from '@/app/currency/money';
@@ -583,18 +583,16 @@ export function RunExecuteStage({
       setConfirmOpen(false);
       return;
     }
-    // A rate 5% or more from the daily market rate needs its reason, given
-    // in the payment's Configure currency window (7 Dec 2026, evening).
-    const noReason = selectedGroups.find((g) => {
-      if (!groupConverts(g)) return false;
-      const rate = g.bankAmount != null ? derivedRate(amountFor(g), g.bankAmount) : groupBankRate(run, g);
-      return rate != null && Math.abs(rateGapPct(rate, groupRate(run, g))) >= RATE_CHANGE_WARN_PCT - 1e-9 && !(g.rateReason ?? '').trim();
-    });
-    if (noReason) {
+    // Limits in a run (Mahreen, 14 Dec 2026): 5% off the daily market rate
+    // only warns. Past 10% the run is held until the bank advice or receipt
+    // is attached in the payment's Configure currency window; it no longer
+    // asks a reason (7 Dec 2026, evening).
+    const noProof = selectedGroups.find((g) => groupNeedsRateProof(run, g, amountFor(g)));
+    if (noProof) {
       setConfirmOpen(false);
-      setCurrencyGroup(noReason);
-      toast.error('The bank’s rate needs a reason', {
-        description: `${noReason.vendor}: ${RATE_CHANGE_WARN_PCT}% or more from the daily market rate. Enter the reason in Configure currency.`,
+      setCurrencyGroup(noProof);
+      toast.error('Attach the bank advice or receipt', {
+        description: `${noProof.vendor}: the rate is more than ${RATE_CHANGE_BLOCK_PCT}% off the daily market rate. Attach the bank advice or receipt in Configure currency.`,
       });
       return;
     }
@@ -928,6 +926,14 @@ export function RunExecuteStage({
           .filter((p) => (g.partialPaymentIds ?? []).includes(p.id))
           .reduce((s, p) => s + p.amount, 0);
         const fmt = (n: number) => formatAmount(n, cur);
+        // The credit covers the whole payment (Mahreen, 14 Dec 2026): nothing to pay now.
+        if (groupPaidWithCredit(run, g)) {
+          return (
+            <span className="block w-full text-right text-[12px] text-violet-700" style={{ fontWeight: 600 }}>
+              Paid with credit
+            </span>
+          );
+        }
         return (
           <div className="w-full text-right" onClick={(e) => e.stopPropagation()}>
             <div className="relative">

@@ -13,6 +13,7 @@ import {
   dayRateOn,
   defaultPayFromCurrency,
   derivedRate,
+  fxSplitOf,
   isThirdCurrency,
   payFromBlockReason,
   payFromCurrencies,
@@ -305,5 +306,20 @@ describe('Scheduled for today (7e)', () => {
     expect(p.paymentDate).toBe(today);
     expect(p.currency).toBe('USD');
     expect(needsBankRate(p)).toBe(true);
+  });
+});
+
+describe('FX variance in two parts (Mahreen, 14 Dec 2026)', () => {
+  it("splits Mahreen's example: credit +20,000, paid now −60,000, net −40,000", () => {
+    const split = fxSplitOf(
+      [{ invoiceNumber: 'INV-1', amount: 10000, rate: 270 }],
+      [{ amount: 4000, rate: 265, account: '1350' }],
+      toBase(6000, 280),
+    );
+    expect(split).toEqual({ credit: 20000, paidNow: -60000, total: -40000 });
+  });
+  it('a credit covering the whole invoice has no paid-now part', () => {
+    const split = fxSplitOf([{ invoiceNumber: 'INV-1', amount: 4000, rate: 270 }], [{ amount: 4000, rate: 265, account: '1350' }], 0);
+    expect(split).toEqual({ credit: 20000, paidNow: 0, total: 20000 });
   });
 });

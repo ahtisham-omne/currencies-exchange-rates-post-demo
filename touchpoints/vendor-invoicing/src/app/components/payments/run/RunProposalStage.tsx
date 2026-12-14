@@ -54,6 +54,7 @@ import {
   openRunInvoiceIds,
   vendorPayDefaults,
   type PaymentRun,
+  type RunCreditDraw,
   type RunVendorGroup,
 } from '@/app/data/paymentRuns';
 import type { PaymentRunsApi } from '@/app/hooks/usePaymentRuns';
@@ -146,6 +147,20 @@ const creditSourcesFor = (payments: Payment[], group: RunVendorGroup) =>
       p.unappliedAmount > 0 &&
       !p.preInvoiceId,
   );
+
+/** A credit draw from a prepayment, with the rate and day it was paid
+ *  (Mahreen, 14 Dec 2026): each credit keeps its own rate in the run's FX
+ *  variance, not the run's. */
+const creditDrawOf = (payments: Payment[], paymentId: string, amount: number): RunCreditDraw => {
+  const src = payments.find((p) => p.id === paymentId);
+  return {
+    paymentId,
+    paymentNumber: src?.paymentNumber ?? paymentId,
+    amount,
+    ...(src?.exchangeRate && src.exchangeRate > 0 ? { rate: src.exchangeRate } : {}),
+    ...(src?.paymentDate ? { paidOn: src.paymentDate } : {}),
+  };
+};
 
 /** A vendor's name, with the payment's currency when the run pays the
  *  vendor in more than one (the two payments read apart). */
@@ -1183,11 +1198,7 @@ export function RunProposalStage({
                                 ...g,
                                 creditApplied: [
                                   ...g.creditApplied.filter((c) => c.anchoredInvoiceNumber),
-                                  ...Object.entries(draws).map(([paymentId, amount]) => ({
-                                    paymentId,
-                                    paymentNumber: payments.find((p) => p.id === paymentId)?.paymentNumber ?? paymentId,
-                                    amount,
-                                  })),
+                                  ...Object.entries(draws).map(([paymentId, amount]) => creditDrawOf(payments, paymentId, amount)),
                                 ],
                               }
                             : g,
@@ -1757,11 +1768,7 @@ export function RunProposalStage({
                       ...g,
                       creditApplied: [
                         ...g.creditApplied.filter((c) => c.anchoredInvoiceNumber),
-                        ...Object.entries(draws).map(([paymentId, amount]) => ({
-                          paymentId,
-                          paymentNumber: payments.find((p) => p.id === paymentId)?.paymentNumber ?? paymentId,
-                          amount,
-                        })),
+                        ...Object.entries(draws).map(([paymentId, amount]) => creditDrawOf(payments, paymentId, amount)),
                       ],
                     }
                   : g,
@@ -1783,11 +1790,11 @@ export function RunProposalStage({
                 const srcs = creditSourcesFor(payments, g).sort((a, b) => (a.paymentDate < b.paymentDate ? -1 : 1));
                 if (cap <= 0.004 || srcs.length === 0) return g;
                 let need = cap;
-                const draws: { paymentId: string; paymentNumber: string; amount: number }[] = [];
+                const draws: RunCreditDraw[] = [];
                 for (const s of srcs) {
                   if (need <= 0.004) break;
                   const take = round2(Math.min(s.unappliedAmount, need));
-                  if (take > 0.004) { draws.push({ paymentId: s.id, paymentNumber: s.paymentNumber, amount: take }); need = round2(need - take); }
+                  if (take > 0.004) { draws.push(creditDrawOf(payments, s.id, take)); need = round2(need - take); }
                 }
                 if (draws.length === 0) return g;
                 applied.push(g.vendor);

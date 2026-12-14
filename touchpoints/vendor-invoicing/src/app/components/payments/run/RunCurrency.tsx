@@ -1,11 +1,11 @@
 import * as React from 'react';
-import { ArrowLeftRight, Eye, Info, Settings2 } from 'lucide-react';
+import { ArrowLeftRight, Eye, Info, Settings2, Wallet } from 'lucide-react';
 import { toast } from 'sonner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/app/components/ui/tooltip';
 import { PaymentCurrencyConfigDialog } from '@/app/components/currency/PaymentCurrencyConfig';
 import { parseRateInput, rateInputText } from '@/app/components/currency/BankRateField';
 import { PAYMENT_FX_VARIANCE_TITLE, signedVariance, varianceHex } from '@/app/components/currency/CurrencyBlock';
-import { RATE_CHANGE_WARN_PCT } from '@/app/components/currency/changeRate';
+import { RATE_CHANGE_BLOCK_PCT, RATE_CHANGE_WARN_PCT } from '@/app/components/currency/changeRate';
 import type { Invoice } from '@/app/data/mockInvoices';
 import { PAY_FROM_ACCOUNTS } from '@/app/data/mockPayments';
 import { groupCurrency, groupKeyOf, type PaymentRun, type RunVendorGroup } from '@/app/data/paymentRuns';
@@ -16,15 +16,20 @@ import { localTodayIso } from '@/app/lib/dueBucket';
 import { groupBankRate, groupLines, groupNet, groupPayRate, groupRate, groupYouPayIn } from '@/app/lib/runMath';
 import {
   groupCreditsUsed,
+  groupFxByInvoice,
   groupFxOf,
   groupHasRate,
+  groupNeedsRateProof,
   groupNoConversion,
+  groupPaidWithCredit,
+  groupRateGapPct,
   groupRateChanged,
   groupSettledLines,
   otherGroupsInCurrency,
   runCostSentence,
   runFxSummary,
   runRateState,
+  type InvoiceFxPart,
   type RunRateState,
 } from '@/app/lib/runFx';
 
@@ -40,7 +45,14 @@ import {
  * invoices' currency reads "No conversion". Until the payment date the rate
  * is today's, an estimate; after sending, the button stays until the bank
  * account is reconciled, then the window is read-only. The run adds its FX
- * variance up per currency (RunFxSummary). */
+ * variance up per currency (RunFxSummary).
+ *
+ * Mahreen, 14 Dec 2026: a payment the vendor credit covers in full reads
+ * "Paid with credit" (no button, nothing converts). The row's FX variance
+ * covers the credit part and the cash part, split on hover and per invoice
+ * when the row is opened. Limits: 5% off the daily market rate warns; past
+ * 10% the window asks for the bank advice or receipt, and the run is held
+ * until it is attached (it no longer asks a reason to process). */
 
 /** Who may change the rate now, and the window's read-only line. */
 function stateNote(state: RunRateState): string | undefined {
@@ -62,6 +74,21 @@ export function RunRateCell({
   compact?: boolean;
 }) {
   const cur = groupCurrency(group);
+  if (groupPaidWithCredit(run, group)) {
+    return (
+      <Tooltip delayDuration={200}>
+        <TooltipTrigger asChild>
+          <span className="inline-flex items-center gap-1 text-[12px] text-purple-700 cursor-default whitespace-nowrap" style={{ fontWeight: 500 }}>
+            <Wallet className="w-3 h-3" />
+            Paid with credit
+          </span>
+        </TooltipTrigger>
+        <TooltipContent side="top" className="max-w-[240px] text-[11px] z-[300]">
+          Vendor credit covers this payment in full, so no cash goes out and nothing converts. The credit keeps the rate it was paid at.
+        </TooltipContent>
+      </Tooltip>
+    );
+  }
   if (groupNoConversion(group)) {
     const account = PAY_FROM_ACCOUNTS.find((a) => a.id === group.payFromAccountId);
     return (
@@ -94,6 +121,11 @@ export function RunRateCell({
     </span>
   ) : null;
   const readOnly = state === 'reconciled' || state === 'closed';
+  // Limits (Mahreen, 14 Dec 2026): 5% off warns, past 10% needs the bank
+  // advice or receipt before the run is processed.
+  const gap = groupRateGapPct(run, group);
+  const needsProof = groupNeedsRateProof(run, group);
+  const warns = !needsProof && gap != null && Math.abs(gap) >= RATE_CHANGE_WARN_PCT - 1e-9;
   return (
     <div className="min-w-0" onClick={(e) => e.stopPropagation()}>
       <div className="flex items-center gap-1.5 flex-wrap">
@@ -117,6 +149,15 @@ export function RunRateCell({
         )}
       </div>
       {!compact && <span className="block text-[10.5px] text-slate-400 mt-0.5 whitespace-nowrap">{sub}</span>}
+      {needsProof ? (
+        <span className="block text-[10.5px] text-rose-600 mt-0.5" style={{ fontWeight: 500 }}>
+          {Math.abs(gap!).toFixed(1)}% off the daily market rate. Attach the bank advice or receipt.
+        </span>
+      ) : warns ? (
+        <span className="block text-[10.5px] text-amber-700 mt-0.5" style={{ fontWeight: 500 }}>
+          {Math.abs(gap!).toFixed(1)}% off the daily market rate
+        </span>
+      ) : null}
       <button
         type="button"
         onClick={() => onConfigure(group)}
@@ -132,12 +173,56 @@ export function RunRateCell({
 }
 
 /** The row's FX variance: + gain in green, − loss in red. */
+const fxText = (n: number) => (Math.abs(n) < 0.005 ? formatMoney(0, BASE_CURRENCY) : signedVariance(n));
+
+/** The row's FX variance: + gain in green, − loss in red. With vendor
+ *  credit on it, the hover splits it into the credit part and the part
+ *  paid now (Mahreen, 14 Dec 2026). */
 export function RunFxCell({ run, group, invoices }: { run: PaymentRun; group: RunVendorGroup; invoices: Invoice[] }) {
   const fx = groupFxOf(run, group, invoices);
   if (!fx) return <span className="text-slate-300">·</span>;
-  return (
+  const figure = (
     <span className="text-[12px] tabular-nums whitespace-nowrap" style={{ fontWeight: 600, color: varianceHex(fx.amount) }}>
-      {Math.abs(fx.amount) < 0.005 ? formatMoney(0, BASE_CURRENCY) : signedVariance(fx.amount)}
+      {fxText(fx.amount)}
+    </span>
+  );
+  const parts = groupFxByInvoice(run, group, invoices);
+  if (!parts.some((p) => p.credit > 0.004)) return figure;
+  const creditFx = parts.reduce((s, p) => s + p.creditFx, 0);
+  const cashFx = parts.reduce((s, p) => s + p.cashFx, 0);
+  const paidNow = parts.some((p) => p.cash > 0.004);
+  return (
+    <Tooltip delayDuration={200}>
+      <TooltipTrigger asChild>
+        <span className="cursor-help">{figure}</span>
+      </TooltipTrigger>
+      <TooltipContent side="top" className="max-w-[260px] text-[11px] z-[300]">
+        <span className="block">Vendor credit {fxText(creditFx)}</span>
+        {paidNow && <span className="block">Paid now {fxText(cashFx)}</span>}
+        <span className="block" style={{ fontWeight: 600 }}>Net {fxText(fx.amount)}</span>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+/** One invoice's FX variance in the opened row: the net, with the credit
+ *  part and the part paid now under it (Mahreen, 14 Dec 2026). */
+export function RunInvoiceFxCell({ part }: { part: InvoiceFxPart | undefined }) {
+  if (!part) return <span className="text-slate-300">·</span>;
+  const both = part.credit > 0.004 && part.cash > 0.004;
+  return (
+    <span className="inline-flex flex-col items-end tabular-nums whitespace-nowrap">
+      <span className="text-[12px]" style={{ fontWeight: 600, color: varianceHex(part.fx) }}>{fxText(part.fx)}</span>
+      {part.credit > 0.004 && (
+        <span className="text-[10.5px] text-slate-500">
+          Credit <span style={{ color: varianceHex(part.creditFx) }}>{fxText(part.creditFx)}</span>
+        </span>
+      )}
+      {both && (
+        <span className="text-[10.5px] text-slate-500">
+          Paid now <span style={{ color: varianceHex(part.cashFx) }}>{fxText(part.cashFx)}</span>
+        </span>
+      )}
     </span>
   );
 }
@@ -195,6 +280,7 @@ export function RunGroupCurrencyDialog({
       allowedPct={RATE_CHANGE_WARN_PCT}
       canRecordPastAllowed
       reasonFromPct={RATE_CHANGE_WARN_PCT}
+      proofFromPct={RATE_CHANGE_BLOCK_PCT}
       estimate={state === 'estimate'}
       readOnly={state === 'reconciled' || state === 'closed'}
       readOnlyNote={stateNote(state)}
@@ -234,8 +320,20 @@ export function RunFxSummary({
 }) {
   const s = runFxSummary(run, invoices);
   if (s.rows.length === 0) return null;
-  const estimate = runRateState(run) === 'estimate';
-  const fxText = (n: number) => (Math.abs(n) < 0.005 ? formatMoney(0, BASE_CURRENCY) : signedVariance(n));
+  const state = runRateState(run);
+  const estimate = state === 'estimate';
+  // After sending (Mahreen, 14 Dec 2026): the FX variance posts when the
+  // run is processed; the rate can change until the bank account is
+  // reconciled.
+  const processed = run.status === 'Executed' || run.status === 'Partially Executed' || run.status === 'Completed';
+  const postingNote =
+    state === 'reconciled'
+      ? 'The bank account is reconciled, so these rates are final.'
+      : state === 'closed'
+        ? undefined
+        : processed
+          ? 'The FX variance posted when the run was processed. Rates can still change until the bank account is reconciled.'
+          : 'The FX variance posts when the run is processed. Rates can change until the bank account is reconciled.';
   const heading = (
     <span className="inline-flex items-center gap-1 text-[11px] text-slate-500" style={{ fontWeight: 600 }}>
       FX variance by currency
@@ -300,6 +398,7 @@ export function RunFxSummary({
       {estimate && (
         <p className="text-[10.5px] text-slate-400 leading-snug">At today's rates, an estimate until the payment date, {formatRateDate(run.paymentDate)}.</p>
       )}
+      {postingNote && <p className="text-[10.5px] text-slate-400 leading-snug">{postingNote}</p>}
     </div>
   );
 }

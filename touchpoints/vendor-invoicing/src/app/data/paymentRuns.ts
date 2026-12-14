@@ -140,6 +140,8 @@ export interface RunCreditDraw {
    *  7 Dec 2026, evening): vendor credit keeps its own rate, so it adds no
    *  FX variance. Absent on older draws: the payment's rate stands in. */
   rate?: number;
+  /** The day the prepayment was paid, its rate's day (Mahreen, 14 Dec 2026). */
+  paidOn?: string;
 }
 
 export interface RunVendorGroup {

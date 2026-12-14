@@ -4,10 +4,11 @@ import { groupCurrency, groupKeyOf, type PaymentRun, type RunVendorGroup } from 
 import { BASE_CURRENCY, isBaseCurrency } from '@/app/currency/currencies';
 import { invoiceFx } from '@/app/currency/invoiceFx';
 import { formatMoney } from '@/app/currency/money';
-import { realizedFxOf, type CreditUsed, type RealizedFx, type SettledLine } from '@/app/currency/paymentRules';
+import { derivedRate, rateGapPct, realizedFxOf, type CreditUsed, type RealizedFx, type SettledLine } from '@/app/currency/paymentRules';
 import { toBase } from '@/app/currency/rates';
 import { localTodayIso } from './dueBucket';
-import { groupBankRate, groupBankTook, groupConverts, groupLines, groupNet, groupPayRate, groupRate } from './runMath';
+import { RATE_CHANGE_BLOCK_PCT } from '@/app/components/currency/changeRate';
+import { groupBankRate, groupBankTook, groupConverts, groupCredit, groupLines, groupNet, groupPayRate, groupRate } from './runMath';
 
 /* ── A payment run's rates, one payment at a time (Mahreen, 7 Dec 2026,
  * evening) ─────────────────────────────────────────────────────────────
@@ -25,7 +26,17 @@ import { groupBankRate, groupBankTook, groupConverts, groupLines, groupNet, grou
  *    scheduled payment's); from the payment date it can be edited, also
  *    after the run is sent, until the bank account is reconciled.
  *  - The run adds its FX variance up per currency, then a net total and
- *    what the run costs against the invoices in base. */
+ *    what the run costs against the invoices in base.
+ *
+ * Mahreen, 14 Dec 2026:
+ *  - Vendor credit in the payment's own currency only, each draw at the
+ *    rate it was paid. A payment the credit covers in full reads "Paid with
+ *    credit": no Configure currency, nothing converts.
+ *  - The row's FX variance is the credit part plus the cash part; opened,
+ *    it splits per invoice: credit × (invoice rate − the credit's rate),
+ *    and cash × (invoice rate − the run's rate).
+ *  - A rate more than 10% off the daily market rate needs the bank advice
+ *    or receipt attached before the run is processed (5% only warns). */
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -48,6 +59,12 @@ export function runRateState(run: Pick<PaymentRun, 'paymentDate' | 'status' | 'r
 
 /** The payment converts at the bank: it has a rate to configure. */
 export const groupHasRate = (group: RunVendorGroup): boolean => !isBaseCurrency(groupCurrency(group)) && groupConverts(group);
+
+/** Vendor credit covers the whole payment (Mahreen, 14 Dec 2026): "Paid
+ *  with credit", no cash, so no rate to configure and nothing converts. */
+export function groupPaidWithCredit(run: PaymentRun, group: RunVendorGroup): boolean {
+  return !isBaseCurrency(groupCurrency(group)) && groupLines(run, group).length > 0 && groupCredit(group) > 0.004 && groupNet(run, group) <= 0.004;
+}
 
 /** Paid from an account in the invoices' own currency: "No conversion". */
 export const groupNoConversion = (group: RunVendorGroup): boolean => !isBaseCurrency(groupCurrency(group)) && !groupConverts(group);
@@ -79,7 +96,123 @@ export function groupCreditsUsed(run: PaymentRun, group: RunVendorGroup): Credit
   const payRate = groupPayRate(run, group);
   return group.creditApplied
     .filter((d) => d.amount > 0.004)
-    .map((d) => ({ amount: d.amount, rate: d.rate && d.rate > 0 ? d.rate : payRate, account: DEFAULT_PREPAYMENT_ASSET_ACCOUNT }));
+    .map((d) => ({
+      amount: d.amount,
+      rate: d.rate && d.rate > 0 ? d.rate : payRate,
+      account: DEFAULT_PREPAYMENT_ASSET_ACCOUNT,
+      ...(d.paidOn ? { paidOn: d.paidOn } : {}),
+    }));
+}
+
+/** Each invoice's share of the vendor credit, draw by draw so every part
+ *  keeps its own rate (Mahreen, 14 Dec 2026). The same order as
+ *  creditAllocation: a draw recorded against an invoice lands there first,
+ *  then on-account credit covers the oldest due invoice in full and rolls
+ *  the rest forward. */
+export function groupCreditByInvoice(run: PaymentRun, group: RunVendorGroup): Map<string, CreditUsed[]> {
+  const lines = groupLines(run, group);
+  const used = groupCreditsUsed(run, group);
+  const draws = group.creditApplied.filter((d) => d.amount > 0.004);
+  const map = new Map<string, CreditUsed[]>();
+  const taken = new Map<string, number>();
+  const room = (invoiceId: string, payAmount: number) => round2(Math.max(0, payAmount - (taken.get(invoiceId) ?? 0)));
+  const put = (invoiceId: string, credit: CreditUsed, amount: number) => {
+    map.set(invoiceId, [...(map.get(invoiceId) ?? []), { ...credit, amount }]);
+    taken.set(invoiceId, round2((taken.get(invoiceId) ?? 0) + amount));
+  };
+  draws.forEach((d, i) => {
+    if (!d.anchoredInvoiceNumber) return;
+    const line = lines.find((l) => l.invoiceNumber === d.anchoredInvoiceNumber);
+    if (!line) return;
+    const take = round2(Math.min(d.amount, room(line.invoiceId, line.payAmount)));
+    if (take > 0.004) put(line.invoiceId, used[i], take);
+  });
+  const byDue = [...lines].sort((a, b) => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : 0));
+  draws.forEach((d, i) => {
+    if (d.anchoredInvoiceNumber) return;
+    let left = round2(d.amount);
+    for (const l of byDue) {
+      if (left <= 0.004) break;
+      const take = round2(Math.min(left, room(l.invoiceId, l.payAmount)));
+      if (take <= 0.004) continue;
+      put(l.invoiceId, used[i], take);
+      left = round2(left - take);
+    }
+  });
+  return map;
+}
+
+/** One invoice's part of the payment's FX variance (above zero a gain). */
+export interface InvoiceFxPart {
+  invoiceId: string;
+  invoiceNumber: string;
+  /** The invoice's rate, base per one unit. */
+  invoiceRate: number;
+  /** Vendor credit on it, in its currency, and that part's variance:
+   *  credit × (invoice rate − the credit's rate). */
+  credit: number;
+  creditFx: number;
+  /** Cash on it, in its currency, and that part's variance: cash ×
+   *  (invoice rate − the run's rate). */
+  cash: number;
+  cashFx: number;
+  /** creditFx + cashFx. */
+  fx: number;
+}
+
+/** The payment's FX variance per invoice, split into the credit part and
+ *  the cash part (Mahreen, 14 Dec 2026). The parts add up to groupFxOf: the
+ *  last cash part takes the cents left by rounding. Empty for a base
+ *  currency payment. */
+export function groupFxByInvoice(run: PaymentRun, group: RunVendorGroup, invoices: Invoice[] = []): InvoiceFxPart[] {
+  const total = groupFxOf(run, group, invoices);
+  if (!total) return [];
+  const lines = groupLines(run, group);
+  const settled = groupSettledLines(run, group, invoices);
+  const credits = groupCreditByInvoice(run, group);
+  const cashTotal = groupNet(run, group);
+  const rows = lines.map((l, i) => {
+    const invoiceRate = settled[i].rate;
+    const parts = credits.get(l.invoiceId) ?? [];
+    const credit = round2(parts.reduce((s, c) => s + c.amount, 0));
+    const creditFx = round2(parts.reduce((s, c) => s + toBase(c.amount, invoiceRate) - toBase(c.amount, c.rate), 0));
+    const cash = round2(Math.max(0, l.payAmount - credit));
+    return { invoiceId: l.invoiceId, invoiceNumber: l.invoiceNumber, invoiceRate, credit, creditFx, cash, cashFx: 0, fx: 0 };
+  });
+  // The cash cost goes to the invoices in proportion to their cash, so the
+  // parts add up to what the bank took.
+  let fxLeft = round2(total.amount - rows.reduce((s, r) => s + r.creditFx, 0));
+  const lastCash = rows.map((r) => r.cash > 0.004).lastIndexOf(true);
+  rows.forEach((r, i) => {
+    if (r.cash <= 0.004) return;
+    if (i === lastCash) {
+      r.cashFx = fxLeft;
+    } else {
+      const cost = cashTotal > 0.004 ? round2((total.cost * r.cash) / cashTotal) : 0;
+      r.cashFx = round2(toBase(r.cash, r.invoiceRate) - cost);
+      fxLeft = round2(fxLeft - r.cashFx);
+    }
+  });
+  return rows.map((r) => ({ ...r, fx: round2(r.creditFx + r.cashFx) }));
+}
+
+/** How far the payment's rate is from the daily market rate, in percent
+ *  (signed); null while it is the daily market rate or nothing converts.
+ *  `cash` is what this pass pays, for a bank figure entered as an amount. */
+export function groupRateGapPct(run: PaymentRun, group: RunVendorGroup, cash: number = groupNet(run, group)): number | null {
+  if (!groupConverts(group) || groupPaidWithCredit(run, group)) return null;
+  const rate = group.bankAmount != null ? derivedRate(cash, group.bankAmount) : groupBankRate(run, group);
+  if (rate == null) return null;
+  return rateGapPct(rate, groupRate(run, group));
+}
+
+/** Limits in a run (Mahreen, 14 Dec 2026): a rate more than 10% off the
+ *  daily market rate needs the bank advice or receipt attached in its
+ *  Configure currency window before the run is processed. It holds the
+ *  run, it doesn't block the rate. */
+export function groupNeedsRateProof(run: PaymentRun, group: RunVendorGroup, cash?: number): boolean {
+  const gap = groupRateGapPct(run, group, cash);
+  return gap != null && Math.abs(gap) > RATE_CHANGE_BLOCK_PCT + 1e-9 && !(group.rateProof?.length ?? 0);
 }
 
 /** The payment's FX variance at the rate it uses (above zero a gain); null
@@ -87,7 +220,8 @@ export function groupCreditsUsed(run: PaymentRun, group: RunVendorGroup): Credit
 export function groupFxOf(run: PaymentRun, group: RunVendorGroup, invoices: Invoice[] = []): RealizedFx | null {
   if (isBaseCurrency(groupCurrency(group)) || groupLines(run, group).length === 0) return null;
   const cash = groupNet(run, group);
-  const cost = groupConverts(group) ? groupBankTook(run, group, cash) : toBase(cash, groupPayRate(run, group, cash));
+  // Paid with credit: no cash, nothing converts (Mahreen, 14 Dec 2026).
+  const cost = cash <= 0.004 ? 0 : groupConverts(group) ? groupBankTook(run, group, cash) : toBase(cash, groupPayRate(run, group, cash));
   return realizedFxOf(groupSettledLines(run, group, invoices), groupCreditsUsed(run, group), cost);
 }
 
@@ -151,11 +285,14 @@ export function runCostSentence(net: number): string {
 }
 
 /** The run's other payments the window can pass its rate to: the same
- *  currency, converted at the bank, with something left in them. */
+ *  currency, converted at the bank, with cash left in them (one paid with
+ *  credit has no rate). */
 export function otherGroupsInCurrency(run: PaymentRun, group: RunVendorGroup): RunVendorGroup[] {
   const key = groupKeyOf(group);
   const cur = groupCurrency(group);
-  return run.groups.filter((g) => groupKeyOf(g) !== key && groupCurrency(g) === cur && groupHasRate(g) && groupLines(run, g).length > 0);
+  return run.groups.filter(
+    (g) => groupKeyOf(g) !== key && groupCurrency(g) === cur && groupHasRate(g) && groupLines(run, g).length > 0 && !groupPaidWithCredit(run, g),
+  );
 }
 
 /** What the window saves for one payment. */

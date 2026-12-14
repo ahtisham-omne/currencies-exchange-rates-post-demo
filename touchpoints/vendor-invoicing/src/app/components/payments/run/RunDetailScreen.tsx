@@ -77,8 +77,8 @@ import { highlightText } from '@/app/components/InvoiceDataTable';
 import { InvoiceReasonDialog } from '@/app/components/InvoiceReasonDialog';
 import { InvoiceTransitionOverlay } from '@/app/components/invoice-details/InvoiceTransitionOverlay';
 import { RunChecksRecordedModal, RunExecuteStage, RunGlSummaryModal, initialExecutePhase, type ExecutePhase } from './RunExecuteStage';
-import { RunFxCell, RunFxSummary, RunGroupCurrencyDialog, RunRateCell } from './RunCurrency';
-import { groupFxOf, runNetAtRunRates } from '@/app/lib/runFx';
+import { RunFxCell, RunFxSummary, RunGroupCurrencyDialog, RunInvoiceFxCell, RunRateCell } from './RunCurrency';
+import { groupFxByInvoice, groupFxOf, runNetAtRunRates } from '@/app/lib/runFx';
 import { ManualCheckModal } from '@/app/components/payments/ManualCheckModal';
 import { ReleaseHoldDialog, type ReleaseHoldResult } from '@/app/components/ReleaseHoldDialog';
 import { FlowStepTabs } from './RunStageRail';
@@ -2994,6 +2994,11 @@ function RunPaymentsTable({
                                       listing language: white surface, light
                                       header strip, 12.5px rows, weight 500
                                       tops. */}
+                                  {(() => {
+                                  // The row's FX variance per invoice, the credit
+                                  // part and the part paid now (Mahreen, 14 Dec 2026).
+                                  const fxParts = new Map(groupFxByInvoice(run, r.group, invoices).map((p) => [p.invoiceId, p]));
+                                  return (
                                   <div className="bg-white">
                                     <table className="w-full text-[12.5px]">
                                       <thead className="bg-slate-50">
@@ -3003,6 +3008,7 @@ function RunPaymentsTable({
                                           {executed && <th className="px-3 py-2" style={{ fontWeight: 500 }}>Status</th>}
                                           <th className="px-2.5 py-2 text-right" style={{ fontWeight: 500 }}>Amount Due</th>
                                           <th className="px-2.5 py-2 text-right" style={{ fontWeight: 500 }}>Paying</th>
+                                          {fxParts.size > 0 && <th className="px-2.5 py-2 text-right" style={{ fontWeight: 500 }}>FX Variance</th>}
                                           {(onFlagLine || onRemoveLine) && <th className="w-16" />}
                                         </tr>
                                       </thead>
@@ -3058,6 +3064,11 @@ function RunPaymentsTable({
                                                   </span>
                                                 )}
                                               </td>
+                                              {fxParts.size > 0 && (
+                                                <td className="px-2.5 py-2 text-right align-top">
+                                                  <RunInvoiceFxCell part={fxParts.get(l.invoiceId)} />
+                                                </td>
+                                              )}
                                               {(onFlagLine || onRemoveLine) && (
                                                 <td className="px-2 py-2 text-right whitespace-nowrap">
                                                   {onFlagLine && (
@@ -3112,6 +3123,8 @@ function RunPaymentsTable({
                                       </div>
                                     )}
                                   </div>
+                                  );
+                                  })()}
                                 </CollapseReveal>
                               </td>
                             </tr>

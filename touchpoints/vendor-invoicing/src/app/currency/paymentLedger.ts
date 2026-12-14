@@ -84,11 +84,15 @@ export function paymentLedger(p: Payment, invoices: Invoice[], payments: Payment
           apAccount: p.apAccount,
         };
       });
-  const credits: CreditUsed[] = (p.appliedCredits ?? []).map((c) => ({
-    amount: c.amount,
-    rate: base ? 1 : payments.find((x) => x.id === c.sourcePaymentId)?.exchangeRate ?? rate,
-    account: DEFAULT_PREPAYMENT_ASSET_ACCOUNT,
-  }));
+  const credits: CreditUsed[] = (p.appliedCredits ?? []).map((c) => {
+    const src = payments.find((x) => x.id === c.sourcePaymentId);
+    return {
+      amount: c.amount,
+      rate: base ? 1 : src?.exchangeRate ?? rate,
+      account: DEFAULT_PREPAYMENT_ASSET_ACCOUNT,
+      paidOn: src?.paymentDate,
+    };
+  });
   const creditTotal = round2(credits.reduce((s, c) => s + (base ? c.amount : toBase(c.amount, c.rate)), 0));
 
   let entries: GlEntryLine[];

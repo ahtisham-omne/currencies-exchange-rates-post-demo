@@ -2,9 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { SEED_RUNS, groupKeyOf, type PaymentRun, type PaymentRunLine, type RunVendorGroup } from '../../data/paymentRuns';
 import { groupBankRate, groupRate, runGlRows } from '../runMath';
 import {
+  groupCreditByInvoice,
+  groupCreditsUsed,
+  groupFxByInvoice,
   groupFxOf,
   groupHasRate,
+  groupNeedsRateProof,
   groupNoConversion,
+  groupPaidWithCredit,
   groupRateChanged,
   otherGroupsInCurrency,
   runCostSentence,
@@ -197,5 +202,119 @@ describe('Scheduled payments and runs show today’s rate until the payment date
     expect(runRateState({ ...run, paymentDate: '2026-12-10' }, '2026-12-07')).toBe('estimate');
     expect(runRateState({ ...run, paymentDate: '2026-12-07', status: 'Completed' }, '2026-12-07')).toBe('editable');
     expect(runRateState({ ...run, reconciled: { by: 'A', at: '2026-12-07' } }, '2026-12-07')).toBe('reconciled');
+  });
+});
+
+/* Mahreen's run points, 14 Dec 2026: vendor credit in the payment's own
+ * currency keeps its own rate; the row's FX variance is the credit part
+ * plus the cash part, split per invoice; a payment the credit covers reads
+ * "Paid with credit"; past 10% off the daily market rate the run asks for
+ * the bank advice or receipt. */
+
+/** One vendor, its invoices in USD from the PKR account, at the rate `bankRate`. */
+function creditRun(lines: PaymentRunLine[], creditApplied: RunVendorGroup['creditApplied'], bankRate = 280): PaymentRun {
+  return {
+    ...SEED_RUNS[0],
+    id: 'RUN-CR',
+    status: 'Approved',
+    paymentDate: DATE,
+    reconciled: undefined,
+    bankRates: undefined,
+    lines,
+    groups: [group('Alpha', 'USD', '1020-Payroll', { bankRate, creditApplied })],
+  };
+}
+
+describe('Vendor credit in a run, and the FX variance it carries', () => {
+  it("Mahreen's example: $10,000 at Rs270, $4,000 credit at Rs265, $6,000 paid at Rs280", () => {
+    const run = creditRun([line(1, 'Alpha', 'USD', 10000, 270)], [{ paymentId: 'pp-1', paymentNumber: 'PMT-1', amount: 4000, rate: 265, paidOn: '2025-09-15' }]);
+    const g = run.groups[0];
+    const fx = groupFxOf(run, g)!;
+    expect(fx.carried).toBe(2700000);
+    expect(fx.credit).toBe(1060000);
+    expect(fx.cost).toBe(1680000);
+    expect(fx.amount).toBe(-40000);
+    const [part] = groupFxByInvoice(run, g);
+    expect(part.credit).toBe(4000);
+    expect(part.creditFx).toBe(20000);
+    expect(part.cash).toBe(6000);
+    expect(part.cashFx).toBe(-60000);
+    expect(part.fx).toBe(-40000);
+    // The credit keeps the day it was paid.
+    expect(groupCreditsUsed(run, g)[0].paidOn).toBe('2025-09-15');
+  });
+
+  it('splits per invoice, each credit at its own rate, and adds up to the row', () => {
+    // Oldest due first: INV-1 (due Oct 10) takes the first credit in full
+    // and part of the second; INV-2 takes the rest of it.
+    const l1 = { ...line(1, 'Alpha', 'USD', 3000, 270), dueDate: '2025-10-10' };
+    const l2 = { ...line(2, 'Alpha', 'USD', 5000, 275), dueDate: '2025-10-15' };
+    const run = creditRun(
+      [l2, l1],
+      [
+        { paymentId: 'pp-1', paymentNumber: 'PMT-1', amount: 2000, rate: 265 },
+        { paymentId: 'pp-2', paymentNumber: 'PMT-2', amount: 2500, rate: 268 },
+      ],
+      282,
+    );
+    const g = run.groups[0];
+    const byInvoice = groupCreditByInvoice(run, g);
+    expect(byInvoice.get('inv-1')!.map((c) => [c.amount, c.rate])).toEqual([[2000, 265], [1000, 268]]);
+    expect(byInvoice.get('inv-2')!.map((c) => [c.amount, c.rate])).toEqual([[1500, 268]]);
+    const parts = groupFxByInvoice(run, g);
+    const p1 = parts.find((p) => p.invoiceId === 'inv-1')!;
+    const p2 = parts.find((p) => p.invoiceId === 'inv-2')!;
+    expect(p1.creditFx).toBe(r2(2000 * (270 - 265) + 1000 * (270 - 268)));
+    expect(p1.cash).toBe(0);
+    expect(p1.cashFx).toBe(0);
+    expect(p2.creditFx).toBe(r2(1500 * (275 - 268)));
+    expect(p2.cash).toBe(3500);
+    expect(p2.cashFx).toBe(r2(3500 * (275 - 282)));
+    expect(r2(parts.reduce((s, p) => s + p.fx, 0))).toBe(groupFxOf(run, g)!.amount);
+  });
+
+  it('a credit recorded against an invoice lands on it first', () => {
+    const l1 = { ...line(1, 'Alpha', 'USD', 1000, 270), dueDate: '2025-10-10' };
+    const l2 = { ...line(2, 'Alpha', 'USD', 1000, 272), dueDate: '2025-10-15' };
+    const run = creditRun([l1, l2], [{ paymentId: 'pp-1', paymentNumber: 'PMT-1', amount: 400, rate: 266, anchoredInvoiceNumber: l2.invoiceNumber }]);
+    const byInvoice = groupCreditByInvoice(run, run.groups[0]);
+    expect(byInvoice.has('inv-1')).toBe(false);
+    expect(byInvoice.get('inv-2')!.map((c) => c.amount)).toEqual([400]);
+  });
+
+  it('reads "Paid with credit" when the credit covers it: no rate, no cash, the credit part only', () => {
+    const run = creditRun([line(1, 'Alpha', 'USD', 1000, 270)], [{ paymentId: 'pp-1', paymentNumber: 'PMT-1', amount: 1000, rate: 265 }]);
+    const g = run.groups[0];
+    expect(groupPaidWithCredit(run, g)).toBe(true);
+    const fx = groupFxOf(run, g)!;
+    expect(fx.cost).toBe(0);
+    expect(fx.amount).toBe(5000);
+    // Not offered "Use this rate for the other USD payments".
+    const two: PaymentRun = {
+      ...run,
+      lines: [...run.lines, line(2, 'Bravo', 'USD', 500, 270)],
+      groups: [...run.groups, group('Bravo', 'USD', '1010-Operating')],
+    };
+    expect(otherGroupsInCurrency(two, two.groups[1])).toEqual([]);
+    // Its rate never holds the run.
+    expect(groupNeedsRateProof({ ...run, groups: [{ ...g, bankRate: 400 }] }, { ...g, bankRate: 400 })).toBe(false);
+  });
+});
+
+describe('Limits in a run: past 10% it asks for the bank advice or receipt', () => {
+  it('holds only a rate more than 10% off with nothing attached', () => {
+    const run = testRun();
+    const alpha = run.groups[0];
+    const day = groupRate(run, alpha);
+    const at = (pct: number, proof?: RunVendorGroup['rateProof']) => {
+      const g = { ...alpha, bankRate: r2(day * (1 + pct / 100)), rateProof: proof };
+      return groupNeedsRateProof({ ...run, groups: [g, ...run.groups.slice(1)] }, g);
+    };
+    expect(at(0)).toBe(false);
+    // 5% to 10% only warns.
+    expect(at(7)).toBe(false);
+    expect(at(10.5)).toBe(true);
+    expect(at(-12)).toBe(true);
+    expect(at(12, [{ name: 'bank-advice.pdf', size: '120 KB', type: 'application/pdf' }])).toBe(false);
   });
 });
