@@ -8391,6 +8391,7 @@ export function RecordPaymentFlow({
             dayRate={dayRateFor(v)}
             lines={mode === 'pay' ? settledLinesFor(v) : []}
             credits={mode === 'pay' ? creditsUsedFor(v) : []}
+            isPrepayment={mode !== 'pay'}
             allowedPct={apSettings.allowedDifferencePct}
             canRecordPastAllowed={apPerms.canChangePaymentRate}
             onSave={(next) => {

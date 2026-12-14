@@ -328,6 +328,10 @@ export interface PaymentCurrencyConfigDialogProps {
    *  from the daily market rate (5%) it warns, never blocks. Without it,
    *  Settings' allowed difference applies. */
   reasonFromPct?: number;
+  /** Whether this is a prepayment. Left out, a payment with no invoice lines
+   *  counts as one; Record Payment says so, since a payment against invoices
+   *  with nothing entered yet is not a prepayment (Mahreen, 14 Dec 2026). */
+  isPrepayment?: boolean;
   /** A run's payment (Mahreen, 14 Dec 2026): past this far from the daily
    *  market rate (10%) it asks for the bank advice or receipt, never blocks. */
   proofFromPct?: number;
@@ -366,6 +370,7 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
     confirmUnchanged = false,
     accountLocked = false,
     reasonFromPct,
+    isPrepayment,
     proofFromPct,
     applyToOthers,
     readOnlyNote,
@@ -447,7 +452,7 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
   const split = fx && creditsUsed.length > 0 ? fxSplitOf(lines, creditsUsed, cost) : null;
   // The credit covers it all: nothing converts, only the credit's FX variance.
   const creditOnly = !base && creditsUsed.length > 0 && vendorReceives <= 0.004;
-  const prepayment = !base && lines.length === 0;
+  const prepayment = !base && (isPrepayment ?? lines.length === 0);
   // A run's payment (7 Dec 2026, evening) warns at 5% or more, never
   // blocks; elsewhere Settings' allowed difference applies.
   const runCheck = reasonFromPct != null;
@@ -860,6 +865,12 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
                 paidLabel={estimate ? `Paid · Today's rate, ${formatRateDate(today)}` : `Paid · Payment date ${formatRateDate(paymentDate)}`}
                 estimate={estimate}
               />
+            </Section>
+          )}
+
+          {!base && !prepayment && lines.length === 0 && (
+            <Section label="FX variance" tip={PAYMENT_FX_VARIANCE_TITLE}>
+              <p className="text-[11.5px] text-slate-500 leading-relaxed">Enter an amount against an invoice to see the FX variance between it and this payment.</p>
             </Section>
           )}
 
