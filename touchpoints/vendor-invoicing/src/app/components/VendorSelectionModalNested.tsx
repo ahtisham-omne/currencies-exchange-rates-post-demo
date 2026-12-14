@@ -1109,6 +1109,16 @@ export function VendorSelectionModalNested(props: VendorSelectionModalProps) {
   // FLOW decides the invoice kind, and that kind bounds which term
   // categories the invoice can take — a pre-invoice cannot run on NET
   // terms, a received-goods invoice cannot run on prepayment terms.
+  // One invoice has one currency (Mahreen 12/14): once a PO is picked,
+  // POs in another currency lock and go on a separate invoice.
+  const selectionCurrency: string | null = useMemo(() => {
+    for (const vendor of mockVendors) {
+      for (const po of vendor.purchaseOrders) {
+        if (selectedPOs.has(`${vendor.vendorCode}-${po.poNumber}`)) return (po.currency ?? vendor.currency ?? '').toUpperCase() || null;
+      }
+    }
+    return null;
+  }, [selectedPOs]);
   // Selected POs whose vendor term conflicts feed the footer warning so
   // the user knows a different term gets picked at create.
   const termKindConflicts = useMemo(() => {
@@ -2052,6 +2062,7 @@ export function VendorSelectionModalNested(props: VendorSelectionModalProps) {
                   isExpanded={expandedVendors.has(vendor.id)}
                   onToggle={() => toggleVendor(vendor.id)}
                   selectedPOs={selectedPOs}
+                  selectionCurrency={selectionCurrency}
                   selectedItemIds={selectedItemIds}
                   selectedGRNs={selectedGRNs}
                   collapsedPOItemTables={collapsedPOItemTables}
@@ -2588,6 +2599,8 @@ interface VendorNestedRowProps {
   isExpanded: boolean;
   onToggle: () => void;
   selectedPOs: Set<string>;
+  /** Currency of the POs already picked: other currencies lock (Mahreen 12/14). */
+  selectionCurrency?: string | null;
   selectedItemIds: Set<string>;
   selectedGRNs: Set<string>;
   collapsedPOItemTables: Set<string>;
@@ -2913,6 +2926,7 @@ function VendorNestedRow({
   isExpanded,
   onToggle,
   selectedPOs,
+  selectionCurrency,
   selectedItemIds,
   selectedGRNs,
   collapsedPOItemTables,
@@ -3552,7 +3566,9 @@ function VendorNestedRow({
                 // V1 mixed-kind lock: once one kind is in the selection,
                 // the other kind disables (this PO stays selectable if it
                 // is already part of the selection).
-                const isPOLocked = displayStatus === 'Closed' || displayStatus === 'Fully Invoiced' || isPOAlreadyOnInvoice || isFlowLocked;
+                const poCurrency = (po.currency ?? vendor.currency ?? '').toUpperCase();
+                const isCurrencyLocked = !!selectionCurrency && !!poCurrency && poCurrency !== selectionCurrency && !selectedPOs.has(poKey);
+                const isPOLocked = displayStatus === 'Closed' || displayStatus === 'Fully Invoiced' || isPOAlreadyOnInvoice || isFlowLocked || isCurrencyLocked;
                 // Partially received PO in the Inventory flow (BA 9/6):
                 // stays selectable — the cursor tip just explains why only
                 // the received lines can tick.
@@ -3571,7 +3587,12 @@ function VendorNestedRow({
                 // The locked reason, shared by the checkbox tooltip and
                 // the whole-card tooltip so hovering ANYWHERE explains
                 // why the row is disabled (8/31/26 feedback).
-                const lockedReason = isFlowLocked && !(displayStatus === 'Closed' || displayStatus === 'Fully Invoiced') ? (
+                const lockedReason = isCurrencyLocked && !(displayStatus === 'Closed' || displayStatus === 'Fully Invoiced') ? (
+                  <>
+                    <p className="text-[11px] text-foreground leading-snug" style={{ fontWeight: 500 }}>This PO is in {poCurrency}</p>
+                    <p className="text-[11px] text-slate-500 leading-snug mt-0.5">An invoice has one currency. Invoice POs in {poCurrency} on a separate invoice.</p>
+                  </>
+                ) : isFlowLocked && !(displayStatus === 'Closed' || displayStatus === 'Fully Invoiced') ? (
                   flowKind === 'pre' ? (
                     <>
                       <p className="text-[11px] text-foreground leading-snug" style={{ fontWeight: 500 }}>Nothing left to pre-invoice</p>
@@ -3684,7 +3705,7 @@ function VendorNestedRow({
                                 <Tooltip delayDuration={150}>
                                   <TooltipTrigger asChild>
                                     <span className="text-[9px] font-bold px-1.5 py-0.25 rounded-sm border bg-violet-50 text-violet-700 border-violet-200 cursor-help">
-                                      {`Prepaid · ${prepaidText(ctx, vendor.currency)}`}
+                                      {`Prepaid · ${prepaidText(ctx, po.currency ?? vendor.currency)}`}
                                     </span>
                                   </TooltipTrigger>
                                   {/* The full reconciliation story lives in
@@ -3695,7 +3716,7 @@ function VendorNestedRow({
                                     <p className="text-[11px] text-foreground leading-snug" style={{ fontWeight: 500 }}>Prepaid on this PO</p>
                                     <p className="text-[11px] text-slate-500 leading-snug mt-0.5 ">
                                       <span className="text-violet-700" style={{ fontWeight: 600 }}>{ctx.preInvoiceNumber}</span> already paid{' '}
-                                      <span className="text-violet-700" style={{ fontWeight: 600 }}>{prepaidText(ctx, vendor.currency)}</span> against PO-{po.poNumber}. It's applied automatically when you invoice this receiving.
+                                      <span className="text-violet-700" style={{ fontWeight: 600 }}>{prepaidText(ctx, po.currency ?? vendor.currency)}</span> against PO-{po.poNumber}. It's applied automatically when you invoice this receiving.
                                     </p>
                                   </TooltipContent>
                                 </Tooltip>
@@ -3738,7 +3759,7 @@ function VendorNestedRow({
                                     : 'text-green-600 bg-green-50 border-green-100'
                                 } px-1.5 py-0.5 border rounded flex items-center gap-1`}>
                                   {isPreInvoiceEligible ? <Tag className="w-2.5 h-2.5" /> : <CheckCircle2 className="w-2.5 h-2.5" />}
-                                  {isPreInvoiceEligible ? 'Pre-Invoice' : 'Invoiced'}: <PoMoney value={po.invoicedAmount ?? 0} currency={vendor.currency} po={po} />
+                                  {isPreInvoiceEligible ? 'Pre-Invoice' : 'Invoiced'}: <PoMoney value={po.invoicedAmount ?? 0} currency={po.currency ?? vendor.currency} po={po} />
                                   {isPreInvoiceEligible && (
                                     <Tooltip>
                                       <TooltipTrigger asChild>
@@ -3963,7 +3984,7 @@ function VendorNestedRow({
                                     </td>
                                     <td className="px-4 py-3 text-right">
                                       <div className="font-semibold text-gray-900">{item.quantity} {item.uom}</div>
-                                      <div className="text-[10px] font-medium text-gray-500"><PoMoney value={item.quantity * item.unitPrice} currency={vendor.currency} po={po} /></div>
+                                      <div className="text-[10px] font-medium text-gray-500"><PoMoney value={item.quantity * item.unitPrice} currency={po.currency ?? vendor.currency} po={po} /></div>
                                     </td>
                                     {/* Received Qty — BA UX feedback. Lights up
                                         red when received exceeds ordered (over-
@@ -3990,11 +4011,11 @@ function VendorNestedRow({
                                         <span className={`font-bold ${isFullyInvoiced ? 'text-success' : isPartiallyInvoiced ? 'text-success/80' : 'text-gray-400'}`}>
                                           {item.invoicedQty || 0} {item.uom}
                                         </span>
-                                        <span className={`text-[10px] font-semibold ${prevInvoicedAmt > 0 ? 'text-success/70' : 'text-gray-300'}`}><PoMoney value={prevInvoicedAmt} currency={vendor.currency} po={po} /></span>
+                                        <span className={`text-[10px] font-semibold ${prevInvoicedAmt > 0 ? 'text-success/70' : 'text-gray-300'}`}><PoMoney value={prevInvoicedAmt} currency={po.currency ?? vendor.currency} po={po} /></span>
                                       </div>
                                     </td>
                                     <td className="px-4 py-3 text-right">
-                                      <div className="font-semibold text-gray-900"><PoMoney value={item.unitPrice} currency={vendor.currency} po={po} /></div>
+                                      <div className="font-semibold text-gray-900"><PoMoney value={item.unitPrice} currency={po.currency ?? vendor.currency} po={po} /></div>
                                       <div className="text-[10px] text-slate-400" style={{ fontWeight: 500 }}>per {item.uom}</div>
                                     </td>
                                     {/* Remaining Qty — quantity only (per BA:
@@ -4211,14 +4232,14 @@ function VendorNestedRow({
                                 <Tooltip delayDuration={150}>
                                   <TooltipTrigger asChild>
                                     <span className="text-[9px] font-bold px-1.5 py-0.25 rounded-sm border bg-violet-50 text-violet-700 border-violet-200 cursor-help">
-                                      {`Prepaid · ${prepaidText(ctx, vendor.currency)}`}
+                                      {`Prepaid · ${prepaidText(ctx, po.currency ?? vendor.currency)}`}
                                     </span>
                                   </TooltipTrigger>
                                   <TooltipContent side="top" className="max-w-[290px] p-2.5 bg-white border border-border rounded-lg shadow-md">
                                     <p className="text-[11px] text-foreground leading-snug" style={{ fontWeight: 500 }}>Prepaid on this PO</p>
                                     <p className="text-[11px] text-slate-500 leading-snug mt-0.5 ">
                                       <span className="text-violet-700" style={{ fontWeight: 600 }}>{ctx.preInvoiceNumber}</span> already paid{' '}
-                                      <span className="text-violet-700" style={{ fontWeight: 600 }}>{prepaidText(ctx, vendor.currency)}</span> against PO-{grn.poNumber}. It's applied automatically when you invoice this receiving.
+                                      <span className="text-violet-700" style={{ fontWeight: 600 }}>{prepaidText(ctx, po.currency ?? vendor.currency)}</span> against PO-{grn.poNumber}. It's applied automatically when you invoice this receiving.
                                     </p>
                                   </TooltipContent>
                                 </Tooltip>
@@ -4316,14 +4337,14 @@ function VendorNestedRow({
                                 <Tooltip delayDuration={150}>
                                   <TooltipTrigger asChild>
                                     <span className="text-[9px] font-bold px-1.5 py-0.25 rounded-sm border bg-violet-50 text-violet-700 border-violet-200 cursor-help">
-                                      {`Prepaid · ${prepaidText(ctx, vendor.currency)}`}
+                                      {`Prepaid · ${prepaidText(ctx, po.currency ?? vendor.currency)}`}
                                     </span>
                                   </TooltipTrigger>
                                   <TooltipContent side="top" className="max-w-[290px] p-2.5 bg-white border border-border rounded-lg shadow-md">
                                     <p className="text-[11px] text-foreground leading-snug" style={{ fontWeight: 500 }}>Prepaid on this PO</p>
                                     <p className="text-[11px] text-slate-500 leading-snug mt-0.5 ">
                                       <span className="text-violet-700" style={{ fontWeight: 600 }}>{ctx.preInvoiceNumber}</span> already paid{' '}
-                                      <span className="text-violet-700" style={{ fontWeight: 600 }}>{prepaidText(ctx, vendor.currency)}</span> against PO-{grn.poNumber}. It's applied automatically when you invoice this receiving.
+                                      <span className="text-violet-700" style={{ fontWeight: 600 }}>{prepaidText(ctx, po.currency ?? vendor.currency)}</span> against PO-{grn.poNumber}. It's applied automatically when you invoice this receiving.
                                     </p>
                                   </TooltipContent>
                                 </Tooltip>
@@ -4491,7 +4512,7 @@ function VendorNestedRow({
                                       </div>
                                     </td>
                                     <td className="px-4 py-3 text-right">
-                                      <div className="font-semibold text-gray-900"><PoMoney value={item.unitPrice} currency={vendor.currency} po={po} /></div>
+                                      <div className="font-semibold text-gray-900"><PoMoney value={item.unitPrice} currency={po.currency ?? vendor.currency} po={po} /></div>
                                       <div className="text-[10px] text-slate-400" style={{ fontWeight: 500 }}>per {item.uom}</div>
                                     </td>
                                     {/* Received, quantity only (per BA). */}
@@ -4511,12 +4532,12 @@ function VendorNestedRow({
                                                 <div className="space-y-2 text-left">
                                                   <div className="flex items-center justify-between">
                                                     <span className="text-[9px] font-bold text-success tracking-widest">Linked Invoices</span>
-                                                    <span className="text-[9px] font-semibold text-gray-400">Total: <PoMoney value={invoicedValue} currency={vendor.currency} po={po} /></span>
+                                                    <span className="text-[9px] font-semibold text-gray-400">Total: <PoMoney value={invoicedValue} currency={po.currency ?? vendor.currency} po={po} /></span>
                                                   </div>
                                                   <div className="space-y-1">
                                                     <div className="flex items-center justify-between border-b border-gray-50 pb-1">
                                                       <span className="text-[10px] font-semibold text-gray-900">PINV-001-V001</span>
-                                                      <span className="text-[10px] font-bold text-success"><PoMoney value={invoicedValue} currency={vendor.currency} po={po} /></span>
+                                                      <span className="text-[10px] font-bold text-success"><PoMoney value={invoicedValue} currency={po.currency ?? vendor.currency} po={po} /></span>
                                                     </div>
                                                   </div>
                                                   <p className="text-[10px] text-gray-500 font-medium">This quantity has already been recorded in preceding invoices.</p>
@@ -4525,7 +4546,7 @@ function VendorNestedRow({
                                             </HoverCard>
                                           )}
                                         </div>
-                                        <div className="text-[10px] font-semibold text-success/70"><PoMoney value={invoicedValue} currency={vendor.currency} po={po} /></div>
+                                        <div className="text-[10px] font-semibold text-success/70"><PoMoney value={invoicedValue} currency={po.currency ?? vendor.currency} po={po} /></div>
                                       </div>
                                     </td>
                                     {/* Remaining, quantity only (per BA). */}

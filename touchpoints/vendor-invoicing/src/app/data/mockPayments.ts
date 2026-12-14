@@ -619,6 +619,9 @@ function anchorPrepaymentsToPreInvoices(payments: Payment[]): Payment[] {
 // demos the whole prepayment story (feedback 7/22/26): a few on-account
 // advances to pick from PLUS one or two anchored to a pre-invoice that
 // auto-apply. Seeded deterministically for whoever tops the list.
+/** Vendors that also bill in a second currency (see mockInvoices). */
+const SECOND_CURRENCY_OF: Record<string, string> = { 'Acme Supplies Co.': 'GBP' };
+
 function seedFirstVendorPrepayments(payments: Payment[]): Payment[] {
   const payable = (inv: (typeof mockInvoices)[number]) =>
     (inv.status === 'Approved' || inv.status === 'Partially Paid' || inv.status === 'Pending Approval') &&
@@ -667,6 +670,13 @@ function seedFirstVendorPrepayments(payments: Payment[]): Payment[] {
 
   // 3 on-account advances to choose from ($1,000 / $3,000 / $5,000).
   const onAccount = [1000, 3000, 5000].map((amt, i) => mk(i + 1, amt, {}));
+  // A credit in the vendor's second currency (Mahreen 12/14): it applies
+  // only to that currency's invoices, so the vendor shows
+  // "Available $9,000.00 · £2,000.00".
+  const second = SECOND_CURRENCY_OF[first];
+  if (second) {
+    onAccount.push(mk(4, 2000, { currency: second, ...stampPaymentRate(second, ago(240 + 4 * 21)), memo: `On-account advance in ${second}, available to apply` }));
+  }
 
   // 1 to 2 advances anchored to the vendor's own open invoices so the
   // "invoice-level prepayment" case always demos. Pre-invoices are the

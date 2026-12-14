@@ -73,6 +73,7 @@ import {
 import { PaymentHoldLock } from '@/app/components/PaymentHoldLock';
 import { useState } from 'react';
 import type { Invoice } from '@/app/data/mockInvoices';
+import { mockInvoices } from '@/app/data/mockInvoices';
 import { getRowActionGroups, type InvoiceActionId } from '@/app/data/invoiceActions';
 import { actionToneClass, type ActionTone } from '@/app/lib/actionMenuTone';
 import { VendorAvatar } from '@/app/components/VendorAvatar';
@@ -666,6 +667,46 @@ function VendorStatMoney({ value, currency }: { value: number; currency: string 
   );
 }
 
+/** What the business owes a vendor (Mahreen 12/14): one total in the base
+ *  currency, with what is owed in each currency on hover. A vendor can bill
+ *  in several currencies, so the figure sums each invoice at its own rate. */
+function VendorOwedMoney({ vendor, fallback }: { vendor: string; fallback: number }) {
+  const open = mockInvoices.filter(
+    (i) => i.vendor === vendor && i.type !== 'Pre-Invoice' && i.outstandingBalance > 0 && !['Cancelled', 'Draft', 'Rejected'].includes(i.status as string),
+  );
+  if (open.length === 0) return <VendorStatMoney value={fallback} currency={vendorCurrencyOf(vendor)} />;
+  const byCur: { code: string; amount: number }[] = [];
+  open.forEach((i) => {
+    const code = (i.currency || BASE_CURRENCY).toUpperCase();
+    const row = byCur.find((x) => x.code === code);
+    if (row) row.amount += i.outstandingBalance;
+    else byCur.push({ code, amount: i.outstandingBalance });
+  });
+  const base = open.reduce((s, i) => s + toInvoiceBase(i, i.outstandingBalance), 0);
+  const total = formatCompactMoney(base, BASE_CURRENCY);
+  if (byCur.length === 1 && isBaseCurrency(byCur[0].code)) return <>{total}</>;
+  return (
+    <PTooltip>
+      <PTooltipTrigger asChild>
+        <span className="cursor-help underline decoration-dotted decoration-slate-300 underline-offset-4">{total}</span>
+      </PTooltipTrigger>
+      <PTooltipContent side="top" className="max-w-[260px] p-2.5 bg-white border border-border rounded-lg shadow-md z-[400]">
+        <p className="text-[11px] text-slate-500 mb-1" style={{ fontWeight: 500 }}>Owed per currency</p>
+        {byCur.map((r) => (
+          <p key={r.code} className="text-[12px] text-foreground flex justify-between gap-4">
+            <span>{r.code}</span>
+            <span style={{ fontWeight: 600 }}>{formatMoney(Math.round(r.amount * 100) / 100, r.code)}</span>
+          </p>
+        ))}
+        <p className="text-[11px] text-slate-500 mt-1.5 pt-1.5 border-t border-slate-100 flex justify-between gap-4">
+          <span>Total in {BASE_CURRENCY}</span>
+          <span className="text-foreground" style={{ fontWeight: 600 }}>{formatMoney(Math.round(base * 100) / 100, BASE_CURRENCY)}</span>
+        </p>
+      </PTooltipContent>
+    </PTooltip>
+  );
+}
+
 interface VendorQuickCardProps {
   vendor: string;
   description?: string;
@@ -893,7 +934,7 @@ function VendorFullCard({ vendor, description, open, onClose }: VendorFullCardPr
             </div>
             <div className="px-2.5 py-2 text-center border-l border-border/40">
               <p className="text-[16px] text-foreground " style={{ fontWeight: 600 }}>
-                <VendorStatMoney value={stats.outstanding} currency={vendorCurrencyOf(vendor)} />
+                <VendorOwedMoney vendor={vendor} fallback={stats.outstanding} />
               </p>
               <p
                 className="text-[10px] text-muted-foreground mt-0.5"

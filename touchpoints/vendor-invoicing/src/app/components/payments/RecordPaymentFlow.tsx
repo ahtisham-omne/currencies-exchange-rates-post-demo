@@ -225,57 +225,21 @@ const fmtDeadline = (iso: string) => {
  *  carries a one-click discounted amount for the negotiated-after-the-fact
  *  case. Shared by both invoice tables. */
 /** A table header with its ⓘ (Currency & Exchange Rates columns). */
-/** Which currency's invoices this payment settles, for a vendor with open
- *  invoices in more than one (one payment can't mix currencies). The
- *  partner segmented style: flag, code, open count. */
-function InvoiceCurrencySwitch({
-  counts,
-  value,
-  onChange,
-}: {
-  counts: { code: string; count: number }[];
-  value: string;
-  onChange: (code: string) => void;
-}) {
-  return (
-    <span className="ml-auto inline-flex items-center gap-2">
-      <span className="text-[11px] text-slate-500 inline-flex items-center gap-1" style={{ fontWeight: 500 }}>
-        Invoice Currency
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Info className="w-3 h-3 text-slate-300 cursor-help" />
-          </TooltipTrigger>
-          <TooltipContent side="top" className="max-w-[240px] p-2.5 bg-white border border-border rounded-lg shadow-md z-[300]">
-            <p className="text-[11px] text-slate-500 leading-snug">
-              This vendor has open invoices in more than one currency. One payment can’t mix currencies, so each currency is paid separately.
-            </p>
-          </TooltipContent>
-        </Tooltip>
-      </span>
-      <span role="radiogroup" aria-label="Invoice currency" className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-white p-0.5">
-        {counts.map(({ code, count }) => {
-          const on = code === value;
-          return (
-            <button
-              key={code}
-              type="button"
-              role="radio"
-              aria-checked={on}
-              onClick={() => { if (!on) onChange(code); }}
-              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] whitespace-nowrap transition-colors cursor-pointer ${
-                on ? 'bg-[#EDF4FF] text-[#0A77FF]' : 'text-muted-foreground hover:bg-muted'
-              }`}
-              style={{ fontWeight: on ? 500 : 400 }}
-            >
-              <CurrencyFlag code={code} size={14} />
-              <span>{code}</span>
-              <span className={on ? 'text-[#0A77FF]/70' : 'text-slate-400'}>{count}</span>
-            </button>
-          );
-        })}
-      </span>
-    </span>
-  );
+/** Amounts grouped by currency, in first-seen order. */
+function sumByCurrency(items: { code: string; amount: number }[]): { code: string; amount: number }[] {
+  const out: { code: string; amount: number }[] = [];
+  items.forEach(({ code, amount }) => {
+    const row = out.find((x) => x.code === code);
+    if (row) row.amount = Math.round((row.amount + amount) * 100) / 100;
+    else out.push({ code, amount: Math.round(amount * 100) / 100 });
+  });
+  return out.filter((x) => Math.abs(x.amount) > 0.004);
+}
+/** "Available $9,000.00 · £2,000.00": one figure per currency. Hidden when
+ *  everything is already in the base currency (the main figure says it). */
+function perCurrencyLine(rows: { code: string; amount: number }[], prefix = ''): string | null {
+  if (rows.length === 0 || (rows.length === 1 && isBaseCurrency(rows[0].code))) return null;
+  return prefix + rows.map((r) => formatMoney(r.amount, r.code)).join(' · ');
 }
 
 function FxHeader({ children, tip }: { children: React.ReactNode; tip: string }) {
@@ -1259,6 +1223,9 @@ export function RecordPaymentFlow({
           currency,
           /** Open invoices per currency, when the vendor has more than one. */
           currencyCounts: codes.length > 1 ? currencyCounts : [],
+          /** Open invoices in the vendor's other currencies: listed, but
+           *  greyed out once this payment's currency is set (Mahreen 12/14). */
+          otherOpen: codes.length > 1 ? allOpen.filter((inv) => invCurrency(inv) !== currency) : [],
         };
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1284,7 +1251,7 @@ export function RecordPaymentFlow({
     const known = new Set(vendorRows.map((r) => r.vendor));
     const extra = mockVendors
       .filter((mv) => !known.has(mv.vendorName))
-      .map((mv) => ({ vendor: mv.vendorName, open: [] as Invoice[], closed: [] as Invoice[], due: 0, terms: mv.paymentTerms ?? 'Net 30', currency: vendorPaymentCurrency(mv.vendorName), currencyCounts: [] as { code: string; count: number }[] }));
+      .map((mv) => ({ vendor: mv.vendorName, open: [] as Invoice[], closed: [] as Invoice[], due: 0, terms: mv.paymentTerms ?? 'Net 30', currency: vendorPaymentCurrency(mv.vendorName), currencyCounts: [] as { code: string; count: number }[], otherOpen: [] as Invoice[] }));
     return [...vendorRows, ...extra];
   }, [vendorRows, mode, includePaid]);
 
@@ -2197,6 +2164,13 @@ export function RecordPaymentFlow({
     payments
       .filter((p) => p.type === 'Prepayment' && p.vendor === vendor && !p.preInvoiceId && (p.unappliedAmount ?? 0) > 0 && creditInRowCurrency(p, vendor))
       .reduce((s, p) => s + creditBaseOf(p), 0);
+  /** Vendor credit in every currency (Mahreen 12/14): each applies only to
+   *  invoices in its own currency, so it is shown per currency. */
+  const creditsOfVendor = (vendor: string) =>
+    payments.filter((p) => p.type === 'Prepayment' && p.vendor === vendor && !p.preInvoiceId && (p.unappliedAmount ?? 0) > 0);
+  const creditByCurrencyFor = (vendor: string) =>
+    sumByCurrency(creditsOfVendor(vendor).map((p) => ({ code: (p.currency || BASE_CURRENCY).toUpperCase(), amount: p.unappliedAmount ?? 0 })));
+  const creditAllBaseFor = (vendor: string) => creditsOfVendor(vendor).reduce((s, p) => s + creditBaseOf(p), 0);
   /** Invoice balances in base, each at its own invoice rate (what A/P carries). */
   const dueBaseOf = (list: Invoice[]) => list.reduce((sum, inv) => sum + toInvoiceBase(inv, inv.outstandingBalance), 0);
   const fmtBase = (n: number) => formatMoney(Math.round(n * 100) / 100, BASE_CURRENCY);
@@ -2541,6 +2515,64 @@ export function RecordPaymentFlow({
     setBankRateByVendor((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => !k.startsWith(`${vendor}|`))));
     setPrepayDraws(drop);
     setPrepayApply(drop);
+  };
+
+  /** An invoice in the vendor's other currency (Mahreen 12/14): while
+   *  nothing is picked it can start the payment, which then takes its
+   *  currency; once an invoice is picked it is greyed out. */
+  const otherCurrencyBlocked = (row: (typeof baseRows)[number]) =>
+    selectedVendors.includes(row.vendor) && row.open.some((o) => lineFor(o).selected);
+  const OTHER_CURRENCY_TIP = 'Pay invoices in another currency in a separate payment.';
+  const pickOtherCurrencyInvoice = (row: (typeof baseRows)[number], inv: Invoice) => {
+    if (otherCurrencyBlocked(row)) return;
+    setSelectedPreInvoiceIds([]);
+    switchInvoiceCurrency(row.vendor, invCurrency(inv));
+    if (!selectedVendors.includes(row.vendor)) setSelectedVendors((prev) => [...prev, row.vendor]);
+    setLines((prev) => ({ ...prev, [inv.id]: { amount: 0, selected: true } }));
+  };
+  const renderOtherCurrencyRows = (row: (typeof baseRows)[number], list: Invoice[]) => {
+    if (list.length === 0) return null;
+    const blocked = otherCurrencyBlocked(row);
+    return list.map((inv) => {
+      const card = (
+        <div
+          key={inv.id}
+          aria-disabled={blocked}
+          className={`rounded-xl border px-3 py-2 flex items-center gap-3 transition-all ${blocked ? 'cursor-not-allowed opacity-50 bg-slate-50' : 'cursor-pointer bg-white hover:border-slate-300'}`}
+          style={{ borderColor: 'hsl(var(--border))' }}
+          onClick={() => pickOtherCurrencyInvoice(row, inv)}
+        >
+          <Checkbox checked={false} disabled={blocked} className="shrink-0" onClick={(e) => e.stopPropagation()} onCheckedChange={() => pickOtherCurrencyInvoice(row, inv)} />
+          <div className="w-7 h-7 rounded-md flex items-center justify-center shrink-0 bg-slate-100 text-slate-400">
+            <Receipt className="w-3.5 h-3.5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <span className="text-[13px] text-slate-900" style={{ fontWeight: 600 }}>{inv.invoiceNumber}</span>
+              <span className="inline-flex items-center gap-1 px-1.5 py-px rounded-md text-[10px] border bg-white text-slate-600 border-slate-200" style={{ fontWeight: 600 }}>
+                <CurrencyFlag code={invCurrency(inv)} size={12} />
+                {invCurrency(inv)}
+              </span>
+            </div>
+            <div className="mt-0.5 text-[10px] text-gray-500" style={{ fontWeight: 500 }}>Due {formatUsDate(inv.dueDate)}</div>
+          </div>
+          <div className="flex flex-col items-end leading-none shrink-0">
+            <span className="text-[14px] text-slate-900 whitespace-nowrap" style={{ fontWeight: 700 }}>{fmtIn(invCurrency(inv))(inv.outstandingBalance)}</span>
+            <span className="text-[9px] text-slate-400 mt-1 whitespace-nowrap" style={{ fontWeight: 600 }}>Balance Due</span>
+          </div>
+        </div>
+      );
+      return blocked ? (
+        <Tooltip key={inv.id}>
+          <TooltipTrigger asChild>{card}</TooltipTrigger>
+          <TooltipContent side="top" className="max-w-[240px] p-2.5 bg-white border border-border rounded-lg shadow-md z-[300]">
+            <p className="text-[11px] text-slate-500 leading-snug">{OTHER_CURRENCY_TIP}</p>
+          </TooltipContent>
+        </Tooltip>
+      ) : (
+        card
+      );
+    });
   };
 
   const setVendorLines = (row: (typeof baseRows)[number], selected: boolean) => {
@@ -3385,7 +3417,12 @@ export function RecordPaymentFlow({
         const openPreInvoices = vinv.filter(
           (i) => i.type === 'Pre-Invoice' && i.status !== 'Cancelled' && i.outstandingBalance > 0,
         ).length;
-        const outstanding = Math.round(openList.reduce((s, i) => s + i.outstandingBalance, 0) * 100) / 100;
+        // Vendor balance (Mahreen 12/14): what is owed in each currency,
+        // plus one total in base currency, across every currency.
+        const owedList = vinv.filter(
+          (i) => i.type !== 'Pre-Invoice' && isPayable(i) && !committedByRun.has(i.id) && !scheduledInvoiceNumbers.has(i.invoiceNumber),
+        );
+        const outstanding = Math.round(owedList.reduce((s, i) => s + i.outstandingBalance, 0) * 100) / 100;
         const overdue = openList.filter((i) => daysPastDue(i.dueDate) > 0).length;
         const mv = mockVendors.find((m) => m.vendorName === v);
         return {
@@ -3395,7 +3432,10 @@ export function RecordPaymentFlow({
           advance: prepayAvailableFor(v),
           advanceBase: prepayAvailableBaseFor(v),
           outstanding,
-          outstandingBase: dueBaseOf(openList),
+          outstandingBase: dueBaseOf(owedList),
+          owedByCurrency: sumByCurrency(owedList.map((i) => ({ code: invCurrency(i), amount: i.outstandingBalance }))),
+          creditByCurrency: creditByCurrencyFor(v),
+          creditBase: creditAllBaseFor(v),
           overdue,
           terms: mv?.paymentTerms ?? 'Net 30',
           currency: payCur ?? openList[0]?.currency ?? vendorPaymentCurrency(v),
@@ -4328,17 +4368,7 @@ export function RecordPaymentFlow({
                         </div>
                       );
                     })()}
-                    {/* One payment can't mix currencies (Currency & Exchange
-                        Rates): the vendor's invoices in another currency
-                        wait for a payment of their own. */}
-                    {row.currencyCounts.length > 1 && (
-                      <div className="px-4 py-2 bg-white border-b border-slate-100 flex items-center gap-2">
-                        <Info className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                        <p className="text-[11.5px] text-slate-500 min-w-0" style={{ fontWeight: 500 }}>
-                          This vendor also has open invoices in another currency. One payment can’t mix currencies, so record those as a separate payment.
-                        </p>
-                      </div>
-                    )}
+
                     {/* Per-vendor pay controls ride WITH the vendor's card
                         (feedback 7/21/26) — no rail disconnect. */}
                     {isMultiVendorPay && renderVendorPayControls(row.vendor)}
@@ -5358,7 +5388,7 @@ export function RecordPaymentFlow({
                           stat carries a hover tooltip explaining the number,
                           same recipe as the type-card tooltips (7/27/26);
                           labels are sentence case, not caps. */}
-                      {chosenVendorOpt && (chosenVendorOpt.outstanding > 0 || chosenVendorOpt.overdue > 0 || chosenVendorOpt.advance > 0) && (
+                      {chosenVendorOpt && (chosenVendorOpt.outstanding > 0 || chosenVendorOpt.overdue > 0 || chosenVendorOpt.creditBase > 0) && (
                         <div className="flex items-stretch shrink-0 rounded-lg border border-slate-200 bg-white divide-x divide-slate-100 overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
                           {([
                             // Outstanding keeps the plain black/grey identity
@@ -5367,13 +5397,14 @@ export function RecordPaymentFlow({
                             chosenVendorOpt.outstanding > 0 ? {
                               key: 'outstanding',
                               value: fmtBase(chosenVendorOpt.outstandingBase),
+                              sub: perCurrencyLine(chosenVendorOpt.owedByCurrency),
                               label: 'Outstanding',
                               valueClass: 'text-foreground',
                               labelClass: 'text-slate-400',
                               tipColor: '#334155',
                               tipBoxClass: 'bg-slate-50 border-muted',
                               tipLabelClass: 'text-slate-400',
-                              desc: `The total balance still unpaid across ${chosenVendor}'s open invoices.`,
+                              desc: `The total balance still unpaid across ${chosenVendor}'s open invoices, in every currency, shown in ${BASE_CURRENCY}.`,
                               tip: 'Paying open invoices brings this number down.',
                             } : null,
                             chosenVendorOpt.overdue > 0 ? {
@@ -5390,9 +5421,10 @@ export function RecordPaymentFlow({
                               desc: 'How many of the open invoices are past their due date.',
                               tip: 'Vendor credit applies to the most overdue invoice first.',
                             } : null,
-                            chosenVendorOpt.advance > 0 ? {
+                            chosenVendorOpt.creditBase > 0 ? {
                               key: 'advance',
-                              value: fmtBase(chosenVendorOpt.advanceBase),
+                              value: fmtBase(chosenVendorOpt.creditBase),
+                              sub: perCurrencyLine(chosenVendorOpt.creditByCurrency, 'Available '),
                               // "Vendor credit", never "On account" (user
                               // 9/24): one name for this money everywhere.
                               label: 'Vendor Credit',
@@ -5402,15 +5434,16 @@ export function RecordPaymentFlow({
                               tipBoxClass: 'bg-teal-50 border-teal-100',
                               tipLabelClass: 'text-teal-600/80',
                               // BA copy 9/25.
-                              desc: 'Vendor credit that has not been applied to an invoice yet.',
+                              desc: 'Vendor credit that has not been applied to an invoice yet. Each credit applies only to invoices in its own currency.',
                               tip: 'Apply it to an invoice when you’re ready.',
                             } : null,
-                          ].filter(Boolean) as { key: string; value: string; label: string; valueClass: string; labelClass: string; tipColor: string; tipBoxClass: string; tipLabelClass: string; desc: string; tip: string }[]).map((stat) => (
+                          ].filter(Boolean) as { key: string; value: string; sub?: string | null; label: string; valueClass: string; labelClass: string; tipColor: string; tipBoxClass: string; tipLabelClass: string; desc: string; tip: string }[]).map((stat) => (
                             <Tooltip key={stat.key}>
                               <TooltipTrigger asChild>
                                 <div className="px-3 py-1.5 text-right cursor-help">
                                   <p className={`text-[13px] leading-tight ${stat.valueClass}`} style={{ fontWeight: 700 }}>{stat.value}</p>
                                   <p className={`text-[10px] mt-0.5 ${stat.labelClass}`} style={{ fontWeight: 600 }}>{stat.label}</p>
+                                  {stat.sub && <p className="text-[10px] mt-0.5 text-slate-500 whitespace-nowrap" style={{ fontWeight: 500 }}>{stat.sub}</p>}
                                 </div>
                               </TooltipTrigger>
                               <TooltipContent side="bottom" sideOffset={8} className="max-w-[260px] text-[11px] leading-[1.5] z-[300]">
@@ -5560,13 +5593,6 @@ export function RecordPaymentFlow({
                             <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] border bg-white text-slate-600 border-slate-200" style={{ fontWeight: 600 }}>
                               {selN} of {chosenVendorRow.open.length} selected
                             </span>
-                            {chosenVendorRow.currencyCounts.length > 1 && (
-                              <InvoiceCurrencySwitch
-                                counts={chosenVendorRow.currencyCounts}
-                                value={chosenVendorRow.currency}
-                                onChange={(code) => switchInvoiceCurrency(chosenVendor, code)}
-                              />
-                            )}
                           </div>
                           <div className="rounded-xl border border-border bg-white overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
                           <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-100 flex items-center gap-2.5 flex-wrap">
@@ -5622,6 +5648,7 @@ export function RecordPaymentFlow({
                                 </div>
                               );
                             })}
+                            {renderOtherCurrencyRows(chosenVendorRow, chosenVendorRow.otherOpen)}
                           </div>
                           </div>
                         </div>
@@ -6026,11 +6053,13 @@ export function RecordPaymentFlow({
                   {/* Vendor cards — edge-to-edge, hairline-divided (like invoicing) */}
                   <div className="bg-white border-t border-slate-100 divide-y divide-slate-100">
                     {sortedVendorRows.map((row) => {
-                      const hasOpen = row.open.length > 0;
+                      // Every currency the vendor bills in (Mahreen 12/14).
+                      const owedAll = [...row.open, ...row.otherOpen];
+                      const hasOpen = owedAll.length > 0;
                       const iq = invoiceSearch.trim().toLowerCase();
                       const pq = poSearch.trim().toLowerCase();
                       const gq = grnSearch.trim().toLowerCase();
-                      const overdueCount = row.open.filter((o) => daysPastDue(o.dueDate) > 0).length;
+                      const overdueCount = owedAll.filter((o) => daysPastDue(o.dueDate) > 0).length;
                       const matchInv = (inv: Invoice) =>
                         (!iq || inv.invoiceNumber.toLowerCase().includes(iq) || (inv.vendorInvoiceNumber?.toLowerCase().includes(iq) ?? false))
                         && (!pq || inv.linkedPOs.some((p) => p.toLowerCase().includes(pq)))
@@ -6072,7 +6101,7 @@ export function RecordPaymentFlow({
                       // Unapplied advances on account for this vendor — drives the
                       // on-account KPI (both flows) and the pay-flow Prepayments tab.
                       const rowUnappliedList = payments.filter(
-                        (p) => p.type === 'Prepayment' && p.vendor === row.vendor && (p.unappliedAmount ?? 0) > 0 && creditInRowCurrency(p, row.vendor),
+                        (p) => p.type === 'Prepayment' && p.vendor === row.vendor && (p.unappliedAmount ?? 0) > 0,
                       );
                       // Vendor-level tab shows ON-ACCOUNT advances only
                       // (feedback 7/22/26): advances anchored to a
@@ -6254,9 +6283,13 @@ export function RecordPaymentFlow({
                                   <p className="text-[12px] text-foreground leading-snug mt-0.5" style={{ fontWeight: 400 }}>
                                     {/* BA copy 9/25. */}
                                     {rowOnAccount > 0
-                                      ? 'Credit available to apply to a future invoice.'
+                                      ? 'Credit available to apply to a future invoice in the same currency.'
                                       : `No vendor credit for ${row.vendor}.`}
                                   </p>
+                                  {(() => {
+                                    const line = perCurrencyLine(creditByCurrencyFor(row.vendor), 'Available ');
+                                    return line ? <p className="text-[11px] text-foreground mt-1.5" style={{ fontWeight: 600 }}>{line}</p> : null;
+                                  })()}
                                   {/* The on-pre-invoices paragraph is GONE
                                       (BA 9/25): this KPI speaks vendor
                                       credit only. */}
@@ -6278,10 +6311,10 @@ export function RecordPaymentFlow({
                                     </div>
                                     <div className="flex flex-col leading-none min-w-0">
                                       <span className={`text-[14px] ${hasOpen ? 'text-foreground' : 'text-slate-400'}`} style={{ fontWeight: 600 }}>
-                                        {fmtBase(dueBaseOf(row.open))}
+                                        {fmtBase(dueBaseOf(owedAll))}
                                       </span>
                                       <span className="text-[10px] text-slate-500 mt-1 block truncate" style={{ fontWeight: 500 }}>
-                                        {hasOpen ? `${row.open.length} invoice${row.open.length === 1 ? '' : 's'}` : 'Nothing owed'}
+                                        {hasOpen ? `${owedAll.length} invoice${owedAll.length === 1 ? '' : 's'}` : 'Nothing owed'}
                                         {overdueCount > 0 && (
                                           <> · <span className="text-red-600" style={{ fontWeight: 600 }}>{overdueCount} overdue</span></>
                                         )}
@@ -6295,6 +6328,10 @@ export function RecordPaymentFlow({
                                       ? `What you owe ${row.vendor} across their open invoices. Pick which to pay on the next step, or search invoices to select them here.`
                                       : `No open invoices for ${row.vendor} right now${mode === 'prepay' ? ', you can still log a prepayment.' : '.'}`}
                                   </p>
+                                  {(() => {
+                                    const line = perCurrencyLine(sumByCurrency(owedAll.map((o) => ({ code: invCurrency(o), amount: o.outstandingBalance }))));
+                                    return line ? <p className="text-[11px] text-slate-500 mt-1.5">Owed per currency: <span className="text-foreground" style={{ fontWeight: 600 }}>{line}</span></p> : null;
+                                  })()}
                                   {hasOpen && (() => {
                                     // Vendor breakdown: pre-invoices vs regular invoices,
                                     // plus any prepaid credit sitting on account.
@@ -6518,6 +6555,7 @@ export function RecordPaymentFlow({
                                   </div>
                                 );
                               })}
+                              {renderOtherCurrencyRows(row, row.otherOpen.filter((inv) => matchInv(inv) && invoiceMatchesFilters(inv)))}
                               {/* Pre-invoices live in the SAME tab (7/24/26) — violet
                                   cards tell them apart; checkbox multi-select, one
                                   prepayment per ticked pre-invoice. Ticking one clears
