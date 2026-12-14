@@ -990,22 +990,13 @@ function seedHoldDemo(list: Invoice[]): Invoice[] {
 // Settled pre-invoices were paid before they were reconciled, so they carry
 // their payment's rate too (the reconciliation demo's PRE-000001).
 const PAID_STATUSES = new Set(['Paid in Full', 'Partially Paid', 'Prepaid', 'Partially Prepaid', 'Settled']);
-/* Vendors billing in more than one currency (Currency & Exchange Rates,
- * Mahreen 12/14): a vendor isn't tied to one currency, and no second
- * vendor record is needed per currency. Each invoice has one currency.
+/* A vendor billing in two currencies (Currency & Exchange Rates): Elite
+ * Suppliers Network bills in EUR, but two standalone invoices came in USD.
  * One payment can't mix currencies, so a payment run pays the vendor once
- * per currency and Record Payment pays one currency at a time.
- *   Elite Suppliers Network: EUR, plus two USD standalone invoices.
- *   Acme Supplies Co.: USD, plus two GBP invoices (and a GBP credit).
- *   Pacific Trading Co: USD, plus one EUR invoice.
- *   Mountain Equipment Co.: EUR, plus one USD invoice. */
+ * per currency and Record Payment pays one currency at a time. */
 const SECOND_CURRENCY_INVOICES: Record<string, string> = {
   'inv-rtp-26': 'USD',
   'inv-rtp-15': 'USD',
-  'inv-47': 'GBP',
-  'inv-82': 'GBP',
-  'inv-rtp-1': 'EUR',
-  'inv-rtp-66': 'USD',
 };
 
 function withVendorCurrency(list: Invoice[]): Invoice[] {

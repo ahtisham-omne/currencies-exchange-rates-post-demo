@@ -1543,7 +1543,7 @@ export default function App() {
                   vendorCode: vendor.vendorCode,
                   vendorName: resubmitInvoice.vendor,
                   vendorCategory: vendor.category,
-                  currency: po.currency ?? vendor.currency,
+                  currency: vendor.currency,
                   paymentTerms: vendor.paymentTerms,
                   // The invoice's own PO number stays on display; the
                   // catalogue rows come from the matched vendor PO.

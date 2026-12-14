@@ -4,13 +4,6 @@ import { currencyForVendorName } from '@/app/currency/invoiceFx';
 import { midRateOn } from '@/app/currency/rates';
 import { BASE_CURRENCY } from '@/app/currency/currencies';
 
-/** POs raised in the vendor's second currency (Mahreen 12/14), keyed
- *  "vendor|PO number": Acme Corp (USD) also buys in GBP. */
-const SECOND_CURRENCY_POS: Record<string, string> = {
-  'Acme Corp|1002': 'GBP',
-  'Acme Corp|1008': 'GBP',
-};
-
 // Seeded so the vendor / PO / line-item dataset is stable across
 // reloads — see mockInvoices.ts for the rationale.
 const rand = mulberry32(0x4E7D0F5);
@@ -812,12 +805,7 @@ export const mockVendors: Vendor[] = Array.from({ length: 40 }, (_, index) => {
   // currency, which its POs are raised in. Each PO keeps the mid-market rate
   // on its PO date, the commitment an invoice's own rate is compared with.
   const currency = currencyForVendorName(vendorName);
-  pos = pos.map((po) => {
-    // A vendor can sell in more than one currency (Mahreen 12/14): a few POs
-    // are raised in a second currency, and each goes on its own invoice.
-    const poCurrency = SECOND_CURRENCY_POS[`${vendorName}|${po.poNumber}`] ?? currency;
-    return { ...po, currency: poCurrency, exchangeRate: midRateOn(poCurrency, po.poDate) ?? undefined, youPayIn: BASE_CURRENCY };
-  });
+  pos = pos.map((po) => ({ ...po, currency, exchangeRate: midRateOn(currency, po.poDate) ?? undefined, youPayIn: BASE_CURRENCY }));
   // You pay in: base on every PO, except one GBP PO that pays from a GBP
   // account, so an invoice from it defaults to that account (Ultra Corp's
   // first open PO).
