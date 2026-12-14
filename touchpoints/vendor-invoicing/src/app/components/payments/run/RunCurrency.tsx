@@ -285,7 +285,6 @@ export function RunGroupCurrencyDialog({
       readOnly={state === 'reconciled' || state === 'closed'}
       readOnlyNote={stateNote(state)}
       accountLocked
-      showFees={false}
       applyToOthers={others.length > 0 ? { count: others.length } : undefined}
       onSave={(next) => {
         const rate = parseRateInput(next.bankRate);

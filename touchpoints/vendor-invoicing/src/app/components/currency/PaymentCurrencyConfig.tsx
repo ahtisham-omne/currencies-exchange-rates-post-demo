@@ -25,14 +25,15 @@ import {
   type SettledLine,
 } from '@/app/currency/paymentRules';
 import { sortPayFromAccounts } from '@/app/currency/payFrom';
-import { AmountRow, ChangeRateRadios, LockedCurrency, Section, VarianceCard, baseRate, changeRateTip, rateAsOfLine } from './InvoiceCurrencyConfig';
+import { AmountRow, ChangeRateRadios, LockedCurrency, Section, baseRate, changeRateTip, rateAsOfLine } from './InvoiceCurrencyConfig';
 import { docRateQuote } from './changeRate';
-import { CurrencyBlock, PAYMENT_FX_VARIANCE_TITLE, signedVariance, varianceHex, type CurrencyBlockRow } from './CurrencyBlock';
+import { FX_GAIN_LOSS_ACCOUNT_LABEL } from '@/app/data/glAccounts';
+import { CurrencyBlock, PAYMENT_FX_VARIANCE_TITLE, shortBaseRate, signedVariance, varianceHex, type CurrencyBlockRow } from './CurrencyBlock';
 import { gainLossOf } from '@/app/currency/fxVariance';
 import { CompareRatesLink } from './CompareRates';
 import { linkProvider } from './ProviderLink';
 import { PayFromAccountPicker } from './PayFromAccountPicker';
-import { BankFeesField, BankRateBreakdown, SameCurrencyNote, bankRateFigures, parseRateInput, rateInputText } from './BankRateField';
+import { SameCurrencyNote, bankRateFigures, parseRateInput, rateInputText } from './BankRateField';
 import type { RateAttachment } from './RateAttachments';
 import { AccordionCard, InfoTip, Notice, ReasonAndDocs } from './RateDetailsUi';
 
@@ -323,8 +324,6 @@ export interface PaymentCurrencyConfigDialogProps {
   confirmUnchanged?: boolean;
   /** The account is set elsewhere (a payment run's row): shown, not picked. */
   accountLocked?: boolean;
-  /** Offer bank fees (a single payment); a run's payment has none here. */
-  showFees?: boolean;
   /** A run's payment (Mahreen, 7 Dec 2026, evening): at this far or more
    *  from the daily market rate (5%) it warns, never blocks. Without it,
    *  Settings' allowed difference applies. */
@@ -366,7 +365,6 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
     primaryLabel = 'Save',
     confirmUnchanged = false,
     accountLocked = false,
-    showFees = true,
     reasonFromPct,
     proofFromPct,
     applyToOthers,
@@ -380,7 +378,6 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
 
   const [accountId, setAccountId] = React.useState(value.accountId);
   const [bankRate, setBankRate] = React.useState<string | null>(value.bankRate);
-  const [fees, setFees] = React.useState(value.fees ?? '');
   const [proof, setProof] = React.useState<RateAttachment[]>(value.proof ?? []);
   const [reason, setReason] = React.useState(value.reason ?? '');
   const [toOthers, setToOthers] = React.useState(false);
@@ -397,7 +394,6 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
     if (!open) return;
     setAccountId(value.accountId);
     setBankRate(value.bankRate);
-    setFees(value.fees ?? '');
     setProof(value.proof ?? []);
     setReason(value.reason ?? '');
     setToOthers(false);
@@ -424,10 +420,6 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
   const ourRate = converts ? accountDayRateOn(currency, accountCurrency, rateDate) : dayRate;
   const rateText = bankRate ?? rateInputText(ourRate);
   const typedRate = parseRateInput(rateText);
-  const feesAmount = (() => {
-    const n = Number(fees);
-    return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0;
-  })();
   const entered = bankRate != null && bankRate !== rateInputText(ourRate);
   // A base account picks a rate (the radios); a third currency's is the
   // direct pair, typed.
@@ -444,7 +436,7 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
   // The rate the card shows: the bank's as entered, else the payment date's.
   const shownRate = converts && !third ? typedRate ?? ourRate : dayRate;
   const figures = converts
-    ? bankRateFigures({ currency, accountCurrency, lines, credits, cash: vendorReceives, dayRate, bankRate: typedRate, paymentDate: rateDate, fees: feesAmount })
+    ? bankRateFigures({ currency, accountCurrency, lines, credits, cash: vendorReceives, dayRate, bankRate: typedRate, paymentDate: rateDate })
     : null;
   const cost = base ? round2(vendorReceives) : figures ? figures.cost : toBase(vendorReceives, dayRate);
   // A prepayment settles no invoice yet: it is booked at what it cost, so it has no FX variance.
@@ -477,7 +469,6 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
     !readOnly &&
     (accountId !== value.accountId ||
       (bankRate ?? null) !== (value.bankRate ?? null) ||
-      fees !== (value.fees ?? '') ||
       proof !== (value.proof ?? []) ||
       reason !== (value.reason ?? '') ||
       toOthers);
@@ -494,7 +485,8 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
     onSave?.({
       accountId,
       bankRate: converts && entered ? bankRate : null,
-      fees: converts ? fees : '',
+      // No bank fees field (Mahreen, 14 Dec 2026).
+      fees: '',
       proof: converts ? proof : [],
       ...(runCheck ? { reason: '' } : {}),
       ...(applyToOthers ? { applyToOthers: converts && toOthers } : {}),
@@ -506,7 +498,6 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
     if (def && !accountLocked) setAccountId(def.id);
     setBankRate(null);
     setChoice('mid');
-    setFees('');
     setProof([]);
     setReason('');
   };
@@ -662,7 +653,6 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
                   rate and the gain or loss at it, nothing to enter yet. */}
               {estimate && converts && figures ? (
                 <div className="space-y-2">
-                  {!split && !prepayment && <BankRateBreakdown currency={currency} accountCurrency={accountCurrency} figures={figures} paymentLabel="Payment at today's rate" />}
                   {prepayment && <PrepaymentRateNote />}
                   <p className="flex items-start gap-1.5 text-[11px] text-slate-500 leading-snug">
                     <CalendarClock className="w-3.5 h-3.5 mt-px shrink-0 text-slate-400" />
@@ -756,11 +746,7 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
                           : 'Check it before you save.'}
                     </Notice>
                   )}
-                  {showFees && (!readOnly || Number(fees) > 0) && (
-                    <BankFeesField accountCurrency={accountCurrency} fees={fees} onFeesChange={readOnly ? undefined : setFees} readOnly={readOnly} />
-                  )}
                   {readOnly && value.reason && <p className="text-[11px] text-slate-500 leading-snug">Reason: {value.reason}</p>}
-                  {figures && !split && !prepayment && <BankRateBreakdown currency={currency} accountCurrency={accountCurrency} figures={figures} />}
                   {prepayment && <PrepaymentRateNote />}
                   {/* The reason (a run's payment 5% or more from the daily market
                       rate, 7 Dec 2026, evening) beside the bank advice, in an
@@ -859,26 +845,21 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
             </Section>
           )}
 
-          {!base && !converts && fx && !split && (
-            <Section label="Currency gain or loss" tip={PAYMENT_FX_VARIANCE_TITLE}>
-              <VarianceCard amount={fx.amount} caption={paymentRatesText(lines, dayRate)}>
-                <div className="mt-2 pt-2 border-t border-[#EEF2F6] space-y-0.5 text-[11px] text-slate-500 tabular-nums">
-                  <div className="flex justify-between gap-3">
-                    <span>A/P carried at the invoice rate{Array.from(new Set(lines.map((l) => l.rate))).length > 1 ? 's' : ''}</span>
-                    <span className="text-slate-700">{formatMoney(fx.carried, BASE_CURRENCY)}</span>
-                  </div>
-                  {fx.credit > 0.004 && (
-                    <div className="flex justify-between gap-3">
-                      <span>Vendor credit, at the rates it was paid</span>
-                      <span className="text-slate-700">−{formatMoney(fx.credit, BASE_CURRENCY)}</span>
-                    </div>
-                  )}
-                  <div className="flex justify-between gap-3">
-                    <span>{estimate ? `You pay: at today's rate (${formatRateDate(today)})` : `You pay: at the ${formatRateDate(paymentDate)} rate`}</span>
-                    <span className="text-slate-700">−{formatMoney(fx.cost, BASE_CURRENCY)}</span>
-                  </div>
-                </div>
-              </VarianceCard>
+          {/* FX variance between the invoice and the payment (Mahreen, 14 Dec
+              2026), in the invoice's table pattern: each invoice at its rate,
+              the payment at its rate, and the difference. */}
+          {!base && fx && !split && !prepayment && Number.isFinite(fx.cost) && (
+            <Section label="FX variance" tip={PAYMENT_FX_VARIANCE_TITLE}>
+              <PaymentFxTable
+                currency={currency}
+                lines={lines}
+                creditBase={fx.credit}
+                cash={vendorReceives}
+                cost={fx.cost}
+                amount={fx.amount}
+                paidLabel={estimate ? `Paid · Today's rate, ${formatRateDate(today)}` : `Paid · Payment date ${formatRateDate(paymentDate)}`}
+                estimate={estimate}
+              />
             </Section>
           )}
 
@@ -924,5 +905,86 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** A payment's FX variance as a table (Mahreen, 14 Dec 2026), as the
+ *  invoice's: Booked · Rate · In base, one row per invoice at its own rate,
+ *  vendor credit at the rates it was paid, the payment at its rate, then the
+ *  signed FX variance. */
+function PaymentFxTable({
+  currency,
+  lines,
+  creditBase,
+  cash,
+  cost,
+  amount,
+  paidLabel,
+  estimate,
+}: {
+  currency: string;
+  lines: { invoiceNumber: string; amount: number; rate: number; rateDate?: string }[];
+  creditBase: number;
+  cash: number;
+  cost: number;
+  amount: number;
+  paidLabel: string;
+  estimate?: boolean;
+}) {
+  const cur = currency.toUpperCase();
+  const paidRate = cash > 0.004 ? cost / cash : null;
+  const td = 'px-3 py-2 text-[12px] text-slate-700 tabular-nums';
+  return (
+    <div className="rounded-xl border border-[#E8ECF1] bg-white overflow-hidden">
+      <table className="w-full border-collapse">
+        <thead>
+          <tr className="bg-[#FAFBFC] border-b border-[#E8ECF1]">
+            <th className="px-3 py-2 text-[11px] text-slate-500 text-left" style={{ fontWeight: 600 }}>Booked</th>
+            <th className="px-3 py-2 text-[11px] text-slate-500 text-left" style={{ fontWeight: 600 }}>Rate</th>
+            <th className="px-3 py-2 text-[11px] text-slate-500 text-right" style={{ fontWeight: 600 }}>In {BASE_CURRENCY}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {lines.map((l) => (
+            <tr key={l.invoiceNumber}>
+              <td className={`${td} align-top`}>
+                <span className="block" style={{ fontWeight: 500 }}>Invoiced · {l.invoiceNumber}</span>
+                {l.rateDate && <span className="block text-[10.5px] text-slate-400">Posting date {formatRateDate(l.rateDate)}</span>}
+              </td>
+              <td className={`${td} align-top whitespace-nowrap`}>1 {cur} = {shortBaseRate(l.rate)}</td>
+              <td className={`${td} align-top text-right whitespace-nowrap`}>{formatMoney(toBase(l.amount, l.rate), BASE_CURRENCY)}</td>
+            </tr>
+          ))}
+          {creditBase > 0.004 && (
+            <tr className="border-t border-[#E8ECF1]">
+              <td className={td} style={{ fontWeight: 500 }}>Vendor credit</td>
+              <td className={`${td} text-slate-500`}>At the rates it was paid</td>
+              <td className={`${td} text-right whitespace-nowrap`}>−{formatMoney(creditBase, BASE_CURRENCY)}</td>
+            </tr>
+          )}
+          {cash > 0.004 && (
+            <tr className="border-t border-[#E8ECF1]">
+              <td className={td} style={{ fontWeight: 500 }}>
+                {paidLabel}
+                {estimate && <span className="block text-[10.5px] text-slate-400" style={{ fontWeight: 400 }}>An estimate until the payment date</span>}
+              </td>
+              <td className={`${td} whitespace-nowrap`}>{paidRate != null ? <>1 {cur} = {shortBaseRate(paidRate)}</> : '—'}</td>
+              <td className={`${td} text-right whitespace-nowrap`}>{formatMoney(cost, BASE_CURRENCY)}</td>
+            </tr>
+          )}
+        </tbody>
+        <tfoot>
+          <tr className="bg-[#FAFBFC] border-t border-[#E8ECF1]">
+            <td colSpan={2} className="px-3 py-2 text-[12px] text-slate-800" style={{ fontWeight: 600 }}>
+              FX variance
+              <span className="block text-[10.5px] text-slate-400" style={{ fontWeight: 400 }}>Posts to {FX_GAIN_LOSS_ACCOUNT_LABEL}</span>
+            </td>
+            <td className="px-3 py-2 text-[12px] tabular-nums text-right whitespace-nowrap" style={{ fontWeight: 700, color: varianceHex(amount) }}>
+              {signedVariance(amount)}
+            </td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
   );
 }

@@ -628,3 +628,18 @@ accounts and one with no conversion) and PMT-000125 (scheduled in 3 days).
 Tests: `lib/__tests__/runFx.test.ts` (summary per currency, net and
 sentence, apply to the other payments, No conversion, credit at its own
 rate, estimate vs editable).
+
+## Payment currency window: no bank fees, FX variance table (Mahreen, 14 Dec 2026)
+
+- The Bank fees field is gone from the payment's Currency configuration
+  (and so from Record Payment, Mark as paid and the run's per-vendor
+  window). Nothing posts to 6900 Bank Charges from a payment any more.
+- The window ends with an "FX variance" section between the invoice and the
+  payment, in the invoice's table pattern: Booked · Rate · In PKR, one
+  "Invoiced · INV-…" row per invoice at its own rate (its posting date
+  under it), vendor credit at the rates it was paid, "Paid · Payment date
+  …" (or "Today's rate, …" with "An estimate until the payment date" on a
+  scheduled payment), and the signed FX variance with "Posts to 7150 ·
+  Realized FX gain/loss". It replaces the gain or loss box under the rate
+  and the no-conversion "Currency gain or loss" card. Vendor credit keeps
+  its two-part FX variance card.
