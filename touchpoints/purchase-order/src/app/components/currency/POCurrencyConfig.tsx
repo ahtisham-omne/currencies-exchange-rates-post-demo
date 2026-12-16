@@ -601,6 +601,9 @@ export function POCurrencyConfigDialog({
   // Optional proof for the change (Partners' attachments pattern).
   const [attachments, setAttachments] = React.useState<RateAttachment[]>([]);
   const [confirming, setConfirming] = React.useState(false);
+  // Save is never disabled (16 Dec 2026): a missing rate or reason shows on
+  // its field, in red, once Save is tried.
+  const [changeTried, setChangeTried] = React.useState(false);
   // Change rate's and Lock rate's details as accordions (11 Dec 2026).
   // Each opens and closes on its own, so both can be open at once (16 Dec 2026).
   const [openDetails, setOpenDetails] = React.useState({ change: false, lock: false });
@@ -616,6 +619,7 @@ export function POCurrencyConfigDialog({
     setReason("");
     setAttachments([]);
     setConfirming(false);
+    setChangeTried(false);
     setLockTicked(rateLocked);
     setLockReason("");
     setLockFiles([]);
@@ -711,10 +715,11 @@ export function POCurrencyConfigDialog({
         ...(lockTicked && lockFiles.length ? { attachments: lockFiles.map(({ name, size, type }) => ({ name, size, type })) } : {}),
       }
     : undefined;
-  // Save stays on with an empty reason, which then says "Enter a reason."
+  // Save stays on; what's missing shows on its field once Save is tried.
   const readOnly = !canEdit || locked;
-  const changeValid = !blocked && (!needsReason || reason.trim() !== "") && (!entered || typedRate != null);
-  const canSave = !readOnly && dirty ? changeValid : lockDirty;
+  const rateMissing = entered && typedRate == null;
+  const reasonMissing = needsReason && reason.trim() === "";
+  const changeValid = !blocked && !reasonMissing && !rateMissing;
 
   const finish = (next: POCurrencyChoice, subject: string) => {
     onChange({ next, subject, lock: lockInput });
@@ -722,10 +727,13 @@ export function POCurrencyConfigDialog({
   };
 
   const save = () => {
-    // "Enter a reason." only once Save is tried; a blank reason is empty.
-    if (lockDirty && lockTicked && !lockReason.trim()) {
-      setLockTried(true);
-      setOpenDetails((cur) => ({ ...cur, lock: true }));
+    // "Enter a rate." / "Enter a reason." only once Save is tried.
+    const lockMissing = lockDirty && lockTicked && !lockReason.trim();
+    const changeMissing = !readOnly && dirty && !changeValid;
+    if (lockMissing || changeMissing) {
+      if (lockMissing) setLockTried(true);
+      if (changeMissing) setChangeTried(true);
+      setOpenDetails((cur) => ({ change: cur.change || (changeMissing && reasonMissing), lock: cur.lock || lockMissing }));
       return;
     }
     // The lock alone (or on a PO whose configuration is read-only).
@@ -738,7 +746,6 @@ export function POCurrencyConfigDialog({
       onOpenChange(false);
       return;
     }
-    if (!canSave) return;
     if (currency !== fx.currency) {
       setConfirming(true);
       return;
@@ -931,12 +938,18 @@ export function POCurrencyConfigDialog({
                       value={rateText ?? ""}
                       onChange={(e) => setRateText(e.target.value.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1"))}
                       aria-label={`Rate, ${BASE_CURRENCY} per 1 ${currency}`}
-                      className="h-8 w-[140px] px-2.5 rounded-md border border-border bg-white text-[12.5px] tabular-nums outline-none focus:border-primary focus:ring-1 focus:ring-primary/20"
+                      aria-invalid={changeTried && (rateMissing || blocked) ? true : undefined}
+                      className={`h-8 w-[140px] px-2.5 rounded-md border bg-white text-[12.5px] tabular-nums outline-none focus:ring-1 ${
+                        changeTried && (rateMissing || blocked) ? "border-red-400 ring-2 ring-red-100" : "border-border focus:border-primary focus:ring-primary/20"
+                      }`}
                     />
+                    {changeTried && rateMissing && (
+                      <span className="text-[11px] text-red-600" role="alert">Enter a rate.</span>
+                    )}
                   </label>
                 )}
-                {/* More than 10% away: Save is disabled (3 Dec 2026). Always in
-                    view, as it says why Save is off. */}
+                {/* More than 10% away: Save shows this and doesn't save (3 Dec 2026). Always in
+                    view, as it says why Save won't save. */}
                 {blocked && variance != null && (
                   <Notice
                     tone="red"
@@ -971,6 +984,8 @@ export function POCurrencyConfigDialog({
                       reason={reason}
                       onReasonChange={needsReason ? setReason : undefined}
                       placeholder="Enter a reason..."
+                      error={changeTried && reasonMissing}
+                      errorText="Enter a reason."
                       files={attachments}
                       onFilesChange={setAttachments}
                     />
@@ -1037,7 +1052,6 @@ export function POCurrencyConfigDialog({
                 <button
                   type="button"
                   onClick={save}
-                  disabled={!canSave}
                   className="inline-flex h-9 items-center rounded-lg px-4 text-[12.5px] font-semibold text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                   style={{ backgroundColor: "#0A77FF" }}
                 >

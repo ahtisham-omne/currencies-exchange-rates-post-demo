@@ -724,6 +724,9 @@ export function QuoteCurrencyConfigDialog({
   const [reason, setReason] = React.useState("");
   const [attachments, setAttachments] = React.useState<RateAttachment[]>([]);
   const [confirming, setConfirming] = React.useState(false);
+  // Save is never disabled (16 Dec 2026): a missing rate or reason shows on
+  // its field, in red, once Save is tried.
+  const [changeTried, setChangeTried] = React.useState(false);
   // "Lock rate" (Mahreen's copy, 7 Dec 2026): the checkbox's draft, applied on Save.
   const rateLock = fx.isBase ? null : activeRateLock(rateLockProp);
   const [lockDraft, setLockDraft] = React.useState<DraftRateLock>({ lock: !!rateLock, reason: "" });
@@ -743,6 +746,7 @@ export function QuoteCurrencyConfigDialog({
     setReason("");
     setAttachments([]);
     setConfirming(false);
+    setChangeTried(false);
     setLockDraft({ lock: !!rateLock, reason: "" });
     setLockErrors(false);
     setOpenDetails({ change: false, lock: false });
@@ -827,8 +831,10 @@ export function QuoteCurrencyConfigDialog({
     if (lockDrafting && !wasDrafting.current) setOpenDetails((cur) => ({ ...cur, lock: true }));
     wasDrafting.current = lockDrafting;
   }, [lockDrafting]);
-  const changeValid = !blocked && (!needsReason || reason.trim() !== "") && (!entered || typedRate != null);
-  const canSave = canEdit && dirty ? changeValid : lockChanged;
+  // Save stays on; what's missing shows on its field once Save is tried.
+  const rateMissing = entered && typedRate == null;
+  const reasonMissing = needsReason && reason.trim() === "";
+  const changeValid = !blocked && !reasonMissing && !rateMissing;
   // Locked or unlocked with its own reason and documents, after any change.
   const applyLock = () => {
     if (!lockChanged || !onRateLock) return;
@@ -845,9 +851,12 @@ export function QuoteCurrencyConfigDialog({
   const save = () => {
     // Ticking needs a reason (whitespace counts as none), unticking
     // doesn't and records none.
-    if (lockChanged && lockDraft.lock && lockDraft.reason.trim() === "") {
-      setLockErrors(true);
-      setOpenDetails((cur) => ({ ...cur, lock: true }));
+    const lockMissing = lockChanged && lockDraft.lock && lockDraft.reason.trim() === "";
+    const changeMissing = canEdit && dirty && !changeValid;
+    if (lockMissing || changeMissing) {
+      if (lockMissing) setLockErrors(true);
+      if (changeMissing) setChangeTried(true);
+      setOpenDetails((cur) => ({ change: cur.change || (changeMissing && reasonMissing), lock: cur.lock || lockMissing }));
       return;
     }
     if (!canEdit || !dirty) {
@@ -855,7 +864,6 @@ export function QuoteCurrencyConfigDialog({
       onOpenChange(false);
       return;
     }
-    if (!canSave) return;
     if (currency !== fx.currency) {
       setConfirming(true);
       return;
@@ -1044,12 +1052,18 @@ export function QuoteCurrencyConfigDialog({
                           value={rateText ?? ""}
                           onChange={(e) => setRateText(e.target.value.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1"))}
                           aria-label={`Rate, ${BASE_CURRENCY} per 1 ${currency}`}
-                          className="h-8 w-[140px] px-2.5 rounded-md border border-border bg-white text-[12.5px] tabular-nums outline-none focus:border-primary focus:ring-1 focus:ring-primary/20"
+                          aria-invalid={changeTried && (rateMissing || blocked) ? true : undefined}
+                          className={`h-8 w-[140px] px-2.5 rounded-md border bg-white text-[12.5px] tabular-nums outline-none focus:ring-1 ${
+                            changeTried && (rateMissing || blocked) ? "border-red-400 ring-2 ring-red-100" : "border-border focus:border-primary focus:ring-primary/20"
+                          }`}
                         />
+                        {changeTried && rateMissing && (
+                          <span className="text-[11px] text-red-600" role="alert">Enter a rate.</span>
+                        )}
                       </label>
                     )}
-                    {/* More than 10% away: Save is disabled. Always in view, as it
-                        says why Save is off. */}
+                    {/* More than 10% away: Save shows this and doesn't save. Always in view, as it
+                        says why Save won't save. */}
                     {blocked && variance != null && (
                       <Notice
                         tone="red"
@@ -1083,6 +1097,8 @@ export function QuoteCurrencyConfigDialog({
                           reason={reason}
                           onReasonChange={needsReason ? setReason : undefined}
                           placeholder="Enter a reason..."
+                          error={changeTried && reasonMissing}
+                          errorText="Enter a reason."
                           files={attachments}
                           onFilesChange={setAttachments}
                         />
@@ -1163,7 +1179,6 @@ export function QuoteCurrencyConfigDialog({
                 <button
                   type="button"
                   onClick={save}
-                  disabled={!canSave}
                   className="inline-flex h-9 items-center rounded-lg px-4 text-[12.5px] font-semibold text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                   style={{ backgroundColor: "#0A77FF" }}
                 >

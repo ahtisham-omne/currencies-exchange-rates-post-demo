@@ -683,6 +683,9 @@ export function SOCurrencyConfigDialog({
   const [reason, setReason] = React.useState("");
   const [attachments, setAttachments] = React.useState<RateAttachment[]>([]);
   const [confirming, setConfirming] = React.useState(false);
+  // Save is never disabled (16 Dec 2026): a missing rate or reason shows on
+  // its field, in red, once Save is tried.
+  const [changeTried, setChangeTried] = React.useState(false);
   // Change rate's and Lock rate's details as an accordion (11 Dec 2026):
   // each opens and closes on its own, so both can be open at once.
   const [openDetails, setOpenDetails] = React.useState({ change: false, lock: false });
@@ -698,6 +701,7 @@ export function SOCurrencyConfigDialog({
     setReason("");
     setAttachments([]);
     setConfirming(false);
+    setChangeTried(false);
     setLockOn(savedLocked);
     setLockError(false);
     setLockReason("");
@@ -774,9 +778,10 @@ export function SOCurrencyConfigDialog({
   const lockShown = foreign && COMPANY_RATE_LOCKING_ENABLED;
   const lockEditable = lockShown && lockOpen;
   const lockDirty = lockEditable && lockOn !== savedLocked;
-  const canSave =
-    (dirty || lockDirty) &&
-    (!dirty || ((!needsReason || reason.trim() !== "") && (!entered || typedRate != null) && !pastBlock));
+  // Save stays on; what's missing shows on its field once Save is tried.
+  const rateMissing = entered && typedRate == null;
+  const reasonMissing = needsReason && reason.trim() === "";
+  const changeValid = !reasonMissing && !rateMissing && !pastBlock;
   /* Locking needs a reason; Save stays enabled and says so (7 Dec 2026).
      Unlocking needs none (round 2): the history entry has no reason. */
   const lockReasonMissing = lockDirty && lockOn && lockReason.trim() === "";
@@ -817,10 +822,11 @@ export function SOCurrencyConfigDialog({
       onOpenChange(false);
       return;
     }
-    if (!canSave) return;
-    if (lockReasonMissing) {
-      setLockError(true);
-      setOpenDetails((cur) => ({ ...cur, lock: true }));
+    const changeMissing = !readOnly && dirty && !changeValid;
+    if (lockReasonMissing || changeMissing) {
+      if (lockReasonMissing) setLockError(true);
+      if (changeMissing) setChangeTried(true);
+      setOpenDetails((cur) => ({ change: cur.change || (changeMissing && reasonMissing), lock: cur.lock || lockReasonMissing }));
       return;
     }
     const rateLock = nextLock();
@@ -1039,12 +1045,18 @@ export function SOCurrencyConfigDialog({
                       value={rateText ?? ""}
                       onChange={(e) => setRateText(e.target.value.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1"))}
                       aria-label={`Rate, ${BASE_CURRENCY} per 1 ${currency}`}
-                      className="h-8 w-[140px] px-2.5 rounded-md border border-border bg-white text-[12.5px] tabular-nums outline-none focus:border-primary focus:ring-1 focus:ring-primary/20"
+                      aria-invalid={changeTried && (rateMissing || pastBlock) ? true : undefined}
+                      className={`h-8 w-[140px] px-2.5 rounded-md border bg-white text-[12.5px] tabular-nums outline-none focus:ring-1 ${
+                        changeTried && (rateMissing || pastBlock) ? "border-red-400 ring-2 ring-red-100" : "border-border focus:border-primary focus:ring-primary/20"
+                      }`}
                     />
+                    {changeTried && rateMissing && (
+                      <span className="text-[11px] text-red-600" role="alert">Enter a rate.</span>
+                    )}
                   </label>
                 )}
-                {/* More than 10% away: Save is disabled (3 Dec 2026). Always in
-                    view, as it says why Save is off (Mahreen's copy, 11 Dec 2026). */}
+                {/* More than 10% away: Save shows this and doesn't save (3 Dec 2026). Always in
+                    view, as it says why Save won't save (Mahreen's copy, 11 Dec 2026). */}
                 {pastBlock && variance != null && (
                   <Notice
                     tone="red"
@@ -1078,6 +1090,7 @@ export function SOCurrencyConfigDialog({
                       reason={reason}
                       onReasonChange={needsReason ? setReason : undefined}
                       placeholder="Enter a reason..."
+                      error={changeTried && reasonMissing}
                       files={attachments}
                       onFilesChange={setAttachments}
                     />
@@ -1178,7 +1191,6 @@ export function SOCurrencyConfigDialog({
                 <button
                   type="button"
                   onClick={save}
-                  disabled={!canSave}
                   className="inline-flex h-9 items-center rounded-lg px-4 text-[12.5px] font-semibold text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                   style={{ backgroundColor: "#0A77FF" }}
                 >
