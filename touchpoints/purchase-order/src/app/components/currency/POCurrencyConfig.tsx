@@ -601,10 +601,10 @@ export function POCurrencyConfigDialog({
   // Optional proof for the change (Partners' attachments pattern).
   const [attachments, setAttachments] = React.useState<RateAttachment[]>([]);
   const [confirming, setConfirming] = React.useState(false);
-  // Change rate's and Lock rate's details as an accordion (11 Dec 2026):
-  // one open at a time, the one just turned on opening.
-  const [openDetails, setOpenDetails] = React.useState<"change" | "lock" | null>(null);
-  const toggleDetails = (which: "change" | "lock") => setOpenDetails((cur) => (cur === which ? null : which));
+  // Change rate's and Lock rate's details as accordions (11 Dec 2026).
+  // Each opens and closes on its own, so both can be open at once (16 Dec 2026).
+  const [openDetails, setOpenDetails] = React.useState({ change: false, lock: false });
+  const toggleDetails = (which: "change" | "lock") => setOpenDetails((cur) => ({ ...cur, [which]: !cur[which] }));
 
   React.useEffect(() => {
     if (!open) return;
@@ -620,7 +620,7 @@ export function POCurrencyConfigDialog({
     setLockReason("");
     setLockFiles([]);
     setLockTried(false);
-    setOpenDetails(null);
+    setOpenDetails({ change: false, lock: false });
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const corpQuote = poRateQuote(currency, fx.rateDate, "corporate");
@@ -693,11 +693,11 @@ export function POCurrencyConfigDialog({
   const wasChanging = React.useRef(false);
   const wasDrafting = React.useRef(false);
   React.useEffect(() => {
-    if (changing && !wasChanging.current) setOpenDetails("change");
+    if (changing && !wasChanging.current) setOpenDetails((cur) => ({ ...cur, change: true }));
     wasChanging.current = changing;
   }, [changing]);
   React.useEffect(() => {
-    if (lockDrafting && !wasDrafting.current) setOpenDetails("lock");
+    if (lockDrafting && !wasDrafting.current) setOpenDetails((cur) => ({ ...cur, lock: true }));
     wasDrafting.current = lockDrafting;
   }, [lockDrafting]);
   // A saved lock holds the rate and currency until it is unticked; a lock
@@ -725,7 +725,7 @@ export function POCurrencyConfigDialog({
     // "Enter a reason." only once Save is tried; a blank reason is empty.
     if (lockDirty && lockTicked && !lockReason.trim()) {
       setLockTried(true);
-      setOpenDetails("lock");
+      setOpenDetails((cur) => ({ ...cur, lock: true }));
       return;
     }
     // The lock alone (or on a PO whose configuration is read-only).
@@ -956,7 +956,7 @@ export function POCurrencyConfigDialog({
                     title="Rate change"
                     summary={RATE_CHANGE_TIP}
                     chip={attachments.length ? { text: `${attachments.length} attachment${attachments.length === 1 ? "" : "s"}`, tone: "slate" } : null}
-                    open={openDetails === "change"}
+                    open={openDetails.change}
                     onToggle={() => toggleDetails("change")}
                   >
                     {/* Mahreen's copy, 11 Dec 2026, word for word. */}
@@ -1007,7 +1007,7 @@ export function POCurrencyConfigDialog({
                     files={lockFiles}
                     onFilesChange={setLockFiles}
                     note={lockFrozen}
-                    details={{ open: openDetails === "lock", onToggle: () => toggleDetails("lock") }}
+                    details={{ open: openDetails.lock, onToggle: () => toggleDetails("lock") }}
                   />
                 </div>
               </section>

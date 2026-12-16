@@ -729,9 +729,9 @@ export function QuoteCurrencyConfigDialog({
   const [lockDraft, setLockDraft] = React.useState<DraftRateLock>({ lock: !!rateLock, reason: "" });
   const [lockErrors, setLockErrors] = React.useState(false);
   // Change rate's and Lock rate's details as an accordion (11 Dec 2026, as
-  // Purchase Orders): one open at a time, the one just turned on opening.
-  const [openDetails, setOpenDetails] = React.useState<"change" | "lock" | null>(null);
-  const toggleDetails = (which: "change" | "lock") => setOpenDetails((cur) => (cur === which ? null : which));
+  // Purchase Orders): each opens and closes on its own, so both can be open at once.
+  const [openDetails, setOpenDetails] = React.useState({ change: false, lock: false });
+  const toggleDetails = (which: "change" | "lock") => setOpenDetails((cur) => ({ ...cur, [which]: !cur[which] }));
 
   React.useEffect(() => {
     if (!open) return;
@@ -745,7 +745,7 @@ export function QuoteCurrencyConfigDialog({
     setConfirming(false);
     setLockDraft({ lock: !!rateLock, reason: "" });
     setLockErrors(false);
-    setOpenDetails(null);
+    setOpenDetails({ change: false, lock: false });
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const corpQuote = docRateQuote(currency, fx.rateDate, "corporate");
@@ -820,11 +820,11 @@ export function QuoteCurrencyConfigDialog({
   const wasChanging = React.useRef(false);
   const wasDrafting = React.useRef(false);
   React.useEffect(() => {
-    if (changing && !wasChanging.current) setOpenDetails("change");
+    if (changing && !wasChanging.current) setOpenDetails((cur) => ({ ...cur, change: true }));
     wasChanging.current = changing;
   }, [changing]);
   React.useEffect(() => {
-    if (lockDrafting && !wasDrafting.current) setOpenDetails("lock");
+    if (lockDrafting && !wasDrafting.current) setOpenDetails((cur) => ({ ...cur, lock: true }));
     wasDrafting.current = lockDrafting;
   }, [lockDrafting]);
   const changeValid = !blocked && (!needsReason || reason.trim() !== "") && (!entered || typedRate != null);
@@ -847,7 +847,7 @@ export function QuoteCurrencyConfigDialog({
     // doesn't and records none.
     if (lockChanged && lockDraft.lock && lockDraft.reason.trim() === "") {
       setLockErrors(true);
-      setOpenDetails("lock");
+      setOpenDetails((cur) => ({ ...cur, lock: true }));
       return;
     }
     if (!canEdit || !dirty) {
@@ -1069,7 +1069,7 @@ export function QuoteCurrencyConfigDialog({
                         title="Rate change"
                         summary={RATE_CHANGE_TIP}
                         chip={attachments.length ? { text: `${attachments.length} attachment${attachments.length === 1 ? "" : "s"}`, tone: "slate" } : null}
-                        open={openDetails === "change"}
+                        open={openDetails.change}
                         onToggle={() => toggleDetails("change")}
                       >
                         {pastLimit && variance != null && (
@@ -1114,7 +1114,7 @@ export function QuoteCurrencyConfigDialog({
                   disabled={!lockEditable}
                   showErrors={lockErrors}
                   idSuffix="-config"
-                  details={{ open: openDetails === "lock", onToggle: () => toggleDetails("lock") }}
+                  details={{ open: openDetails.lock, onToggle: () => toggleDetails("lock") }}
                   note={
                     converted
                       ? rateLock

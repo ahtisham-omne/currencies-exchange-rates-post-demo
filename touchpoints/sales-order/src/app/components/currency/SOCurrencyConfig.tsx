@@ -684,9 +684,9 @@ export function SOCurrencyConfigDialog({
   const [attachments, setAttachments] = React.useState<RateAttachment[]>([]);
   const [confirming, setConfirming] = React.useState(false);
   // Change rate's and Lock rate's details as an accordion (11 Dec 2026):
-  // one open at a time, the one just turned on opening.
-  const [openDetails, setOpenDetails] = React.useState<"change" | "lock" | null>(null);
-  const toggleDetails = (which: "change" | "lock") => setOpenDetails((cur) => (cur === which ? null : which));
+  // each opens and closes on its own, so both can be open at once.
+  const [openDetails, setOpenDetails] = React.useState({ change: false, lock: false });
+  const toggleDetails = (which: "change" | "lock") => setOpenDetails((cur) => ({ ...cur, [which]: !cur[which] }));
 
   React.useEffect(() => {
     if (!open) return;
@@ -702,7 +702,7 @@ export function SOCurrencyConfigDialog({
     setLockError(false);
     setLockReason("");
     setLockFiles([]);
-    setOpenDetails(null);
+    setOpenDetails({ change: false, lock: false });
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const corpQuote = docRateQuote(currency, fx.rateDate, "corporate");
@@ -788,11 +788,11 @@ export function SOCurrencyConfigDialog({
   const wasChanging = React.useRef(false);
   const wasDrafting = React.useRef(false);
   React.useEffect(() => {
-    if (changing && !wasChanging.current) setOpenDetails("change");
+    if (changing && !wasChanging.current) setOpenDetails((cur) => ({ ...cur, change: true }));
     wasChanging.current = changing;
   }, [changing]);
   React.useEffect(() => {
-    if (lockDrafting && !wasDrafting.current) setOpenDetails("lock");
+    if (lockDrafting && !wasDrafting.current) setOpenDetails((cur) => ({ ...cur, lock: true }));
     wasDrafting.current = lockDrafting;
   }, [lockDrafting]);
   /* The lock as it will be saved: who, when and why; unchanged when left out. */
@@ -820,7 +820,7 @@ export function SOCurrencyConfigDialog({
     if (!canSave) return;
     if (lockReasonMissing) {
       setLockError(true);
-      setOpenDetails("lock");
+      setOpenDetails((cur) => ({ ...cur, lock: true }));
       return;
     }
     const rateLock = nextLock();
@@ -1064,7 +1064,7 @@ export function SOCurrencyConfigDialog({
                     title="Rate change"
                     summary={RATE_CHANGE_TIP}
                     chip={attachments.length ? { text: `${attachments.length} attachment${attachments.length === 1 ? "" : "s"}`, tone: "slate" } : null}
-                    open={openDetails === "change"}
+                    open={openDetails.change}
                     onToggle={() => toggleDetails("change")}
                   >
                     {pastLimit && !pastBlock && variance != null && (
@@ -1129,7 +1129,7 @@ export function SOCurrencyConfigDialog({
                     </>
                   }
                   chip={savedLocked && lockOn ? { text: "Locked", tone: "emerald" } : savedLocked && !lockOn ? { text: "Unlocking", tone: "amber" } : null}
-                  open={(lockDrafting || (savedLocked && lockOn && !!so.rateLock)) && openDetails === "lock"}
+                  open={(lockDrafting || (savedLocked && lockOn && !!so.rateLock)) && openDetails.lock}
                   onToggle={lockDrafting || (savedLocked && lockOn && !!so.rateLock) ? () => toggleDetails("lock") : undefined}
                 >
                   {lockDrafting && (
