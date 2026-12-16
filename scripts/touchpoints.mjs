@@ -21,9 +21,15 @@ export const touchpoints = JSON.parse(
   configArgs: t.viteConfig ? ["--config", t.viteConfig] : [],
 }));
 
-export const viteBin = (dir) => path.join(dir, "node_modules", ".bin", "vite");
+/* Vite's own start script, run with the Node that runs these scripts. npm's
+   `.bin/vite` is a shell script on macOS and Linux and a `.cmd` file on Windows,
+   which Node won't start without a shell, so this works the same everywhere. */
+export const viteBin = (dir) => path.join(dir, "node_modules", "vite", "bin", "vite.js");
 
 export const isInstalled = (t) => existsSync(viteBin(t.dir));
+
+/** Runs the Vite installed in `dir` (a touchpoint's, or the shell's). */
+export const runVite = (name, dir, args, env) => run(name, process.execPath, [viteBin(dir), ...args], dir, env);
 
 /** Written beside a built copy: the fingerprint of the source it was built from. */
 export const HASH_FILE = ".source-hash";
@@ -55,7 +61,8 @@ export function sourceHash(t) {
       const full = path.join(dir, entry.name);
       if (ignored.has(full)) continue;
       if (entry.isDirectory()) walk(full);
-      else if (entry.isFile()) hash.update(path.relative(t.dir, full)).update(readFileSync(full));
+      // Forward slashes, so Windows gets the same fingerprint as macOS and Linux.
+      else if (entry.isFile()) hash.update(path.relative(t.dir, full).split(path.sep).join("/")).update(readFileSync(full));
     }
   };
   walk(t.dir);
@@ -82,6 +89,13 @@ export function run(name, cmd, args, cwd, env = {}) {
   };
   prefix(child.stdout, process.stdout);
   prefix(child.stderr, process.stderr);
-  child.done = new Promise((resolve) => child.on("close", (code) => resolve(code ?? 1)));
+  child.done = new Promise((resolve) => {
+    child.on("close", (code) => resolve(code ?? 1));
+    // A command that can't start reports it and fails, instead of crashing the script.
+    child.on("error", (err) => {
+      process.stderr.write(`[${name}] ${err.message}\n`);
+      resolve(1);
+    });
+  });
   return child;
 }

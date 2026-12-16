@@ -16,6 +16,14 @@ npm run touchpoints:install   # once, for live editing of the touchpoints
 npm run dev                   # main app + a live, hot-reloading server per touchpoint
 ```
 
+**On Windows,** clone with `git clone -c core.autocrlf=input <repo URL>`. Git for Windows otherwise rewrites every file's line endings on checkout, so `npm run dev` reports every touchpoint's built copy as out of date, and a rebuild records a fingerprint that other machines don't match. To fix a clone made without it, when nothing is uncommitted, run these one at a time:
+
+```sh
+git config core.autocrlf input
+git rm -r --cached -q .
+git reset --hard -q
+```
+
 ### Change a touchpoint
 
 1. Edit its source in `touchpoints/<name>/src`. `npm run dev` shows the change live.
