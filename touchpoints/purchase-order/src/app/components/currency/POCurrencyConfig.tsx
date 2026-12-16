@@ -921,13 +921,14 @@ export function POCurrencyConfigDialog({
                 {/* Change rate (11 Dec 2026): its own row, showing the rate in
                     use; off while the rate is locked. Only for a role with the
                     permission (2 Dec 2026). */}
-                {!readOnly && canChangeRate && sameCurrency && (
+                {/* Shown greyed out when the configuration can't be changed (16 Dec 2026). */}
+                {canChangeRate && sameCurrency && (
                   <div className="space-y-1.5 pt-1">
                     <span className="flex items-center gap-1.5 text-[12px] text-slate-600" style={{ fontWeight: 500 }}>
                       Change rate
                       <InfoTip label="About changing the rate">{RATE_CHANGE_TIP}</InfoTip>
                     </span>
-                    <ChangeRateRadios currency={currency} rateDate={fx.rateDate} choice={choice} onPick={pickChoice} disabled={rateHeld} />
+                    <ChangeRateRadios currency={currency} rateDate={fx.rateDate} choice={choice} onPick={pickChoice} disabled={readOnly || rateHeld} />
                   </div>
                 )}
                 {entered && !readOnly && !rateHeld && canChangeRate && (
