@@ -62,13 +62,12 @@ import type { Invoice } from '@/app/data/mockInvoices';
 import { actionToneClass, type ActionTone } from '@/app/lib/actionMenuTone';
 import { downloadRemittanceAdvice } from '@/app/lib/remittanceAdvice';
 import { localTodayIso } from '@/app/lib/dueBucket';
-import { scheduledRateState } from '@/app/lib/runFx';
 import { parseRateInput } from '@/app/components/currency/BankRateField';
 import { BASE_CURRENCY, isBaseCurrency } from '@/app/currency/currencies';
 import { formatMoney, formatRateDate, rateSentence } from '@/app/currency/money';
 import { RATE_TYPE_LABEL } from '@/app/currency/rates';
 import { paymentFx, paymentRateLocked, settledCurrencyOf } from '@/app/currency/paymentFx';
-import { bankRateOf, bankRatePairOf, needsBankRate, paymentAccountCurrencyOf, paymentLedger, type PaymentLedger } from '@/app/currency/paymentLedger';
+import { bankRateOf, bankRatePairOf, needsBankRate, paymentAccountCurrencyOf, paymentLedger, scheduledAtToday, type PaymentLedger } from '@/app/currency/paymentLedger';
 import { pairRateText } from '@/app/currency/paymentRules';
 import { MarkPaidDialog } from '@/app/components/payments/MarkPaidDialog';
 import { CurrencyChip, CurrencyPill } from '@/app/components/currency/CurrencyChip';
@@ -223,7 +222,7 @@ export function PaymentDetailScreen({
   /** Mark as paid at App level: a scheduled payment completes, the
    *  listing's action verbatim (applied invoices settle now). A payment the
    *  bank converts passes the rate the bank used (25 Nov 2026, Nophil item 9). */
-  onMarkPaid?: (paymentId: string, bankRate?: number, rateProof?: Payment['rateProof']) => void;
+  onMarkPaid?: (paymentId: string, bankRate?: number, rateProof?: Payment['rateProof'], paidOn?: string) => void;
   /** A scheduled payment's bank rate, saved from its Currency configuration
    *  on or after its payment date (Mahreen, 7 Dec 2026, evening). Null goes
    *  back to the daily market rate. */
@@ -286,7 +285,8 @@ export function PaymentDetailScreen({
   // in base by default with the invoices' currency on hover; the header
   // toggle flips them (the view is the session's, never an edit).
   const ledgerFx: PaymentLedger | null = useMemo(
-    () => (ledger === 'ap' ? paymentLedger(payment, invoices) : null),
+    // Scheduled (Mahreen, 16 Dec 2026): at today's rate, estimated.
+    () => (ledger === 'ap' ? paymentLedger(scheduledAtToday(payment), invoices) : null),
     [payment, invoices, ledger],
   );
   // Which currency the page's amounts show in: base by default, the other on
@@ -305,10 +305,10 @@ export function PaymentDetailScreen({
   const headerView = docViewOf({ currency: (payment.currency || BASE_CURRENCY).toUpperCase(), fx: ledger === 'ap' ? paymentFx(payment) : null, view });
   const headerMoney = (n: number) => formatMoney(headerView.toView(n), headerView.viewCurrency);
   const [currencyOpen, setCurrencyOpen] = useState(false);
-  // A scheduled payment (Mahreen, 7 Dec 2026, evening): today's rate until
-  // its payment date; from that day its bank's rate can be entered.
-  const scheduledEstimate = payment.status === 'Scheduled' && scheduledRateState(payment.paymentDate) === 'estimate';
-  const scheduledEditable = payment.status === 'Scheduled' && !scheduledEstimate && needsBankRate(payment) && !!onSavePaymentRate;
+  // A scheduled payment (Mahreen, 16 Dec 2026): its cost and FX variance at
+  // today's rate, both estimated; the rate is view only and nothing is
+  // recorded. Mark as paid asks for the date it was paid and the exact rate.
+  const scheduledEstimate = payment.status === 'Scheduled';
   const apSettings = useApSettings();
   const apPerms = useApPermissions();
   const glLines = useMemo(() => {
@@ -981,7 +981,7 @@ export function PaymentDetailScreen({
         <PaymentCurrencyConfigDialog
           open={currencyOpen}
           onOpenChange={setCurrencyOpen}
-          readOnly={!scheduledEditable}
+          readOnly
           estimate={scheduledEstimate}
           accountLocked
           onSave={(next) =>
@@ -1020,9 +1020,9 @@ export function PaymentDetailScreen({
           onOpenChange={setMarkPaidOpen}
           payments={[payment]}
           invoices={invoices}
-          onConfirm={(rates, proofs) => {
+          onConfirm={(rates, proofs, paidOn) => {
             setMarkPaidOpen(false);
-            onMarkPaid(payment.id, rates[bankRatePairOf(payment)], proofs[bankRatePairOf(payment)]);
+            onMarkPaid(payment.id, rates[bankRatePairOf(payment)], proofs[bankRatePairOf(payment)], paidOn);
           }}
         />
       )}
@@ -1512,8 +1512,8 @@ function PaymentDetailSidebar({
                       {RATE_TYPE_LABEL[payment.rateType ?? 'mid']}
                     </span>
                   )}
-                  {payment.status === 'Scheduled' && scheduledRateState(payment.paymentDate) === 'estimate' ? (
-                    <>{' · '}Today's rate, {fmtSidebarDate(localTodayIso())} · estimate until the payment date</>
+                  {payment.status === 'Scheduled' ? (
+                    <>{' · '}Today's rate, {fmtSidebarDate(localTodayIso())} · estimated</>
                   ) : (
                     <>
                       {' · '}{fmtSidebarDate(payment.rateDate || payment.paymentDate)} (payment date)
@@ -1643,13 +1643,9 @@ function PaymentDetailSidebar({
               realized={ledgerFx.realized}
               locked={paymentRateLocked(payment)}
               past={paymentRateLocked(payment)}
-              // Scheduled, before its payment date: today's rate, an estimate
-              // (Mahreen, 7 Dec 2026, evening).
-              qualifier={
-                payment.status === 'Scheduled' && scheduledRateState(payment.paymentDate) === 'estimate'
-                  ? `Today's rate, ${formatRateDate(localTodayIso())} · estimate until the payment date`
-                  : undefined
-              }
+              // Scheduled: today's rate, estimated (Mahreen, 16 Dec 2026).
+              qualifier={payment.status === 'Scheduled' ? `Today's rate, ${formatRateDate(localTodayIso())} · estimated` : undefined}
+              estimated={payment.status === 'Scheduled'}
               onViewConfig={onViewCurrency}
             />
           </div>

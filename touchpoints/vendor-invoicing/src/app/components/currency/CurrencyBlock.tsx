@@ -156,6 +156,20 @@ export interface CurrencyBlockRow {
   /** An estimate, as Purchase Orders' "You pay ≈ ₨47,278.77" reads: "≈"
    *  before the figure, no code after it and no flag (2 Dec 2026). */
   approx?: boolean;
+  /** An "Estimated" tag after the label (a scheduled payment, 16 Dec 2026). */
+  estimated?: boolean;
+}
+
+/** The "Estimated" tag: a scheduled payment's figures at today's rate. */
+export function EstimatedTag() {
+  return (
+    <span
+      className="inline-flex items-center px-1.5 py-px rounded border text-[9.5px] whitespace-nowrap"
+      style={{ color: '#B45309', backgroundColor: '#FFFBEB', borderColor: '#FDE68A', fontWeight: 600 }}
+    >
+      Estimated
+    </span>
+  );
 }
 
 export interface CurrencyBlockProps {
@@ -172,7 +186,7 @@ export interface CurrencyBlockProps {
   /** Vendor invoiced / You pay in / Base equivalent…, in order. */
   rows: CurrencyBlockRow[];
   /** The FX variance row, where the document has one. */
-  variance?: { amount: number; title: string; label?: string; tip?: React.ReactNode } | null;
+  variance?: { amount: number; title: string; label?: string; tip?: React.ReactNode; estimated?: boolean } | null;
   /** The Exchange rate row: "1 USD = ₨279.5200 PKR", the qualifier
    *  ("posting date") under it. Null rate shows `pendingText`. `text`
    *  replaces the rate line (a third currency's pair, "1 USD = 1.3935 CAD"). */
@@ -239,8 +253,9 @@ export function CurrencyBlock({ currency, rateType, rateTip, rateEntered = false
             );
             return (
               <div key={r.label} className={`flex ${r.note ? 'items-start' : 'items-center'} justify-between gap-2`} title={r.title}>
-                <p className={`text-slate-400 shrink-0 ${r.note ? 'pt-0.5' : ''} ${r.title ? 'cursor-help' : ''}`} style={{ fontSize: 10, fontWeight: 500 }}>
+                <p className={`text-slate-400 shrink-0 inline-flex items-center gap-1 ${r.note ? 'pt-0.5' : ''} ${r.title ? 'cursor-help' : ''}`} style={{ fontSize: 10, fontWeight: 500 }}>
                   {r.label}
+                  {r.estimated && <EstimatedTag />}
                 </p>
                 {r.note ? (
                   <div className="flex flex-col items-end min-w-0">
@@ -260,6 +275,7 @@ export function CurrencyBlock({ currency, rateType, rateTip, rateEntered = false
                    25 Nov 2026); the rates compared ride the amount's hover. */
                 <p className="text-slate-400 shrink-0 inline-flex items-center gap-1" style={{ fontSize: 10, fontWeight: 500 }}>
                   {variance.label ?? 'FX variance'}
+                  {variance.estimated && <EstimatedTag />}
                   <Tooltip delayDuration={200}>
                     <TooltipTrigger asChild>
                       <span tabIndex={0} className="inline-flex cursor-help text-slate-400 hover:text-slate-600" aria-label="What is FX variance?">
@@ -272,8 +288,9 @@ export function CurrencyBlock({ currency, rateType, rateTip, rateEntered = false
                   </Tooltip>
                 </p>
               ) : (
-                <p className="text-slate-400 shrink-0 cursor-help" style={{ fontSize: 10, fontWeight: 500 }} title={variance.title}>
+                <p className="text-slate-400 shrink-0 cursor-help inline-flex items-center gap-1" style={{ fontSize: 10, fontWeight: 500 }} title={variance.title}>
                   {variance.label ?? 'FX variance'}
+                  {variance.estimated && <EstimatedTag />}
                 </p>
               )}
               <p className="tabular-nums" style={{ fontSize: 12, fontWeight: 600, color: varianceHex(variance.amount) }} title={variance.title}>

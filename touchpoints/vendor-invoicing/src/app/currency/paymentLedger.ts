@@ -23,6 +23,7 @@ import {
   type SettledLine,
 } from './paymentRules';
 import { toBase } from './rates';
+import { localTodayIso } from '@/app/lib/dueBucket';
 
 /* ── A saved payment in the base-currency ledger (Currency & Exchange Rates) ──
  * What a payment's page reads: its journal in base (the saved snapshot, or,
@@ -228,6 +229,30 @@ export function costAtBankRate(p: Pick<Payment, 'amount' | 'paymentDate' | 'bank
 export function withBankRate(p: Payment, rate: number, invoices: Invoice[]): Payment {
   if (!needsBankRate(p)) return p;
   return applyBankRate(p, rate, invoices);
+}
+
+/* ── Scheduled and Mark as paid (Mahreen, 16 Dec 2026) ──
+ * Scheduled: the cost and FX variance at today's rate, both estimated; the
+ * rate is view only and nothing is recorded. Mark as paid asks for the date
+ * it was paid and the exact rate, filled in with that day's daily market
+ * rate. */
+
+/** A scheduled payment as it reads before it's paid: at today's daily market
+ *  rate, with no bank figure or journal of its own yet. */
+export function scheduledAtToday(p: Payment, today: string = localTodayIso()): Payment {
+  if (p.status !== 'Scheduled') return p;
+  return { ...p, paymentDate: today, rateDate: today, exchangeRate: undefined, bankAmount: undefined, accountAmount: undefined, glEntries: undefined, rateEdited: false };
+}
+
+/** The daily market rate on a day, in the account's currency per one unit. */
+export const marketRateOn = (p: Payment, day: string) => accountDayRateOn(settledCurrencyOf(p), accountCurrencyOf(p), day);
+
+/** A scheduled payment marked paid on `paidOn` at `rate` (the account's
+ *  currency per one unit; that day's daily market rate when left out). */
+export function markedPaidOn(p: Payment, paidOn: string, rate: number | undefined, invoices: Invoice[]): Payment {
+  const dated: Payment = { ...p, paymentDate: paidOn, rateDate: paidOn, exchangeRate: undefined, bankAmount: undefined, accountAmount: undefined };
+  if (!needsBankRate(dated)) return { ...p, paymentDate: paidOn };
+  return withBankRate(dated, rate ?? marketRateOn(dated, paidOn), invoices);
 }
 
 /** withBankRate for any payment the bank converts, whatever its status: a

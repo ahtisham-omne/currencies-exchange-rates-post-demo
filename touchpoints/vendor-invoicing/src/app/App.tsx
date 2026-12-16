@@ -1,5 +1,5 @@
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
-import { estimatedRateOf, needsBankRate, paymentAccountCurrencyOf, withBankRate } from '@/app/currency/paymentLedger';
+import { estimatedRateOf, markedPaidOn, needsBankRate, paymentAccountCurrencyOf, withBankRate } from '@/app/currency/paymentLedger';
 import { accountDayRateOn, pairRateText } from '@/app/currency/paymentRules';
 import { settledCurrencyOf } from '@/app/currency/paymentFx';
 import { localTodayIso } from '@/app/lib/dueBucket';
@@ -527,10 +527,15 @@ export default function App() {
   // application posts, and the applied invoices settle now.
   // A payment the bank converted carries the rate the bank used (25 Nov
   // 2026, Nophil item 9): saved on it, and its journal re-posted at it.
-  const handleMarkPaymentPaid = useCallback((paymentId: string, bankRate?: number, rateProof?: Payment['rateProof']) => {
+  const handleMarkPaymentPaid = useCallback((paymentId: string, bankRate?: number, rateProof?: Payment['rateProof'], paidOn?: string) => {
     const target = payments.find((p) => p.id === paymentId && p.status === 'Scheduled');
     if (!target) return;
-    const paid = needsBankRate(target) ? withBankRate(target, bankRate ?? estimatedRateOf(target), invoices) : target;
+    // The date it was paid and its rate (Mahreen, 16 Dec 2026).
+    const paid = paidOn
+      ? markedPaidOn(target, paidOn, bankRate, invoices)
+      : needsBankRate(target)
+        ? withBankRate(target, bankRate ?? estimatedRateOf(target), invoices)
+        : target;
     // Proof of the bank's rate, such as the bank advice (2 Dec 2026).
     const settled = rateProof?.length ? { ...paid, rateProof } : paid;
     setPayments((prev) =>

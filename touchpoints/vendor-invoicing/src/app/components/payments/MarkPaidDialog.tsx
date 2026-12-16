@@ -15,13 +15,13 @@ import type { Payment } from '@/app/data/mockPayments';
 import { PAY_FROM_ACCOUNTS } from '@/app/data/mockPayments';
 import { formatMoney } from '@/app/currency/money';
 import { settledCurrencyOf } from '@/app/currency/paymentFx';
-import { bankRatePairOf, estimatedRateOf, needsBankRate, paymentAccountCurrencyOf, paymentLedger } from '@/app/currency/paymentLedger';
-import { accountDayRateOn, bankRateNeedsReview, dayRateOn } from '@/app/currency/paymentRules';
-import { useApSettings } from '@/app/hooks/useApSettings';
+import { bankRatePairOf, marketRateOn, needsBankRate, paymentAccountCurrencyOf, paymentLedger } from '@/app/currency/paymentLedger';
+import { dayRateOn, rateGapPct } from '@/app/currency/paymentRules';
+import { RATE_CHANGE_BLOCK_PCT, RATE_CHANGE_WARN_PCT } from '@/app/components/currency/changeRate';
+import { localTodayIso } from '@/app/lib/dueBucket';
 import { RateAttachments, type RateAttachment } from '@/app/components/currency/RateAttachments';
 import { PaymentCurrencyConfigDialog } from '@/app/components/currency/PaymentCurrencyConfig';
-import { bankRateOf } from '@/app/currency/paymentLedger';
-import { useApPermissions } from '@/app/hooks/useApSettings';
+import { useApPermissions, useApSettings } from '@/app/hooks/useApSettings';
 
 /** Proof of the bank's rate, per currency pair (2 Dec 2026). */
 export type RateProof = { name: string; size: string; type: string }[];
@@ -42,7 +42,16 @@ export type RateProof = { name: string; size: string; type: string }[];
  * full-width CTAs.
  * Since 2 Dec 2026 (Vendor payments 12–22): one field, "Bank's rate", filled
  * in with the estimate, no "Our rate" beside it; optional proof such as the
- * bank advice; then the currency gain or loss. */
+ * bank advice; then the currency gain or loss.
+ * Since 16 Dec 2026 (Mahreen): it asks for the date it was paid and the exact
+ * rate, filled in with that day's daily market rate, which can be changed.
+ * 5% or more from it warns; past 10% the bank advice or receipt is needed. */
+
+/** The date it was paid starts at the scheduled date, or today if that's ahead. */
+const firstPaidOn = (payments: Payment[], today: string) => {
+  const d = (payments[0]?.paymentDate ?? today).slice(0, 10);
+  return d > today ? today : d;
+};
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -54,13 +63,6 @@ interface PairGroup {
   payments: Payment[];
   /** What the vendors receive, in `currency`. */
   amount: number;
-  /** The estimated rate, in the account's currency per one unit
-   *  (amount-weighted when several payments share the pair). */
-  estimateRate: number;
-  /** Our rate: the payment dates' daily market rate, weighted the same way. */
-  ourRate: number;
-  /** The first payment's date (one, for a single payment). */
-  paymentDate: string;
   /** The one account they go out from, when it's one. */
   accountLabel?: string;
 }
@@ -75,8 +77,6 @@ function pairGroupsOf(payments: Payment[]): PairGroup[] {
     const currency = settledCurrencyOf(list[0]);
     const accountCurrency = paymentAccountCurrencyOf(list[0]);
     const amount = round2(list.reduce((s, p) => s + p.amount, 0));
-    const weighted = (rateOf: (p: Payment) => number) =>
-      amount > 0 ? list.reduce((s, p) => s + p.amount * rateOf(p), 0) / amount : rateOf(list[0]);
     const accounts = Array.from(new Set(list.map((p) => p.bankAccount)));
     return {
       key,
@@ -84,9 +84,6 @@ function pairGroupsOf(payments: Payment[]): PairGroup[] {
       accountCurrency,
       payments: list,
       amount,
-      estimateRate: +weighted(estimatedRateOf).toFixed(4),
-      ourRate: +weighted((p) => accountDayRateOn(currency, accountCurrency, p.paymentDate)).toFixed(4),
-      paymentDate: list[0].paymentDate,
       accountLabel: accounts.length === 1 ? PAY_FROM_ACCOUNTS.find((a) => a.id === accounts[0])?.label : undefined,
     };
   });
@@ -108,13 +105,12 @@ function MarkOnePaidWindow({
   onOpenChange: (open: boolean) => void;
   payment: Payment;
   invoices: Invoice[];
-  onConfirm: (rates: Record<string, number>, proofs: Record<string, RateProof>) => void;
+  onConfirm: (rates: Record<string, number>, proofs: Record<string, RateProof>, paidOn?: string) => void;
 }) {
   const allowedPct = useApSettings().allowedDifferencePct;
   const perms = useApPermissions();
   const ledger = useMemo(() => paymentLedger(payment, invoices), [payment, invoices]);
   const currency = settledCurrencyOf(payment);
-  const accountCurrency = paymentAccountCurrencyOf(payment);
   const dayRate = dayRateOn(currency, payment.paymentDate);
   return (
     <PaymentCurrencyConfigDialog
@@ -126,7 +122,7 @@ function MarkOnePaidWindow({
       currency={currency}
       vendorReceives={payment.amount}
       accounts={PAY_FROM_ACCOUNTS}
-      value={{ accountId: payment.bankAccount, bankRate: payment.rateEdited ? rateInputText(bankRateOf(payment)) : null }}
+      value={{ accountId: payment.bankAccount, bankRate: null }}
       youPayIn={ledger.youPayIn}
       paymentDate={payment.paymentDate}
       dayRate={dayRate}
@@ -135,14 +131,18 @@ function MarkOnePaidWindow({
       allowedPct={allowedPct}
       canRecordPastAllowed={perms.canChangePaymentRate}
       accountLocked
+      askPaidOn
+      reasonFromPct={RATE_CHANGE_WARN_PCT}
+      proofFromPct={RATE_CHANGE_BLOCK_PCT}
       primaryLabel="Mark as Paid"
       confirmUnchanged
       onSave={(next) => {
         const pair = bankRatePairOf(payment);
-        // Left as it was: the payment date's daily market rate, confirmed.
-        const rate = parseRateInput(next.bankRate) ?? accountDayRateOn(currency, accountCurrency, payment.paymentDate);
+        const paidOn = next.paidOn ?? payment.paymentDate;
+        // Left as it was: the daily market rate on the day it was paid.
+        const rate = parseRateInput(next.bankRate) ?? marketRateOn(payment, paidOn);
         const files = next.proof ?? [];
-        onConfirm({ [pair]: rate }, files.length ? { [pair]: files.map(({ name, size, type }) => ({ name, size, type })) } : {});
+        onConfirm({ [pair]: rate }, files.length ? { [pair]: files.map(({ name, size, type }) => ({ name, size, type })) } : {}, paidOn);
       }}
     />
   );
@@ -153,7 +153,7 @@ export function MarkPaidDialog(props: {
   onOpenChange: (open: boolean) => void;
   payments: Payment[];
   invoices?: Invoice[];
-  onConfirm: (rates: Record<string, number>, proofs: Record<string, RateProof>) => void;
+  onConfirm: (rates: Record<string, number>, proofs: Record<string, RateProof>, paidOn?: string) => void;
 }) {
   const one = props.payments.length === 1 && needsBankRate(props.payments[0]) ? props.payments[0] : null;
   if (one) return <MarkOnePaidWindow open={props.open} onOpenChange={props.onOpenChange} payment={one} invoices={props.invoices ?? []} onConfirm={props.onConfirm} />;
@@ -176,22 +176,29 @@ function MarkPaidPairsDialog({
   /** The bank's rate per currency pair (bankRatePairOf), in the account's
    *  currency per one unit. A pair left at its estimate is absent: each
    *  payment keeps its own estimate, confirmed as the bank's rate. Proof,
-   *  where attached, per pair too. */
-  onConfirm: (rates: Record<string, number>, proofs: Record<string, RateProof>) => void;
+   *  where attached, per pair too. And the date they were paid. */
+  onConfirm: (rates: Record<string, number>, proofs: Record<string, RateProof>, paidOn?: string) => void;
 }) {
   const groups = useMemo(() => pairGroupsOf(payments), [payments]);
-  // Past Settings' allowed difference from the daily market rate: a warning.
-  const allowedPct = useApSettings().allowedDifferencePct;
+  const today = localTodayIso();
+  const [paidOn, setPaidOn] = useState(() => firstPaidOn(payments, today));
+  const paidOnValid = !!paidOn && paidOn <= today;
+  const day = paidOnValid ? paidOn : firstPaidOn(payments, today);
   const [typed, setTyped] = useState<Record<string, string>>({});
   const [proof, setProof] = useState<Record<string, RateAttachment[]>>({});
-  // Fresh every time it opens: each field starts at its estimate.
+  const [tried, setTried] = useState(false);
+  // Fresh every time it opens: each field starts at that day's daily market rate.
   useEffect(() => {
     if (open) {
-      setTyped(Object.fromEntries(groups.map((g) => [g.key, rateInputText(g.estimateRate)])));
+      setPaidOn(firstPaidOn(payments, today));
+      setTyped({});
       setProof({});
+      setTried(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+  /** The daily market rate on the day it was paid, in the account's currency. */
+  const marketOf = (g: PairGroup) => +marketRateOn(g.payments[0], day).toFixed(4);
   // A settled invoice had a prepayment applied: its part keeps that rate.
   const prepaidOf = (g: PairGroup) =>
     g.payments.some((p) => (p.appliedInvoices ?? []).some((a) => (invoices.find((i) => i.invoiceNumber === a.invoiceNumber)?.appliedPrepayments ?? []).length > 0));
@@ -201,17 +208,21 @@ function MarkPaidPairsDialog({
     sharedPoLock(
       g.payments.flatMap((p) => (p.appliedInvoices ?? []).map((a) => invoices.find((i) => i.invoiceNumber === a.invoiceNumber) ?? {})),
     );
-  const textOf = (g: PairGroup) => typed[g.key] ?? rateInputText(g.estimateRate);
+  const textOf = (g: PairGroup) => typed[g.key] ?? rateInputText(marketOf(g));
   const rateOf = (g: PairGroup) => parseRateInput(textOf(g));
-  const editedOf = (g: PairGroup) => textOf(g) !== rateInputText(g.estimateRate);
-  const allValid = groups.every((g) => rateOf(g) != null);
+  // 5% or more from the daily market rate warns; past 10% needs the bank advice or receipt.
+  const gapOf = (g: PairGroup) => {
+    const r = rateOf(g);
+    return r != null ? Math.abs(rateGapPct(r, marketOf(g))) : 0;
+  };
+  const proofNeeded = (g: PairGroup) => gapOf(g) > RATE_CHANGE_BLOCK_PCT + 1e-9 && (proof[g.key] ?? []).length === 0;
+  const allValid = paidOnValid && groups.every((g) => rateOf(g) != null && !proofNeeded(g));
   const single = payments.length === 1 ? payments[0] : null;
   // A group's breakdown: every payment's invoices at their own rates, its
   // cash at our rate and at the bank's (left at the estimate, each payment
   // keeps its own).
   const figuresOf = (g: PairGroup) => {
     const rate = rateOf(g);
-    const edited = editedOf(g);
     const sum = addBankRateFigures(
       g.payments.map((p) => {
         const ledger = paymentLedger(p, invoices);
@@ -221,9 +232,9 @@ function MarkPaidPairsDialog({
           lines: ledger.lines,
           credits: ledger.credits,
           cash: p.amount,
-          dayRate: dayRateOn(g.currency, p.paymentDate),
-          bankRate: edited ? rate : estimatedRateOf(p),
-          paymentDate: p.paymentDate,
+          dayRate: dayRateOn(g.currency, day),
+          bankRate: rate,
+          paymentDate: day,
         });
       }),
     );
@@ -261,6 +272,29 @@ function MarkPaidPairsDialog({
         </div>
 
         <div className="px-5 sm:px-6 pt-4 space-y-4 text-left overflow-y-auto min-h-0">
+          {/* The date it was paid (Mahreen, 16 Dec 2026): each rate refills with that day's. */}
+          <label className="block">
+            <span className="block text-[12px] text-slate-700 mb-1" style={{ fontWeight: 600 }}>Paid on</span>
+            <input
+              type="date"
+              value={paidOn}
+              max={today}
+              onChange={(e) => {
+                setPaidOn(e.target.value);
+                setTyped({});
+              }}
+              aria-label="Paid on"
+              aria-invalid={tried && !paidOnValid ? true : undefined}
+              className={`h-9 w-full px-2.5 rounded-lg border bg-white text-[12.5px] tabular-nums outline-none focus:ring-1 ${
+                tried && !paidOnValid ? 'border-red-400 ring-2 ring-red-100' : 'border-border focus:border-primary focus:ring-primary/20'
+              }`}
+            />
+            {tried && !paidOnValid && (
+              <span className="block mt-1 text-[11px] text-red-600" role="alert">
+                {paidOn ? "The date it was paid can't be in the future." : 'Enter the date it was paid.'}
+              </span>
+            )}
+          </label>
           {groups.map((g) => {
             const pairName = groups.length > 1 ? `, ${g.currency} to ${g.accountCurrency}` : '';
             return (
@@ -273,13 +307,18 @@ function MarkPaidPairsDialog({
                     accountCurrency={g.accountCurrency}
                     value={textOf(g)}
                     onChange={(text) => setTyped((prev) => ({ ...prev, [g.key]: text }))}
-                    ourRate={g.ourRate}
-                    check={bankRateNeedsReview(rateOf(g), g.ourRate, allowedPct) ? 'review' : 'ok'}
-                    allowedPct={allowedPct}
-                    paymentDate={g.paymentDate}
-                    filledWith="the estimate"
+                    ourRate={marketOf(g)}
+                    check={gapOf(g) >= RATE_CHANGE_WARN_PCT - 1e-9 ? 'review' : 'ok'}
+                    allowedPct={RATE_CHANGE_WARN_PCT}
+                    paymentDate={day}
+                    filledWith="that day's daily market rate"
                     amount={Math.round(g.payments.reduce((s, p) => s + p.amount, 0) * 100) / 100}
                   />
+                  {gapOf(g) > RATE_CHANGE_BLOCK_PCT + 1e-9 && (
+                    <p className={`text-[11px] leading-snug ${tried && proofNeeded(g) ? 'text-red-600' : 'text-slate-600'}`} role={tried && proofNeeded(g) ? 'alert' : undefined}>
+                      It's more than {RATE_CHANGE_BLOCK_PCT}% off, so attach the bank advice or receipt to mark it paid.
+                    </p>
+                  )}
                   <RateAttachments
                     title="Attach proof"
                     hint="Such as the bank advice."
@@ -297,19 +336,20 @@ function MarkPaidPairsDialog({
         <div className="px-5 sm:px-6 pt-4 pb-5 flex flex-col gap-2 shrink-0">
           <button
             type="button"
-            disabled={!allValid}
             onClick={() => {
+              setTried(true);
+              if (!allValid) return;
               const rates: Record<string, number> = {};
               groups.forEach((g) => {
                 const r = rateOf(g);
-                if (r != null && editedOf(g)) rates[g.key] = r;
+                if (r != null) rates[g.key] = r;
               });
               const proofs: Record<string, RateProof> = {};
               groups.forEach((g) => {
                 const files = proof[g.key] ?? [];
                 if (files.length) proofs[g.key] = files.map(({ name, size, type }) => ({ name, size, type }));
               });
-              onConfirm(rates, proofs);
+              onConfirm(rates, proofs, paidOn);
             }}
             className="w-full h-11 text-[14px] rounded-xl border-0 cursor-pointer transition-opacity hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
             style={{ fontWeight: 600, backgroundColor: '#047857', color: '#fff' }}

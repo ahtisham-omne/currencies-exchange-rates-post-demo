@@ -28,7 +28,7 @@ import { sortPayFromAccounts } from '@/app/currency/payFrom';
 import { AmountRow, ChangeRateRadios, LockedCurrency, Section, baseRate, changeRateTip, rateAsOfLine } from './InvoiceCurrencyConfig';
 import { docRateQuote } from './changeRate';
 import { FX_GAIN_LOSS_ACCOUNT_LABEL } from '@/app/data/glAccounts';
-import { CurrencyBlock, PAYMENT_FX_VARIANCE_TITLE, shortBaseRate, signedVariance, varianceHex, type CurrencyBlockRow } from './CurrencyBlock';
+import { CurrencyBlock, EstimatedTag, PAYMENT_FX_VARIANCE_TITLE, shortBaseRate, signedVariance, varianceHex, type CurrencyBlockRow } from './CurrencyBlock';
 import { gainLossOf } from '@/app/currency/fxVariance';
 import { CompareRatesLink } from './CompareRates';
 import { linkProvider } from './ProviderLink';
@@ -110,6 +110,9 @@ export interface PaymentCurrencyBlockProps {
   past?: boolean;
   /** The Rate row's qualifier; by default "from the two amounts" or "payment date". */
   qualifier?: string;
+  /** Scheduled (Mahreen, 16 Dec 2026): the cost and FX variance are at
+   *  today's rate, both tagged "Estimated". */
+  estimated?: boolean;
   onViewConfig?: () => void;
   className?: string;
 }
@@ -127,6 +130,7 @@ export function PaymentCurrencyBlock({
   realized,
   past = false,
   qualifier,
+  estimated = false,
   onViewConfig,
   className = '',
 }: PaymentCurrencyBlockProps) {
@@ -152,11 +156,11 @@ export function PaymentCurrencyBlock({
   // currency, what the bank took in that currency.
   const payLabel = past ? 'You paid' : 'You pay';
   if (third && accountTook != null) {
-    rows.push({ label: payLabel, code: accountCurrency, amount: round2(accountTook), title: account ? `From ${account.label}` : undefined });
+    rows.push({ label: payLabel, code: accountCurrency, amount: round2(accountTook), title: account ? `From ${account.label}` : undefined, estimated });
   } else if (!converts) {
     rows.push({ label: payLabel, code, amount: vendorReceives, title: account ? `From ${account.label}` : undefined });
   } else {
-    rows.push({ label: payLabel, code: BASE_CURRENCY, amount: cost, title: `What the bank took${account ? ` from ${account.label}` : ''}` });
+    rows.push({ label: payLabel, code: BASE_CURRENCY, amount: cost, title: estimated ? "At today's rate" : `What the bank took${account ? ` from ${account.label}` : ''}`, estimated });
   }
   // The rate as the invoice shows it: its type chip ("Daily market rate", or
   // "Entered rate" once the bank's rate differs from it) and its date.
@@ -181,6 +185,7 @@ export function PaymentCurrencyBlock({
               label: realized > 0.004 ? 'Currency gain' : realized < -0.004 ? 'Currency loss' : 'Currency gain or loss',
               title: third ? undefined : paymentRatesText(lines, rate),
               tip: PAYMENT_FX_VARIANCE_TITLE,
+              estimated,
             }
           : null
       }
@@ -279,6 +284,8 @@ export interface PaymentCurrencyChoice {
   reason?: string;
   /** Saved with "Use this rate for the other USD payments in this run" ticked. */
   applyToOthers?: boolean;
+  /** Mark as paid: the date it was paid (ISO). */
+  paidOn?: string;
 }
 
 export interface PaymentCurrencyConfigDialogProps {
@@ -318,6 +325,9 @@ export interface PaymentCurrencyConfigDialogProps {
   estimate?: boolean;
   /** Today (the estimate's rate day). */
   today?: string;
+  /** Mark as paid (Mahreen, 16 Dec 2026): asks for the date it was paid; the
+   *  rate starts at that day's daily market rate and can be changed. */
+  askPaidOn?: boolean;
   /** The primary button: "Save", or "Mark as Paid" from Mark as paid. */
   primaryLabel?: string;
   /** The primary button acts with nothing changed too (Mark as paid). */
@@ -356,8 +366,8 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
     accounts,
     value,
     youPayIn,
-    paymentDate,
-    dayRate,
+    paymentDate: scheduledDate,
+    dayRate: dayRateProp,
     lines,
     credits = [],
     allowedPct,
@@ -366,6 +376,7 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
     posted = false,
     estimate = false,
     today = localTodayIso(),
+    askPaidOn = false,
     primaryLabel = 'Save',
     confirmUnchanged = false,
     accountLocked = false,
@@ -377,7 +388,14 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
     subtitle,
     onSave,
   } = props;
-  // Before the payment date nothing can be entered: the rate is today's.
+  // Mark as paid: the date it was paid, the scheduled date to start (today
+  // if that's still ahead). The rate is that day's.
+  const firstPaidOn = scheduledDate.slice(0, 10) > today ? today : scheduledDate.slice(0, 10);
+  const [paidOn, setPaidOn] = React.useState(firstPaidOn);
+  const paidOnValid = !!paidOn && paidOn <= today;
+  const paymentDate = askPaidOn && paidOnValid ? paidOn : scheduledDate;
+  const dayRate = askPaidOn && paidOnValid ? dayRateOn(currency, paidOn) : dayRateProp;
+  // Scheduled: view only, at today's rate.
   const readOnly = readOnlyProp || estimate;
   const rateDate = estimate ? today : paymentDate;
 
@@ -405,6 +423,7 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
     setTried(false);
     setDetailsOpen(true);
     setChoice(choiceOf(value.bankRate));
+    setPaidOn(firstPaidOn);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const base = isBaseCurrency(currency);
@@ -478,7 +497,7 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
       reason !== (value.reason ?? '') ||
       toOthers);
   const canSave =
-    (dirty || confirmUnchanged) && !blocked && !reasonMissing && !!account && !payFromBlockReason(accountCurrency, currency) && (!converts || typedRate != null);
+    (dirty || confirmUnchanged) && (!askPaidOn || paidOnValid) && !blocked && !reasonMissing && !!account && !payFromBlockReason(accountCurrency, currency) && (!converts || typedRate != null);
 
   const save = () => {
     if (readOnly || (!dirty && !confirmUnchanged)) {
@@ -495,6 +514,7 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
       proof: converts ? proof : [],
       ...(runCheck ? { reason: '' } : {}),
       ...(applyToOthers ? { applyToOthers: converts && toOthers } : {}),
+      ...(askPaidOn ? { paidOn } : {}),
     });
     onOpenChange(false);
   };
@@ -511,8 +531,10 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
   // shows no lock (25 Nov 2026).
   const description = readOnlyNote
     ? readOnlyNote
-    : estimate
-      ? `Scheduled for ${formatRateDate(paymentDate)}. Until then it shows today's rate, an estimate.`
+    : askPaidOn
+      ? "Enter the date it was paid and the exact rate. The rate starts at that day's daily market rate."
+      : estimate
+      ? `Scheduled for ${formatRateDate(paymentDate)}. The ${BASE_CURRENCY} cost and FX variance are estimated at today's rate. Nothing is recorded until it's marked paid.`
       : posted
         ? "This payment is posted, so its currency configuration can't be changed."
         : readOnly
@@ -599,6 +621,34 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
           {/* No Base equivalent here, as on the vendor invoice: the base
               amount shows in the payment's Currency information. */}
 
+          {/* Mark as paid (Mahreen, 16 Dec 2026): the date it was paid; the
+              rate below refills with that day's daily market rate. */}
+          {askPaidOn && (
+            <Section label="Paid on" tip="The date the payment left your bank. The rate starts at that day's daily market rate.">
+              <input
+                type="date"
+                value={paidOn}
+                max={today}
+                onChange={(e) => {
+                  setPaidOn(e.target.value);
+                  setBankRate(null);
+                  setChoice('mid');
+                  setPaidText(null);
+                }}
+                aria-label="Paid on"
+                aria-invalid={tried && !paidOnValid ? true : undefined}
+                className={`h-9 w-[180px] px-2.5 rounded-lg border bg-white text-[12.5px] tabular-nums outline-none focus:ring-1 ${
+                  tried && !paidOnValid ? 'border-red-400 ring-2 ring-red-100' : 'border-border focus:border-primary focus:ring-primary/20'
+                }`}
+              />
+              {tried && !paidOnValid && (
+                <p className="text-[11px] text-red-600" role="alert">
+                  {paidOn ? "The date it was paid can't be in the future." : 'Enter the date it was paid.'}
+                </p>
+              )}
+            </Section>
+          )}
+
           {!base && !creditOnly && (
             <Section
               label="Exchange rate"
@@ -635,9 +685,10 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
                         {formatMoney(cost, BASE_CURRENCY)}
                       </span>
                       {estimate && (
-                        <span className="inline-flex align-middle ml-1.5">
+                        <span className="inline-flex items-center gap-1 align-middle ml-1.5">
+                          <EstimatedTag />
                           <InfoTip label="About this estimate">
-                            Today's rate is an estimate until the payment date, {formatRateDate(paymentDate)}. The bank's rate on that day sets the amount.
+                            Estimated at today's rate. When it's marked paid, you enter the date it was paid and the exact rate.
                           </InfoTip>
                         </span>
                       )}
@@ -662,8 +713,7 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
                   <p className="flex items-start gap-1.5 text-[11px] text-slate-500 leading-snug">
                     <CalendarClock className="w-3.5 h-3.5 mt-px shrink-0 text-slate-400" />
                     <span>
-                      On the payment date, {formatRateDate(paymentDate)}, this switches to that day's rate. Then you can enter the bank's rate or the
-                      amount it took, to match the bank statement.
+                      Nothing is recorded yet. When you mark it paid, you enter the date it was paid and the exact rate.
                     </span>
                   </p>
                 </div>
@@ -837,7 +887,7 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
           )}
 
           {split && (
-            <Section label="FX variance" tip={PAYMENT_FX_VARIANCE_TITLE}>
+            <Section label="FX variance" tip={PAYMENT_FX_VARIANCE_TITLE} right={estimate ? <EstimatedTag /> : undefined}>
               <FxSplitCard
                 currency={currency}
                 invoiceRate={invoiceRateOf(lines)}
@@ -854,7 +904,7 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
               2026), in the invoice's table pattern: each invoice at its rate,
               the payment at its rate, and the difference. */}
           {!base && fx && !split && !prepayment && Number.isFinite(fx.cost) && (
-            <Section label="FX variance" tip={PAYMENT_FX_VARIANCE_TITLE}>
+            <Section label="FX variance" tip={PAYMENT_FX_VARIANCE_TITLE} right={estimate ? <EstimatedTag /> : undefined}>
               <PaymentFxTable
                 currency={currency}
                 lines={lines}
@@ -905,7 +955,7 @@ export function PaymentCurrencyConfigDialog(props: PaymentCurrencyConfigDialogPr
               <button
                 type="button"
                 onClick={save}
-                disabled={(dirty || confirmUnchanged) && !canSave && !reasonMissing}
+                disabled={(dirty || confirmUnchanged) && !canSave && !reasonMissing && !(askPaidOn && !paidOnValid)}
                 className="inline-flex h-9 items-center rounded-lg px-4 text-[12.5px] font-semibold text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 style={{ backgroundColor: confirmUnchanged ? '#047857' : '#0A77FF' }}
               >
@@ -977,7 +1027,7 @@ function PaymentFxTable({
             <tr className="border-t border-[#E8ECF1]">
               <td className={td} style={{ fontWeight: 500 }}>
                 {paidLabel}
-                {estimate && <span className="block text-[10.5px] text-slate-400" style={{ fontWeight: 400 }}>An estimate until the payment date</span>}
+                {estimate && <span className="block text-[10.5px] text-slate-400" style={{ fontWeight: 400 }}>Estimated at today's rate</span>}
               </td>
               <td className={`${td} whitespace-nowrap`}>{paidRate != null ? <>1 {cur} = {shortBaseRate(paidRate)}</> : '—'}</td>
               <td className={`${td} text-right whitespace-nowrap`}>{formatMoney(cost, BASE_CURRENCY)}</td>
